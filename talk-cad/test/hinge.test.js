@@ -179,6 +179,35 @@ test('"open it" leaves a sliding piece where it is, and "open the pusher" moves 
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+test('"close it" and "straighten the arm" bring an arm back to its middle, as one undo step', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const joint = (id, group, at, more) => ({ joint: { id, group, axis: '-Y', at, now: 0, ...more } });
+  bench.answers = [[
+    block('foot', 40, 20, 5),
+    block('upper', 30, 10, 4, { group: 'upper_arm', at: [0, 0, 5] }),
+    joint('shoulder', 'upper_arm', [-15, 0, 5], { min: -90, max: 90, now: -45 }),
+    block('fore', 20, 10, 4, { group: 'forearm', at: [0, 0, 9] }),
+    joint('elbow', 'forearm', [-10, 0, 9], { min: -60, max: 60, now: 30 }),
+    block('jaw', 4, 4, 2, { group: 'gripper', at: [0, 0, 13] }),
+    joint('grip', 'gripper', [-2, 0, 13], { min: 0, max: 40, now: 20 }),
+  ]];
+  await speak('A robot arm with an elbow and a gripper.');
+  const places = (...want) => until((w) => [...document.querySelectorAll('#joints input')].map((i) => i.value).join() === w, want.join());
+  await places(-45, 30, 20);
+  await idle();
+  const from = wordsSent();
+  for (const words of ['Close it.', 'Straighten the arm.', 'Close everything']) {
+    await speak(words);
+    await places(0, 0, 0);
+    await undo();
+    await places(-45, 30, 20);
+  }
+  await speak('Close the forearm');
+  await places(-45, 0, 20);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
 test('a sentence that says more than the command still goes to Claude', async () => {
   for (const words of ['Close the gap by 2 mm', 'Open it up to this position', 'Undo the last hole and make it bigger']) {
     await idle();

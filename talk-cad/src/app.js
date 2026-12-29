@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1163,11 +1163,16 @@ function unshelve() {
   save();
 }
 
-// Moves the joints of the named piece, or those that open the whole part, as far as they go: to `max` to open, to `min` to close.
-function swing(end, name) {
+// Moves the joints of the named piece, or those that open the whole part, as far as they go to open, or back to where they are closed.
+function swing(way, name) {
   const joints = name ? jointsNamed(name, s.part) : jointsOpened(s.part);
-  const word = end === 'max' ? 'open' : 'closed';
-  moveJoints(joints, joints.map((j) => j[end]), name, word);
+  moveJoints(joints, joints.map((j) => (way === 'open' ? j.max : closedPlace(j))), name, way);
+}
+
+// Brings all joints of the part back to where they are closed, after "straighten it" or "put it back to the start position".
+function straighten(name, where) {
+  const joints = jointsStraightened(name, s.part);
+  moveJoints(joints, joints.map(closedPlace), name, where);
 }
 
 // Moves joints to a place, as openedPartly(), slidTo() or turnedTo() read it, and says where they stand.
@@ -1397,6 +1402,7 @@ function drawSayings() {
     still: meansView(),
     several: jointsNamed('everything', s.part).length > 1,
     slides: workingJoints(s.part).some((j) => j.type === 'slide'),
+    bothWays: workingJoints(s.part).some(goesBothWays),
     playable: Boolean(round) && !player,
     playing: Boolean(player),
     one: Boolean(round) && !player && jointsNamed('everything', s.part).length > 1 && firstOf('one', playAsked),
@@ -1448,6 +1454,7 @@ const ownModel = () => !s.example && hasSteps(s.part);
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
 const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
+const straightens = (m) => jointsStraightened(m[1], s.part).length > 0;
 const asList = (names) => names.join(' and the ');
 const allMove = (names) => jointsNamed(asList(names), s.part).length > 0;
 const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
@@ -1546,13 +1553,13 @@ const COMMANDS = [
   [/^put (it (back )?)?together$/, viewOnly(() => showApart(false)), () => viewer.pieces > 1],
   [/^((show (me )?)?((an|the) )?exploded view|(explode|disassemble) (it|everything|the (whole )?(model|part|thing))|(take|pull) (everything|the (whole )?(model|part|thing)) apart|spread (out the pieces|the pieces out))$/, viewOnly(() => showApart(true)), meansAllPieces],
   [/^((re)?assemble (it|everything|the (whole )?(model|part|thing))|put it all (back )?together|put (everything|(all )?the pieces|the (whole )?(model|part|thing)) back together)$/, viewOnly(() => showApart(false)), meansAllPieces], // without "back", "put the pieces together" may ask to make them one
-  [/^(open it( up)?|swing it open)$/, () => swing('max'), hinged],
-  [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('min'), hinged],
+  [/^(open it( up)?|swing it open)$/, () => swing('open'), hinged],
+  [/^((close|shut) it( up)?|swing it (closed|shut))$/, () => swing('closed'), hinged],
   [/^(close|shut) it$/, viewOnly(() => showInside(false)), () => viewer.inside], // nothing on the part moves, so the cut is meant
-  [/^(?:open (?:the |(?=both\b|everything$))(.+)|swing the (.+) open)$/, (m) => swing('max', m[1] ?? m[2]), moves],
-  [/^(?:(?:close|shut) (?:the |(?=both\b|everything$))(.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
-  [pieces(/^open the /, allMove), (names) => swing('max', asList(names))], // with commas, as in "open the lid, drawer and tray"
-  [pieces(/^(?:close|shut) the /, allMove), (names) => swing('min', asList(names))],
+  [/^(?:open (?:the |(?=both\b|everything$))(.+)|swing the (.+) open)$/, (m) => swing('open', m[1] ?? m[2]), moves],
+  [/^(?:(?:close|shut) (?:the |(?=both\b|everything$))(.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('closed', m[1] ?? m[2]), moves],
+  [pieces(/^open the /, allMove), (names) => swing('open', asList(names))], // with commas, as in "open the lid, drawer and tray"
+  [pieces(/^(?:close|shut) the /, allMove), (names) => swing('closed', asList(names))],
   [{ exec: (words) => openedPartly(words, s.part, bareUnit()) && words }, (words) => {
     stopPlay(); // "a bit more" goes on from where the pieces are on screen
     swingPartly(openedPartly(words, s.part, bareUnit()));
@@ -1561,6 +1568,8 @@ const COMMANDS = [
     stopPlay(); // as above
     swingPartly(slidTo(words, s.part));
   }],
+  [/^straighten (?:it|everything|the (.+?))(?: (?:out|up))?$/, (m) => straighten(m[1], 'straight'), straightens],
+  [/^(?:put|move|bring|send) (?:it|everything|the (.+)) back (?:in)?to (?:the|its) (?:start|starting|rest|resting|home) position$/, (m) => straighten(m[1], 'at the start position'), straightens],
   [/^stop (?:it|the (.+)) there$/, (m) => stopThere(stopsNamed(m[1])), (m) => stopsNamed(m[1]).length > 0],
   [{ exec: (words) => turnedTo(words, s.part) && words }, (words) => {
     stopPlay(); // the angle is added to where the pieces are on screen

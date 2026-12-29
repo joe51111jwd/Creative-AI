@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5450,6 +5450,34 @@ test('"open it" means the hinges, or the slides when there is no hinge, and a na
   assert.deepEqual(ids(jointsNamed('stapler', p)), ['pusher_slide']);
   p.joints = [];
   assert.deepEqual(jointsOpened(p), []);
+});
+
+test('a joint that goes both ways closes to its middle, and any other to the start of its way', () => {
+  const joint = (group, min, max, now) => ({ id: `${group}_joint`, group, min, max, now });
+  const part = (name, ...joints) => ({ ...emptyPart(), name, features: joints.map(({ group }) => ({ id: `${group}_body`, group })), joints });
+  const arm = part('Robot', joint('base', -90, 90, -45), joint('elbow', -60, 60, 30), joint('gripper', 0, 40, 20), joint('wrist', -180, 0, -20));
+  assert.deepEqual(arm.joints.map(closedPlace), [0, 0, 0, -180]);
+  const places = (said, p = arm) => openedPartly(asOpenOrClose(plainWords(said), p), p)?.places;
+  assert.deepEqual(places('Close everything all the way'), [0, 0, 0, -180]);
+  assert.deepEqual(places('Close the elbow all the way'), [0]);
+  assert.deepEqual(places('Open the elbow all the way'), [60]);
+  assert.deepEqual(places('Close the elbow a bit'), [6]);
+  assert.deepEqual(places('Close the base a bit'), [-9], 'towards the middle from either side');
+  assert.deepEqual(places('Open the elbow less'), [6]);
+  assert.deepEqual(places('Open the elbow halfway'), [30]);
+  arm.joints[1].now = 10;
+  assert.deepEqual(places('Close the elbow a bit more'), [0], 'never past the middle');
+
+  const ids = (joints) => joints.map((j) => j.group);
+  for (const name of [undefined, 'arm', 'robot arm', 'robot']) assert.deepEqual(ids(jointsStraightened(name, arm)), ['base', 'elbow', 'gripper', 'wrist']);
+  assert.deepEqual(jointsStraightened('elbow', arm), []);
+  const tied = { ...arm, ties: [{ id: 'gears', joints: ['base_joint', 'elbow_joint'], ratio: 1 }] };
+  assert.deepEqual(ids(jointsStraightened('arm', tied)), ['base', 'gripper', 'wrist'], 'a tie takes the elbow along');
+
+  const box = part('Box', joint('lid', 0, 110, 80));
+  assert.deepEqual(places('Close it all the way', box), [0]);
+  assert.deepEqual(places('Close it a bit', box), [58]);
+  assert.deepEqual(jointsStraightened(undefined, box), []);
 });
 
 test('a piece opens halfway or to an angle or distance, held between its ends, when the unit fits', () => {

@@ -3906,7 +3906,7 @@ const POLITE_START = `no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so|${OOPS
 const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
-const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
+const ACTION = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate|straighten"
   + '|(?:slide|pull|push|scoot|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$';
 const COMMAND_VERB = `${ACTION}|make|let|let['’]s|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could`;
 // "I want to undo that", "just undo that": a wish counts only before a verb that begins a command. "Make" is not one of them, as
@@ -4205,6 +4205,12 @@ export function jointsOpened(part) {
   const hinges = joints.filter((j) => j.type !== 'slide');
   return hinges.length ? hinges : joints;
 }
+
+// Whether a joint goes both ways from 0, as an elbow from -60 to 60 does.
+export const goesBothWays = ({ min, max }) => min < 0 && max > 0;
+
+// Where a joint stands when it is closed: in the middle, at 0, when it goes both ways, or else at the start of its way.
+export const closedPlace = (j) => (goesBothWays(j) ? 0 : j.min);
 
 const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
 
@@ -4901,6 +4907,16 @@ export function jointsNamed(name, part) {
   return withoutTakenAlong(pair || several(said), part);
 }
 
+const AN_ARM = /^(?:(?:whole|entire|robot|robotic) )*(?:arm|robot)$/;
+
+// The working joints that "straighten it" or "straighten the arm" sends back to their closed place: all that no tie moves.
+// None when no joint goes both ways, as such words are then about the shape, or when the name is not that of the whole part.
+export function jointsStraightened(name, part) {
+  const isWhole = !name || AN_ARM.test(plain(name)) || (isNameIn(plain(name), { name: part.name, features: [] }) && !hasNamed(name, part));
+  const joints = workingJoints(part);
+  return isWhole && joints.some(goesBothWays) ? joints.filter((j) => !movedByTie(j, part.ties)) : [];
+}
+
 const isPartName = (name, part) => plain(name) === plain(part.name);
 
 const MOVEMENT = /^(?:turn|rotation|swivel|spin|pan|tilt|twist|bend|hinge|pivot|slide)$/;
@@ -4976,12 +4992,17 @@ function placeUnsaid(joint, value, said, shownIn) {
   return within(joint, at) === at ? at : null;
 }
 
-// Where joints stand after a move as far as one of the words in FAR says, up to `max` or down to `min`, and which of the two `ends` that is when they go all the way.
+// Where joints stand after a move as far as one of the words in FAR says, up to `max` or back to where they are closed, and which of the two `ends` that is when they go all the way.
 function movedFar(joints, far, up, ends) {
   if (/^half/.test(far)) return { places: joints.map((j) => partWay(j, 1 / 2)) };
-  if (/^(?:all|fully|completely)/.test(far)) return { places: joints.map((j) => (up ? j.max : j.min)), where: ends[up ? 0 : 1] };
+  if (/^(?:all|fully|completely)/.test(far)) return { places: joints.map((j) => (up ? j.max : closedPlace(j))), where: ends[up ? 0 : 1] };
   if (far === 'a crack') return { places: joints.map((j) => partWay(j, 1 / 10)) };
-  return { places: joints.map((j) => within(j, j.now + ((up !== far.endsWith('less') ? 1 : -1) * (j.max - j.min)) / 5)) };
+  const opens = up !== far.endsWith('less');
+  return { places: joints.map((j) => {
+    const [step, closed] = [(j.max - j.min) / 5, closedPlace(j)];
+    if (opens) return within(j, j.now + step);
+    return j.now < closed ? Math.min(j.now + step, closed) : Math.max(j.now - step, closed);
+  }) };
 }
 
 // Any word for open, raised or pulled out, or an angle, may ask for a pose, so it counts as one unless it clearly says something else.
@@ -5074,7 +5095,7 @@ export function asOpenOrClose(plain, part, shownIn = 'mm') {
   return plain;
 }
 
-const partWay = (j, share) => j.min + (j.max - j.min) * share;
+const partWay = (j, share) => closedPlace(j) + (j.max - closedPlace(j)) * share;
 const within = (j, place) => Math.min(Math.max(place, j.min), j.max);
 const held = (j, size) => within(j, toBase(size.value, size.unit));
 

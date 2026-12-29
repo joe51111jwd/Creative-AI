@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -267,6 +267,17 @@ test('an end that makes no sense is refused, and one that a size breaks keeps it
   assert.match(limitFault(p.joints[0], scopeOf(p)), /min below max/);
   applyLine(p, saidSize('tray_l', 100));
   assert.deepEqual([p.joints[0].min, p.joints[0].max], [70, 100]);
+});
+
+test('only how far a joint goes and where it stands is taken from a quick line', () => {
+  const part = withParams({ deep: { value: 40, unit: 'mm', source: 'said' } });
+  const slide = { id: 'tray_slide', type: 'slide', group: 'tray', axis: '-Y', min: 0, max: 'deep-5', now: 10 };
+  applyLine(part, { joint: slide });
+  const reach = (joint) => reachLine({ joint }, part);
+  assert.deepEqual(reach({ id: 'tray_slide', type: 'hinge', group: 'box', axis: '+Z', at: [0, 0, 0], max: 50, now: 25 }).joint, { ...slide, max: 50, now: 25 });
+  assert.deepEqual(reach({ id: 'tray_slide', max: 35, now: 0 }).joint, { ...slide, now: 0 }, 'an end that stays keeps following its size');
+  assert.equal(reach({ id: 'lid_hinge', max: 50 }), null);
+  assert.equal(reachLine({ joint: { id: 'lid_hinge', max: 50 } }, emptyPart()), null);
 });
 
 test('a size that only the end of a joint uses counts as used, and is renamed in it', () => {

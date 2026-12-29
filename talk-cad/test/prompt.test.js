@@ -946,11 +946,11 @@ const quickAsk = (input = {}) => {
 };
 
 test('a quick request is short and holds only what a stand-in or a new size needs', () => {
-  assert.ok(QUICK_GUIDE.length < 4900, `${QUICK_GUIDE.length} letters`);
+  assert.ok(QUICK_GUIDE.length < 5200, `${QUICK_GUIDE.length} letters`);
   for (const real of [true, false]) {
     const prompt = quickAsk({ real });
     assert.ok(prompt.startsWith(QUICK_GUIDE));
-    assert.ok(prompt.length < 5900, `${prompt.length} letters`);
+    assert.ok(prompt.length < 6200, `${prompt.length} letters`);
     assert.ok(!prompt.includes(GUIDE.slice(0, 80)));
     assert.match(prompt, /stop_w = 40 mm \(said\) "Width"/);
     assert.match(prompt, /"id":"wedge"/);
@@ -979,9 +979,20 @@ test('a quick request leaves remarks about the app, chat and broken-off words al
 
 test('a quick request adds what is named and missing, and never announces that something is removed', () => {
   const rule = (n) => QUICK_GUIDE.split('\n').find((l) => l.startsWith(`${n}. `));
-  assert.match(rule(3), /not in the model yet, also in passing .*or in words that seem to take it away .*misheard.*Add a stand-in/);
-  assert.match(rule(4), /take away something that is in the model\. .*misheard.*change nothing and never say that it is or will be removed\. .*looking at it/);
-  assert.doesNotMatch(rule(5), /tak(e|ing)|remov/);
+  assert.match(rule(4), /not in the model yet, also in passing .*or in words that seem to take it away .*misheard.*Add a stand-in/);
+  assert.match(rule(5), /take away something that is in the model\. .*misheard.*change nothing and never say that it is or will be removed\. .*looking at it/);
+  assert.doesNotMatch(rule(6), /tak(e|ing)|remov/);
+});
+
+test('a quick request may move and limit the joints that are there, and lists them', () => {
+  const rule = QUICK_GUIDE.split('\n').find((l) => l.startsWith('3. '));
+  assert.match(rule, /how far a piece under Joints goes .*new end\. .*opened, moved or closed now .*new "now", halfway if they give no amount/);
+  assert.match(QUICK_GUIDE, /\{"joint":\{"id":"\.\.\.","max":80,"now":40\}\} .*Never make a new joint/);
+  assert.doesNotMatch(quickAsk(), /Joints, "now" being/);
+  const part = emptyPart();
+  applyLine(part, { feature: { id: 'tray', type: 'extrude', group: 'tray', depth: 5, shape: { kind: 'rect', w: 40, h: 30 } } });
+  applyLine(part, { joint: { id: 'tray_slide', type: 'slide', group: 'tray', axis: '-Y', min: 0, max: 35, now: 10 } });
+  assert.match(quickAsk({ part }), /Joints, "now" being [^\n]*:\n\{"id":"tray_slide",.*"min":0,"max":35,"now":10\}/);
 });
 
 test('a quick request says how to place a cut so that it can be seen', () => {

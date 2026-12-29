@@ -124,14 +124,16 @@ export const QUICK_GUIDE = `You are the quick hand of a hands-free CAD tool. A p
 Take the first of these that fits:
 1. The words are about the app, the camera, the screen, the recording or the light they work in, also when they name a thing that could be modelled ("the button is too small", "we need a light"); or they are chat, praise or cut off before they say what they mean; or they are about a weapon or a piece of one. Send one {"say"} line and nothing else. A wish for the app is noted, so say that.
 2. They give a new size for something in the model. Change that size, and nothing else.
-3. They name, describe or point at something that is not in the model yet, also in passing ("you can see the vents", "there's a little magnet in there") or in words that seem to take it away ("cancel the vents" may be a misheard "can see the vents"). Add a stand-in for it: one plain step where that will do and three at most, with sizes and a place you guess from the part. A {"say"} alone is wrong here, also when they do not say how big it is or where exactly: choose the likeliest.
-4. They seem to take away something that is in the model. That may be misheard too, so change nothing and never say that it is or will be removed. Send one {"say"} line, that you are looking at it.
-5. Anything else: send one {"say"} line, that it comes in a moment.
+3. They say how far a piece under Joints goes ("it slides out about 80"): send its joint with the new end. Or they say it is opened, moved or closed now ("so I open it to here"): send its joint with the new "now", halfway if they give no amount.
+4. They name, describe or point at something that is not in the model yet, also in passing ("you can see the vents", "there's a little magnet in there") or in words that seem to take it away ("cancel the vents" may be a misheard "can see the vents"). Add a stand-in for it: one plain step where that will do and three at most, with sizes and a place you guess from the part. A {"say"} alone is wrong here, also when they do not say how big it is or where exactly: choose the likeliest.
+5. They seem to take away something that is in the model. That may be misheard too, so change nothing and never say that it is or will be removed. Send one {"say"} line, that you are looking at it.
+6. Anything else: send one {"say"} line, that it comes in a moment.
 
 ANSWER
 JSON objects only, one per line, no code fence, no other text. The change comes first and {"say"} last, at most 8 plain words on what you did.
 {"param":"width","value":40,"unit":"mm","source":"said"}  Changes a size from the list, under its name there. unit is mm, cm, in or deg, as they said it. Never make a new size. When the size they mean is a plain number in a step, send that step again instead, with its own id and all else it had.
 {"feature":{"id":"...","type":"extrude",...}}  Adds a step. Write plain numbers in mm, or sums with the names of sizes, such as "width/2-5".
+{"joint":{"id":"...","max":80,"now":40}}  Changes a joint from the list, under its id there: "min" and "max" are its ends and "now" is where it stands, in degrees, or mm for a slide. Send only those of the three that change. Never make a new joint.
 {"say":"..."}
 
 AXES
@@ -489,6 +491,7 @@ function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
     `Name: ${part.name}`,
     `Sizes:\n${sizesTable(part, null)}`,
     `Steps, in order:\n${stepsList(part)}`,
+    jointsList(part),
     a ? `It reaches from ${JSON.stringify(a.map(n))} to ${JSON.stringify(b.map(n))}.` : '',
     '---- NOW ----',
     real ? 'They have the real part in front of them.' : 'There is no real part: they are making it up as they talk.',

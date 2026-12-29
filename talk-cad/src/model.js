@@ -546,6 +546,15 @@ export function limitFault(j, scope) {
 // The joint as Claude writes it: an end that follows a size as its expression.
 export const asWritten = ({ ends, ...j }) => ({ ...j, ...ends });
 
+// The line for a joint of the part as it is, with only how far it goes and where it stands taken from `line`.
+// An end that is where it was keeps following its size. Null when the part has no such joint.
+export function reachLine(line, part) {
+  const own = part.joints?.find((j) => j.id === line.joint?.id);
+  if (!own) return null;
+  const given = ['min', 'max', 'now'].filter((key) => (line.joint[key] ?? own[key]) !== own[key]);
+  return { joint: { ...asWritten(own), ...Object.fromEntries(given.map((key) => [key, line.joint[key]])) } };
+}
+
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
 // A slide: it moves along `axis`, in mm. Only a slide keeps its type.
 // `on` names the group that carries this one along when it moves itself.

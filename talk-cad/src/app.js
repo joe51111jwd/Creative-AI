@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -2449,7 +2449,13 @@ function putOnTop(early) {
   past.push(s.part);
   s.part = clone(s.part);
   const known = new Map(early.quicks.map((quick) => [quick, clone(quick.part)]));
+  const sent = new Map();
   for (const { line, quick } of early.lines) {
+    if (line.joint) {
+      const reach = reachLine(line, s.part); // the later words decide on this too
+      if (reach) applySent(s.part, reach, sent);
+      continue;
+    }
     const old = s.part.params[line.param];
     const resized = old && quick.part.params[line.param]; // the later words decide on a size
     if (!resized && !stillWanted([line], known.get(quick), s.part).length) continue;
@@ -2457,12 +2463,28 @@ function putOnTop(early) {
     const res = applyLine(s.part, clone(line));
     if (res.kind === 'param' && res.changed && old) scaleGuesses(s.part, res.name, old, scaleSide(), quick.sized, quick.touched);
   }
+  if (sent.size) settleSent(s.part, sent);
   early.from = clone(early.before);
   early.to = clone(s.part);
 }
 
-// Only sizes, stand-ins and steps that were there: what it says is left to the full answer.
+// How far a joint goes or stands open, but nothing else of it. What they set by hand since the words were sent stays.
+function takeReach(line, quick) {
+  const kept = asTheyLeftIt(line, quick);
+  const reach = reachLine(kept, s.part);
+  if (!reach) return;
+  if (isAhead(quick)) ahead.lines.push({ line: kept, quick });
+  quick.landed = true;
+  take(reach, quick);
+  if (!isAhead(quick)) return beneath(() => settleJoints(quick));
+  const was = clone(s.part);
+  settleJoints(quick);
+  noteChange(ahead, was);
+}
+
+// Only sizes, stand-ins, and steps and joints that were there: what it says is left to the full answer.
 function takeQuick(line, quick) {
+  if (line.joint) return takeReach(line, quick);
   const { stand, part, expected } = quick;
   const id = line.feature?.id;
   const size = typeof line.param === 'string';

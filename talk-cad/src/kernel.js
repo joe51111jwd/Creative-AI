@@ -937,6 +937,12 @@ export function createKernel(r) {
     return (face) => open.some((x) => x.isSame(face));
   }
 
+  // Tells which edges lie around the faces to open.
+  function onRim(body, sides) {
+    const rim = body.faces.filter(opening(body, sides)).flatMap((face) => face.edges);
+    return (e) => rim.some((x) => x.isSame(e));
+  }
+
   function hollow(body, f, num) {
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
@@ -1107,30 +1113,83 @@ export function createKernel(r) {
 
   // Hollows a step's own solids before they are placed and joined. `soft` comes
   // from soften, `sharp` has them unrounded. One that cannot take the wall stays solid.
+  // Gives each solid as `made`, and as `whole` what it was before it was hollow.
   function thin(soft, sharp, f, num, warn) {
-    if (!takes(f, 'hollow', warn)) return soft.map(({ solid }) => solid);
+    if (!takes(f, 'hollow', warn)) return soft.map(({ solid }) => ({ whole: solid, made: solid }));
     let failed = null;
+    let less = null;
     const out = soft.map((one, i) => {
       try {
-        return thinOne(one, sharp[i], points(f.at, num)[i], f, num);
+        const made = thinOne(one, sharp[i], points(f.at, num)[i], f, num);
+        less ??= made.less;
+        return made;
       } catch (err) {
         failed = reason(err);
-        return one.solid;
+        return { whole: one.solid, made: one.solid };
       }
     });
+    if (less) warn(less);
     if (failed) warn(`it was left solid: ${failed}`);
     return out;
   }
 
+  // For a wall thinner than the rounding, where OpenCascade's shell fails: rounds
+  // the space inside the unrounded solid along with it, or else rounds the solid
+  // by no more than its wall.
+  function thinRounded(body, sharp, space, used, f, num) {
+    const t = num(f.hollow.t);
+    const sides = f.hollow.open;
+    // Where a rounded corner runs into the open side the wall ends in a point, and
+    // the rounding goes on around the opening: measure from one wall further in.
+    const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? rim(sharp, f.hollow, num) : null;
+    const cutOut = (whole, inner) => {
+      const made = whole.cut(inner);
+      const deep = lip ? inner.cut(lip) : inner;
+      const isOpen = opening(whole, sides);
+      const closed = whole.faces.filter((face) => !isOpen(face)).map((face) => face.clone());
+      // Curved faces are slow to measure: all at once is far quicker than one by one.
+      const thick = () => r.measureDistanceBetween(r.makeCompound(closed), deep) > t * 0.85;
+      if (!sound(made) || !(r.measureVolume(deep) > 1e-6) || !thick()) throw new Error('the wall does not fit its rounded edges');
+      return { whole, made };
+    };
+    const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);
+    try {
+      const own = space.intersect(sharp); // the space can stick out at such a corner
+      const open = onRim(own, sides);
+      // Rounding the ends of the wall at such a corner would make them thinner.
+      const skip = (e) => open(e) || (lip && r.measureDistanceBetween(r.makeVertex(e.pointAt(0.5).toTuple()), lip) < TOL);
+      return { ...cutOut(body, round(own, used - t, 'all', skip)), used };
+    } catch {
+      const edges = f.round.edges ?? 'all';
+      return { ...cutOut(round(sharp, t, edges, edges === 'all' ? onRim(sharp, sides) : undefined), space), used: t };
+    }
+  }
+
+  // Gives the hollow solid as `made`, what it was before as `whole`, and in `less`
+  // what to report when the wall made its rounding smaller.
   function thinOne({ solid: s, used }, sharp, at, f, num) {
     // Whether the wall fits is far quicker to tell without the rounding.
     const plain = carve(sharp, f, at, num);
-    if (s === sharp) return plain.out;
+    if (s === sharp) return { whole: s, made: plain.out };
+    const t = num(f.hollow.t);
+    const fits = (made) => sound(made) && r.measureVolume(made) < r.measureVolume(s) - 1e-6;
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
-    const made = num(f.hollow.t) < used ? hollow(s, f.hollow, num) : s.cut(plain.space);
-    if (!sound(made) || !(r.measureVolume(made) < r.measureVolume(s) - 1e-6)) throw new Error('the wall does not fit its rounded edges');
-    return made;
+    if (t >= used) {
+      const made = s.cut(plain.space);
+      if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
+      return { whole: s, made };
+    }
+    try {
+      // A shell that fails can damage the solid it is given, so it gets a copy.
+      const made = hollow(s.clone().translate([0, 0, 0]), f.hollow, num);
+      if (fits(made)) return { whole: s, made };
+    } catch {
+      // the space inside is rounded instead
+    }
+    const rounded = thinRounded(s, sharp, plain.space, used, f, num);
+    if (rounded.used === used) return rounded;
+    return { ...rounded, less: `rounded by ${+rounded.used.toFixed(3)} mm, because ${+used.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm` };
   }
 
   // The sides that "rot" turns into the named ones, or null when it turns them askew.
@@ -1168,7 +1227,9 @@ export function createKernel(r) {
         const [soft] = soften(sharp, again, num, (text) => {
           if (!first.problems.some((p) => p.text === text)) warn(text);
         });
-        return place([thinOne(soft, sharp[0], points(again.at, num)[0], again, num)], again, num)[0];
+        const { made, less } = thinOne(soft, sharp[0], points(again.at, num)[0], again, num);
+        if (less) warn(less);
+        return place([made], again, num)[0];
       }
     }
     try {
@@ -1211,12 +1272,13 @@ export function createKernel(r) {
     const sharp = tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn);
-    let list = place(thinned, f, num);
-    const whole = soft.map(({ solid }) => solid);
-    const anyHollow = thinned.some((s, i) => s !== whole[i]);
+    const walls = thinned.map(({ made }) => made);
+    const whole = thinned.map((s) => s.whole);
+    let list = place(walls, f, num);
+    const anyHollow = walls.some((s, i) => s !== whole[i]);
     keepTool(list, {
       solids: f.type === 'spring' ? once(() => place(sleeves(f, num), f, num)) : () => list,
-      bodies: anyHollow ? once(() => hollowBodies(whole, thinned, f, num)) : null,
+      bodies: anyHollow ? once(() => hollowBodies(whole, walls, f, num)) : null,
       core: op === 'add' && f.type === 'spring' ? once(() => place(sleeves(f, num, true), f, num)) : null,
       threads: op === 'add' && f.type === 'spring' ? once(() => place(threads(f, num), f, num)) : null,
     });

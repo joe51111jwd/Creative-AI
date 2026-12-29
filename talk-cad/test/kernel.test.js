@@ -810,6 +810,27 @@ test('a rounded body can be hollow, with walls thinner or thicker than its radiu
   }
 });
 
+// Bodies whose edges are rounded by more than their wall, which OpenCascade cannot shell.
+const softTop = { curve: [[-40, 56], [20, 54], [80, 42]] };
+const softArm = (round, ...r) => ({ type: 'extrude', axis: '+Y', both: true, depth: 36, round, shape: { kind: 'path', start: [-80, 30], to: [[-80, 45, ...r], softTop, [80, 30]] }, hollow: { t: 2, open: ['-Z'] } });
+const mouse = { kind: 'path', start: [-50, 0], to: [{ curve: [[-40, 20], [0, 30]] }, { curve: [[40, 20], [50, 0]] }, { curve: [[40, -20], [0, -30]] }, { curve: [[-40, -20], [-50, 0]] }] };
+const softBodies = {
+  'an arm rounded by 4': [softArm(4), 30000],
+  'an arm rounded by 6': [softArm(6), 30000],
+  'an arm with a rounded corner': [softArm(3, 6), 30000],
+  'an outline of four curves': [{ type: 'extrude', axis: '+Z', depth: 25, round: 4, shape: mouse, hollow: { t: 2, open: ['-Z'] } }, 25000],
+  'a box open on two sides': [{ type: 'extrude', axis: '+Z', depth: 20, round: 2, shape: { kind: 'rect', w: 60, h: 20, r: 4 }, hollow: { t: 1.5, open: ['+Z', '-X'] } }, 6000],
+};
+for (const [name, [f, most]] of Object.entries(softBodies)) {
+  const run = name.startsWith('a box') ? test : test.slow;
+  run(`a body rounded by more than its wall is hollow: ${name}`, () => {
+    const out = kernel.build(part([{ id: 'body', ...f }]));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    assert.ok(out.volume > most / 2 && out.volume < most, `${out.volume}`);
+  });
+}
+
 test.slow('rounding a sleeve that is open at both ends changes nothing and is no problem', () => {
   const sleeve = (more) => kernel.build(part([{ id: 's', type: 'extrude', depth: 60, shape: { kind: 'ellipse', w: 40, h: 25 }, hollow: { t: 2, open: ['+Z', '-Z'] }, ...more }]));
   const sharp = sleeve();

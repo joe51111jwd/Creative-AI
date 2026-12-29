@@ -212,9 +212,18 @@ test('Claude is told to tie pieces that move each other only when a movement goe
   assert.doesNotMatch(rule, /stapl|pusher|bud/i);
 });
 
+test('Claude is told to name a new group as a person would say it, also for a first rough shape', () => {
+  const rule = /Name a new group with the full everyday word a person would say .* such as "upper_arm", "forearm" or "left_door", never a shortened word or only an adjective.* a group that exists keeps its name/;
+  for (const real of [true, false]) {
+    for (const task of ['rough', 'words', 'fill']) assert.match(buildPrompt({ part: emptyPart(), task, real }), rule, task);
+  }
+  assert.doesNotMatch(GUIDE + MOVING, /"(?:group|of)":"(?:left|right|upper|lower)"/, 'no example breaks it');
+  assert.match(QUICK_GUIDE, /give the new step the same "group"\. If it has none, leave "group" out/, 'the quick answer names no new group');
+});
+
 test('Claude is told to model one of a pair and copy it', () => {
   const rule = MOVING.split('\n').find((l) => l.startsWith('For a pair'));
-  assert.match(rule, /"type":"copy","of":"left","group":"right","mirror":"X"/);
+  assert.match(rule, /"type":"copy","of":"left_handle","group":"right_handle","mirror":"X"/);
   assert.match(rule, /"shift":\[x,y,z\]/);
   assert.match(rule, /give each its own when it moves/);
 });

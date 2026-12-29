@@ -94,12 +94,29 @@ test('the box fits the whole part, whatever its size and place', () => {
   assert.deepEqual(boxIn(plus(moving(12, 10, 2, 8), moving(20, 10, 2, 8))), boxed(12, 10, 10, 8), 'a plain one, of which only the edges change');
 });
 
-test('stray cells, faint patches, other movement and a change of light do not stretch the box', () => {
+test('stray cells, faint patches and a change of light do not stretch the box', () => {
   const part = moving(10, 10, 8, 6);
   assert.deepEqual(boxIn(plus(part, moving(22, 18, 1, 1), moving(39, 29, 1, 1))), boxed(10, 10, 8, 6));
   assert.deepEqual(boxIn(plus(part, moving(20, 17, 2, 1, 9))), boxed(10, 10, 8, 6));
-  assert.deepEqual(boxIn(plus(part, moving(34, 0, 5, 5))), boxed(10, 10, 8, 6));
+  assert.deepEqual(boxIn(plus(part, moving(34, 0, 3, 3, 40))), boxed(10, 10, 8, 6), 'faint and far away');
+  assert.deepEqual(boxIn(plus(moving(16, 14, 8, 13), moving(18, 3, 4, 4, 40))), boxed(16, 14, 8, 13), 'faint, where a piece could be');
   assert.deepEqual(boxIn(plus(part, flat(15))), boxed(10, 10, 8, 6));
+});
+
+test('a piece held apart from the rest is in the box', () => {
+  const large = moving(16, 14, 8, 13);
+  assert.deepEqual(boxIn(plus(large, moving(17, 3, 5, 5))), boxed(16, 3, 8, 24), 'above');
+  assert.deepEqual(boxIn(plus(moving(16, 3, 8, 13), moving(17, 22, 5, 5))), boxed(16, 3, 8, 24), 'below');
+  assert.deepEqual(boxIn(plus(moving(4, 8, 13, 12), moving(28, 11, 5, 5))), boxed(4, 8, 29, 12), 'beside');
+  assert.deepEqual(boxIn(plus(moving(4, 10, 9, 9), moving(24, 11, 9, 9))), boxed(4, 10, 29, 10), 'two of about the same size');
+  assert.deepEqual(boxIn(plus(moving(15, 12, 10, 8), moving(17, 3, 5, 2), moving(17, 26, 5, 3))), boxed(15, 3, 10, 26), 'on both sides');
+});
+
+test('there is no box when a clear patch may or may not be a piece of the part', () => {
+  const part = moving(10, 10, 8, 6);
+  assert.equal(boxIn(plus(part, moving(34, 0, 5, 5))), null, 'off to a corner');
+  assert.equal(boxIn(plus(part, moving(34, 11, 5, 5))), null, 'level with it, but further off than the part is long');
+  assert.equal(boxIn(plus(moving(2, 2, 8, 8), moving(28, 20, 8, 8))), null, 'two of the same size in opposite corners');
 });
 
 test('there is no box when nothing moved, or everything did', () => {

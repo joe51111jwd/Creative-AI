@@ -180,9 +180,17 @@ function movedPatches(change) {
   return patches;
 }
 
+// Whether a box of movement stands apart from the part as a piece held next to it does: straight above, below
+// or beside it, and no further off than the part is long. Both are [x, y, w, h] in cells.
+function heldApart(piece, part) {
+  const gap = (k) => Math.max(piece[k] - part[k] - part[k + 2], part[k] - piece[k] - piece[k + 2]); // below 0 where they overlap
+  return Math.min(gap(0), gap(1)) < 0 && Math.max(gap(0), gap(1)) <= Math.max(part[2], part[3]);
+}
+
 // The whole part, as [x, y, w, h] in fractions of the frame: a tight box around the patches of
-// movement that reach into the window `at`, or without one, the window around the strongest patch.
-// Null when nothing moved clearly, or when the movement is spread over the frame.
+// movement that reach into the window `at`, or without one, the window around the strongest patch,
+// and around the pieces held apart from those. Null when nothing moved clearly, when the movement is
+// spread over the frame, or when another clear patch may or may not be a piece: a cut could lose it.
 export function partBox(change, at) {
   const weigh = (cells) => cells.reduce((sum, i) => sum + change[i], 0);
   const patches = movedPatches(change).map((cells) => ({ cells, sum: weigh(cells) }));
@@ -192,22 +200,31 @@ export function partBox(change, at) {
     const xs = cells.map((i) => i % SIG_W);
     const ys = cells.map((i) => Math.floor(i / SIG_W));
     const [x, y] = [Math.min(...xs), Math.min(...ys)];
-    return [x / SIG_W, y / SIG_H, (Math.max(...xs) + 1 - x) / SIG_W, (Math.max(...ys) + 1 - y) / SIG_H];
+    return [x, y, Math.max(...xs) + 1 - x, Math.max(...ys) + 1 - y];
   };
   const around = ([x, y, w, h]) => {
-    const start = (from, size) => Math.min(0.5, Math.max(0, from + size / 2 - 0.25));
-    return { x: start(x, w), y: start(y, h) };
+    const start = (from, size, full) => Math.min(0.5, Math.max(0, (from + size / 2) / full - 0.25));
+    return { x: start(x, w, SIG_W), y: start(y, h, SIG_H) };
   };
   const near = new Set();
   eachCell(at ?? around(boxOf(main.cells)), (i) => near.add(i));
-  const part = patches.filter((p) => p.sum >= main.sum * FAINT && p.cells.some((i) => near.has(i))).flatMap((p) => p.cells);
+  const clear = patches.filter((p) => p.sum >= main.sum * FAINT);
+  const part = clear.filter((p) => p.cells.some((i) => near.has(i))).flatMap((p) => p.cells);
   if (!part.length) return null;
-  const box = boxOf(part);
-  const size = box[2] * box[3];
+  let box = boxOf(part);
+  const share = () => (box[2] * box[3]) / (SIG_W * SIG_H);
   const inside = weigh(part);
   const outside = patches.reduce((sum, p) => sum + p.sum, 0) - inside;
-  const gathered = inside >= GATHERED * (inside + outside) && inside / size > 2 * (outside / (1 - size)); // spread evenly, both are as dense
-  return size <= FILLS && gathered ? box : null;
+  const gathered = inside >= GATHERED * (inside + outside) && inside / share() > 2 * (outside / (1 - share())); // spread evenly, both are as dense
+  if (!gathered) return null;
+  const apart = clear.filter((p) => !p.cells.some((i) => near.has(i)));
+  while (apart.length) {
+    const next = apart.findIndex((p) => heldApart(boxOf(p.cells), box));
+    if (next < 0) return null;
+    part.push(...apart.splice(next, 1)[0].cells);
+    box = boxOf(part);
+  }
+  return share() <= FILLS ? [box[0] / SIG_W, box[1] / SIG_H, box[2] / SIG_W, box[3] / SIG_H] : null;
 }
 
 // The box around everything that is there, when only a piece of it may have moved: `box` is what

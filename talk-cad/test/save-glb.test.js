@@ -66,7 +66,7 @@ test('glb_is_saved_when_a_joint_cannot_be_placed_or_its_piece_is_hidden', async 
 });
 
 test('glb_leaves_the_stl_in_the_pose_on_screen', async () => {
-  const stl = async () => Buffer.from(await kernel.stl().arrayBuffer());
+  const stl = async () => Buffer.from(await kernel.stl().data.arrayBuffer());
   kernel.build(box, { forFile: true });
   const before = await stl();
   kernel.glb(box);

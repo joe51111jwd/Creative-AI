@@ -5788,7 +5788,7 @@ test('a spring with legs is one solid that reaches as far as they do, at the ang
     const between = (Math.acos((a[0] * b[0] + a[1] * b[1]) / Math.hypot(a[0], a[1]) / Math.hypot(b[0], b[1])) * 180) / PI;
     assert.ok(Math.abs(between - (angle ?? 180)) < 1, `${between} degrees, wanted ${angle}`);
     // The solid, the picture on screen and the STL all reach to the ends of both legs.
-    const file = fileBox(await kernel.stl().arrayBuffer());
+    const file = fileBox(await kernel.stl().data.arrayBuffer());
     for (const face of ends) {
       const tip = face.center.toTuple();
       assert.ok(Math.hypot(tip[0], tip[1]) > 15);
@@ -6036,7 +6036,7 @@ test('exports hold a spring next to its body', async () => {
   const out = kernel.build(part([block(20, 20, 2), { ...coil, h: 6, turns: 2, at: [0, 0, 1.5] }]));
   near(out.box[1][2], 7.5, 0.01);
   assert.equal((await kernel.step('sprung plate').text()).match(/MANIFOLD_SOLID_BREP\(/g).length, 2);
-  const stl = new DataView(await kernel.stl().arrayBuffer());
+  const stl = new DataView(await kernel.stl().data.arrayBuffer());
   let top = 0;
   for (let i = 0; i < stl.getUint32(80, true); i++) top = Math.max(top, stl.getFloat32(84 + i * 50 + 12 + 8, true));
   near(top, 7.5, 0.01);
@@ -6697,7 +6697,7 @@ test.slow('an intersect that would leave a group empty is skipped, and harms nei
     const back = await importSTEP(kernel.step('Rod'));
     assert.equal(back.solids.length, 2);
     boxIs({ box: back.boundingBox.bounds }, out.box);
-    near((await readSTL(kernel.stl())).volume, out.volume, 0.02);
+    near((await readSTL(kernel.stl().data)).volume, out.volume, 0.02);
   }
 });
 
@@ -6944,7 +6944,7 @@ test('a hinge that cannot be placed is reported and the part still shows', () =>
 test('exports hold every body where it is turned to', async () => {
   kernel.build(hinged(90));
   assert.equal((await kernel.step('stapler').text()).match(/MANIFOLD_SOLID_BREP\(/g).length, 2);
-  const stl = new DataView(await kernel.stl().arrayBuffer());
+  const stl = new DataView(await kernel.stl().data.arrayBuffer());
   let top = 0;
   for (let i = 0; i < stl.getUint32(80, true); i++) for (let k = 1; k < 4; k++) top = Math.max(top, stl.getFloat32(84 + i * 50 + k * 12 + 8, true));
   near(top, 35);
@@ -7016,7 +7016,7 @@ async function readSTL(blob) {
 test.slow('a part with a 25-turn spring gives a small STL, in its pose', async () => {
   for (const now of [0, 90]) {
     const out = kernel.build(boxed(now, { at: [-30, 0, 10] })); // stands out above the box
-    const stl = await readSTL(kernel.stl());
+    const stl = await readSTL(kernel.stl().data);
     assert.ok(stl.bytes < 8e6, `${stl.bytes} bytes`);
     stl.box.flat().forEach((v, i) => assert.ok(Math.abs(v - out.box.flat()[i]) < 0.03, `box ${JSON.stringify([stl.box, out.box])}`));
     near(stl.volume, out.volume, 0.02);
@@ -7111,7 +7111,7 @@ test('a spring that belongs to the moving piece reaches back to the fixed one', 
 test('the files hold a stretched spring as it is on screen', async () => {
   for (const p of [levered(25), buttoned(-7), buttoned(12)]) {
     const out = kernel.build(p);
-    const stl = await readSTL(kernel.stl());
+    const stl = await readSTL(kernel.stl().data);
     assert.equal(stl.badNormals, 0);
     boxesNear(stl.box, out.box, 0.05);
     const [, alone] = kernel.bodies()[0].body.solids;
@@ -7311,7 +7311,7 @@ test('the files hold an opened spring as it is on screen, also mirrored or wound
     const out = kernel.build(p);
     clean(out);
     if (p !== mirrored) legsOnArms(out, [p.joints[0].now, 0]);
-    const stl = await readSTL(kernel.stl());
+    const stl = await readSTL(kernel.stl().data);
     assert.equal(stl.badNormals, 0);
     boxesNear(stl.box, out.box, 0.05);
     const all = pointsOf(out.vertices);
@@ -7360,7 +7360,7 @@ test('an STL without springs is meshed as finely as ever', async () => {
   const hole = { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 6, depth: 'through' };
   for (const p of [part([block(40, 30, 10, { round: { r: 3 } }), hole]), hinged(90)]) {
     kernel.build(p);
-    const stl = await readSTL(kernel.stl());
+    const stl = await readSTL(kernel.stl().data);
     const whole = await readSTL(kernel.body().blobSTL({ tolerance: 0.02, angularTolerance: 0.1, binary: true }));
     assert.equal(stl.count, whole.count);
     near(stl.volume, whole.volume);
@@ -7375,7 +7375,7 @@ test('the STL with the pieces apart has each one closed, standing on z = 0, in r
   const out = kernel.build({ ...part([box, lid]), joints });
   clean(out);
   assert.equal(out.bodies, 2);
-  const file = Buffer.from(await kernel.stlApart().arrayBuffer());
+  const file = Buffer.from(await kernel.stlApart().data.arrayBuffer());
   const whole = await readSTL(new Blob([file]));
   assert.equal(whole.badNormals, 0);
   near(whole.volume, out.volume);
@@ -7404,8 +7404,23 @@ test('a piece to print lies flat in the middle as modelled, on a hinge, on a sli
   const carrier = { id: 'turn', group: 'arm', axis: '+Y', at: [0, 0, 40], min: 0, max: 90, now: 30 };
   for (const joints of [[hinge], [slide], [carrier, { ...hinge, on: 'arm' }], [carrier, { ...slide, on: 'arm' }]]) {
     kernel.buildToPrint(pieceAlone('lid', { ...part([box, arm, lid]), joints }).part);
-    boxesNear((await readSTL(kernel.stlApart({ centred: true }))).box, [[-30, -20, 0], [30, 20, 4]], 1e-3);
+    boxesNear((await readSTL(kernel.stlApart({ centred: true }).data)).box, [[-30, -20, 0], [30, 20, 4]], 1e-3);
   }
+});
+
+test('a file for printing comes with the box around what is in it: as it stands, side by side and one piece laid flat', async () => {
+  const lid = block(70, 40, 6, { id: 'lid', group: 'lid', at: [0, 0, 20] });
+  const joints = [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 90 }];
+  const whole = { ...part([block(60, 50, 20), lid]), joints };
+  const boxOf = async ({ data, box }, size) => {
+    boxesNear(box, (await readSTL(data)).box, 1e-3);
+    boxesNear([[0, 0, 0], box[1].map((v, k) => v - box[0][k])], [[0, 0, 0], size], 1e-3);
+  };
+  kernel.buildToPrint(whole);
+  await boxOf(kernel.stl(), [70, 51, 60]);
+  await boxOf(kernel.stlApart(), [70, 95, 20]);
+  kernel.buildToPrint(pieceAlone('lid', whole).part);
+  await boxOf(kernel.stlApart({ centred: true }), [70, 40, 6]);
 });
 
 test('a file for two of three pieces holds just those two, side by side to print and in place otherwise', async () => {
@@ -7413,11 +7428,11 @@ test('a file for two of three pieces holds just those two, side by side to print
   const two = pieceAlone(['lid', 'base'], part([box, arm, lid])).part;
   kernel.buildToPrint(two);
   assert.deepEqual(kernel.bodies().map(({ group }) => group), ['', 'lid']);
-  const apart = await readSTL(kernel.stlApart());
+  const apart = await readSTL(kernel.stlApart().data);
   boxesNear(apart.box, [[0, 0, 0], [60, 85, 30]], 1e-3);
   near(apart.volume, 60 * 40 * 34);
   kernel.build(two, { forFile: true });
-  const inPlace = await readSTL(kernel.stl());
+  const inPlace = await readSTL(kernel.stl().data);
   boxesNear(inPlace.box, [[-30, -20, 0], [30, 20, 54]], 1e-3);
   near(inPlace.volume, 60 * 40 * 34);
 });
@@ -7427,7 +7442,7 @@ test('seven unlike pieces lie in rows in the STL with the pieces apart, less tha
   const out = kernel.build(part(sizes.map(([w, d, h], i) => block(w, d, h, { id: `p${i}`, group: i ? `p${i}` : undefined, at: [0, 0, i * 60] }))));
   clean(out);
   assert.equal(out.bodies, 7);
-  const file = Buffer.from(await kernel.stlApart().arrayBuffer());
+  const file = Buffer.from(await kernel.stlApart().data.arrayBuffer());
   const whole = await readSTL(new Blob([file]));
   near(whole.volume, out.volume);
   // A block is 12 triangles, and the pieces are written in the order of the part.
@@ -7458,7 +7473,7 @@ test('a spring stays with its piece in the STL with the pieces apart, and is no 
   const spring = { ...coil, h: 6, turns: 2, at: [0, 0, 5] };
   const out = kernel.build(part([block(20, 20, 5), spring, block(20, 20, 5, { id: 'top', group: 'top', at: [0, 0, 30] })]));
   assert.equal(out.bodies, 2);
-  boxesNear((await readSTL(kernel.stlApart())).box, [[0, 0, 0], [20, 45, 11]], 0.05);
+  boxesNear((await readSTL(kernel.stlApart().data)).box, [[0, 0, 0], [20, 45, 11]], 0.05);
   assert.equal(kernel.build(part([block(20, 20, 5), { ...spring, group: 'coil' }])).bodies, 1);
 });
 
@@ -7468,7 +7483,7 @@ test('exports are real files in millimetres', async () => {
   assert.match(step, /^ISO-10303-21/);
   assert.match(step, /MANIFOLD_SOLID_BREP/);
   assert.match(step, /SI_UNIT\(\.MILLI\.,\.METRE\.\)/);
-  const stl = await kernel.stl().arrayBuffer();
+  const stl = await kernel.stl().data.arrayBuffer();
   assert.equal(stl.byteLength, 84 + 50 * new DataView(stl).getUint32(80, true));
 });
 
@@ -7491,7 +7506,7 @@ test.slow('a build for a file skips the checks and the preview, and gives the sa
     const k = await loadKernel((r) => ({ basicFaceExtrusion: (...a) => ((compared = true), r.basicFaceExtrusion(...a)) }));
     const out = k.build(p, how);
     const step = await k.step('Stapler').text();
-    return { out, compared, names: products(step), bodies: step.match(/MANIFOLD_SOLID_BREP\(/g).length, stl: Buffer.from(await k.stl().arrayBuffer()) };
+    return { out, compared, names: products(step), bodies: step.match(/MANIFOLD_SOLID_BREP\(/g).length, stl: Buffer.from(await k.stl().data.arrayBuffer()) };
   };
   const [screen, file] = [await made(), await made({ forFile: true })];
   assert.ok(screen.out.problems.some((w) => /^"spring" sticks out/.test(w.text)), JSON.stringify(screen.out.problems));

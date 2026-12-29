@@ -723,13 +723,13 @@ for (const group of [undefined, 'motor']) {
     const whole = partOf(bracket, window, servo('servo standard', { group }));
     const servoVolume = measureVolume(made(servo('servo standard')));
     kernel.build(partOf(bracket, window), { forFile: true });
-    const [stl, apart] = [await bytes(kernel.stl()), await bytes(kernel.stlApart())];
+    const [stl, apart] = [await bytes(kernel.stl().data), await bytes(kernel.stlApart().data)];
     const volume = measureVolume(kernel.body());
 
     assert.deepEqual(kernel.buildToPrint(whole), [{ part: 'servo standard', count: 1 }]);
     near(measureVolume(kernel.body()), volume);
-    assert.ok(stl.equals(await bytes(kernel.stl())));
-    assert.ok(apart.equals(await bytes(kernel.stlApart())));
+    assert.ok(stl.equals(await bytes(kernel.stl().data)));
+    assert.ok(apart.equals(await bytes(kernel.stlApart().data)));
     assert.equal(kernel.bodies().length, 1);
 
     kernel.build(whole, { forFile: true });

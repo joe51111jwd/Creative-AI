@@ -313,7 +313,8 @@ export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, 
       return [...out.problems, ...problems, ...linkageProblems(part), ...carrierProblems(part), ...meshingProblems(part), ...beltProblems(part), ...rackProblems(part), ...camProblems(part), ...ringProblems(part), ...screwProblems(part), ...wormProblems(part), ...shaftProblems(part), ...boreProblems(part), ...mountProblems(part), ...seatProblems(part), ...servoProblems(part)];
     },
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
-    // The same for a printer, without what is bought: { data, bought, pieces }, with a list of { part, count } and how many pieces are in it.
+    // The same for a printer, without what is bought: { data, box, bought, pieces }, with the box around all that is in the file,
+    // a list of { part, count } and how many pieces are in it.
     // The format 'flat' is an STL of a piece as modelled, however far its joint is open, lying on z = 0.
     toPrint: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format, toPrint: true }),
   };

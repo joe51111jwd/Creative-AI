@@ -1,9 +1,9 @@
 // Saving a file in words, with the Save menu closed.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { bench, dimsAre, idle, openPage, roomFor, speak, steadyCamera, test, text, until, wait } from './page.js';
 import { howToAsked, howToSaid } from '../src/how-to.js';
 import { emptyPart, fileAsked, fileNamed, fileRefused, filesAsked, pieceFileAsked, plainWords, printAsked, withoutStart } from '../src/model.js';
-import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, text, until, wait } from './page.js';
 
 openPage(steadyCamera);
 
@@ -76,8 +76,8 @@ test('typing "save it as an STL" saves the model on screen and asks Claude nothi
   assert.equal(file.suggestedFilename(), 'shelf-bracket.stl');
   const data = readFileSync(await file.path());
   assert.equal(data.length, 84 + 50 * data.readUInt32LE(80));
-  await said('Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
-  assert.equal(await bench.page.locator('#save-result').textContent(), 'Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
+  await said(`Saved shelf-bracket.stl.${roomFor(60, 40, 35)} Bottom holes from front edge and back hole height are still guesses.`);
+  assert.equal(await bench.page.locator('#save-result').textContent(), `Saved shelf-bracket.stl.${roomFor(60, 40, 35)} Bottom holes from front edge and back hole height are still guesses.`);
   await type('Save it.');
   await said('Say which: STEP, STL, 3MF, GLB or project.');
   let files = 0;
@@ -97,11 +97,11 @@ test('"save it as STL and STEP" saves both files and names them in one sentence'
   bench.page.on('download', count);
   const guesses = 'Bottom holes from front edge and back hole height are still guesses.';
   await type('save it as STL and STEP');
-  await said(`Saved shelf-bracket.stl and shelf-bracket.step. ${guesses}`);
+  await said(`Saved shelf-bracket.stl and shelf-bracket.step.${roomFor(60, 40, 35, 'shelf-bracket.stl')} ${guesses}`);
   await wait(500); // for one too many
   assert.deepEqual(files.splice(0), ['shelf-bracket.stl', 'shelf-bracket.step']);
   await type('save the pieces side by side, the project and the STL');
-  await said(`Saved shelf-bracket.json and shelf-bracket.stl. It is one piece, so save it as an STL. ${guesses}`);
+  await said(`Saved shelf-bracket.json and shelf-bracket.stl.${roomFor(60, 40, 35, 'shelf-bracket.stl')} It is one piece, so save it as an STL. ${guesses}`);
   await wait(2700); // longer than the page waits before it sends words
   assert.deepEqual(files, ['shelf-bracket.json', 'shelf-bracket.stl']);
   bench.page.off('download', count);
@@ -130,7 +130,7 @@ test('a kind of file alone answers which one to save, and leaves the example on 
   await said('Say which: STEP, STL, 3MF, GLB or project.');
   await type('STL');
   assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
-  await said('Saved shelf-bracket.stl. Bottom holes from front edge and back hole height are still guesses.');
+  await said(`Saved shelf-bracket.stl.${roomFor(60, 40, 35)} Bottom holes from front edge and back hole height are still guesses.`);
   await wait(2700);
   assert.equal(bench.asked.length, 0);
 });
@@ -177,7 +177,7 @@ test('"save the file as STEP" saves it, and "save it to my computer" asks which 
 });
 
 test('what the file is for says which kind to save, at once or as the answer to which one', async () => {
-  for (const [words, name] of [['save it for 3D printing', 'shelf-bracket.stl'], ['for Fusion', 'shelf-bracket.step']]) {
+  for (const [words, name, room] of [['save it for 3D printing', 'shelf-bracket.stl', roomFor(60, 40, 35)], ['for Fusion', 'shelf-bracket.step', '']]) {
     if (words.startsWith('for')) {
       await type('Save it');
       await said('Say which: STEP, STL, 3MF, GLB or project.');
@@ -185,7 +185,7 @@ test('what the file is for says which kind to save, at once or as the answer to 
     const saved = bench.page.waitForEvent('download');
     await type(words);
     assert.equal((await saved).suggestedFilename(), name);
-    await said(`Saved ${name}. Bottom holes from front edge and back hole height are still guesses.`);
+    await said(`Saved ${name}.${room} Bottom holes from front edge and back hole height are still guesses.`);
   }
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, 0);
@@ -195,7 +195,7 @@ test('"print it" saves the STL and says where to open it', async () => {
   const saved = bench.page.waitForEvent('download');
   await type('print it');
   assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
-  await said("Saved shelf-bracket.stl. To print it, open this file in your printer's own program. Bottom holes from front edge and back hole height are still guesses.");
+  await said(`Saved shelf-bracket.stl.${roomFor(60, 40, 35)} To print it, open this file in your printer's own program. Bottom holes from front edge and back hole height are still guesses.`);
   await wait(2700); // longer than the page waits before it sends words
   assert.equal(bench.asked.length, 0);
 });
@@ -242,15 +242,15 @@ test('"save the animation" makes one film, and says how far it is until somethin
 });
 
 test('a bare kind of file answers "Say which", and without that question goes to Claude', async () => {
-  const saves = async (words, name) => {
+  const saves = async (words, name, room = '') => {
     const saved = bench.page.waitForEvent('download');
     await type(words);
     assert.equal((await saved).suggestedFilename(), name);
-    await said(`Saved ${name}.`);
+    await said(`Saved ${name}.${room}`);
   };
   await type('save it');
   await said('Say which: STEP, STL, 3MF, GLB or project.');
-  await saves('STL', 'pencil-box.stl');
+  await saves('STL', 'pencil-box.stl', roomFor(60, 40, 26));
   await type('save it');
   await said('Say which: STEP, STL, 3MF, GLB or project.');
   await saves('the project file', 'pencil-box.json');
@@ -295,10 +295,10 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   const all = Object.keys(sizes);
   let look = 0;
   for (const [guessed, words, want] of [
-    [all, 'Save it as an STL', 'Saved block.stl. Block length, block width and 1 other are still guesses.'],
+    [all, 'Save it as an STL', `Saved block.stl.${roomFor(60, 20, 10)} Block length, block width and 1 other are still guesses.`],
     [all, 'Save it as a project', 'Saved block.json.'],
     [['thick'], 'Export the STEP file', 'Saved block.step. Wall thickness is still a guess.'],
-    [[], 'Save the STL', 'Saved block.stl.'],
+    [[], 'Save the STL', `Saved block.stl.${roomFor(60, 20, 10)}`],
   ]) {
     bench.answers = [sizedBlock(guessed)];
     const again = `Here is look ${++look} at the block.`;
@@ -316,7 +316,7 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   await speak('um'); // still thinking
   await speak('the STL');
   assert.equal((await answered).suggestedFilename(), 'block.stl');
-  await said('Saved block.stl.');
+  await said(`Saved block.stl.${roomFor(60, 20, 10)}`);
   let files = 0;
   page.on('download', () => files++);
   await speak('step'); // nothing is asked any more, so it is about the part
@@ -343,7 +343,7 @@ test('a part made from words alone is saved without a word about guesses', async
   await detailed();
   await idle();
   await type('save it as an STL');
-  await result('Saved block.stl.');
+  await result(`Saved block.stl.${roomFor(60, 20, 10)}`);
 });
 
 test('a part with two pieces is saved with the pieces side by side, also to print it, and as a GLB or one STL', async () => {
@@ -365,7 +365,7 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   const asked = bench.asked.length;
   await type('Save the lid');
   await said('Say which: STEP, STL, 3MF or GLB.');
-  const together = ' The pieces are side by side in one file.';
+  const together = ` The pieces are side by side in one file.${roomFor(60, 45, 10)}`;
   for (const [words, name, more] of [
     ['Save the pieces side by side', 'block-pieces.stl', together],
     ['Save it as a GLB', 'block.glb', ''],
@@ -382,8 +382,8 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
     await result(more.startsWith(',') ? `Saved ${name}${more}` : `Saved ${name}.${more}`);
   }
   for (const [words, name, want] of [
-    ['print it', 'block-pieces.stl', "Saved block-pieces.stl. The pieces are side by side in one file. To print it, open this file in your printer's own program."],
-    ['Save it as an STL', 'block.stl', 'Saved block.stl. A piece hangs in the air, so check it before you print.'],
+    ['print it', 'block-pieces.stl', `Saved block-pieces.stl.${together} To print it, open this file in your printer's own program.`],
+    ['Save it as an STL', 'block.stl', `Saved block.stl.${roomFor(60, 20, 24)} A piece hangs in the air, so check it before you print.`],
   ]) {
     const saved = page.waitForEvent('download');
     await type(words);
@@ -394,7 +394,7 @@ test('a part with two pieces is saved with the pieces side by side, also to prin
   await type('print the lid');
   const file = await saved;
   assert.equal(file.suggestedFilename(), 'block-lid.stl');
-  await result("Saved block-lid.stl, with only the lid. To print it, open this file in your printer's own program.");
+  await result(`Saved block-lid.stl, with only the lid.${roomFor(60, 20, 4)} To print it, open this file in your printer's own program.`);
   const data = readFileSync(await file.path());
   const heights = Array.from({ length: data.readUInt32LE(80) }, (_, i) => [20, 32, 44].map((at) => data.readFloatLE(84 + 50 * i + at))).flat();
   assert.ok(Math.abs(Math.max(...heights) - Math.min(...heights) - 4) < 0.01, 'only the lid, which is 4 mm thick');
@@ -424,9 +424,9 @@ test('"print the lid" lays an open lid flat, and "save the lid as an STL" keeps 
     const along = (k) => Array.from({ length: data.readUInt32LE(80) }, (_, i) => [12, 24, 36].map((at) => data.readFloatLE(84 + 50 * i + at + 4 * k))).flat();
     return [0, 1, 2].map((k) => [Math.min(...along(k)), Math.max(...along(k))].map((v) => +v.toFixed(2) + 0));
   };
-  const flat = await boxAfter('print the lid', "Saved box-lid.stl, with only the lid. To print it, open this file in your printer's own program.");
+  const flat = await boxAfter('print the lid', `Saved box-lid.stl, with only the lid.${roomFor(60, 40, 4)} To print it, open this file in your printer's own program.`);
   assert.deepEqual(flat, [[-30, 30], [-20, 20], [0, 4]]);
-  const [, , [low, high]] = await boxAfter('save the lid as an STL', 'Saved box-lid.stl, with only the lid.');
+  const [, , [low, high]] = await boxAfter('save the lid as an STL', `Saved box-lid.stl, with only the lid.${roomFor(60, 31.1, 31.1)}`);
   assert.ok(low > 29 && high - low > 30, `the lid stands open from ${low} to ${high}`);
 });
 

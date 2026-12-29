@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, roomFor, speak, steadyCamera, test, until, wait } from './page.js';
 
 openPage(steadyCamera);
 const HOME = process.env.TALK_CAD_RECORDINGS;
@@ -206,8 +206,8 @@ test('a file saved during the rough shape says so, also when the details come in
     await result(`Saved ${name}.${ROUGH}`);
   }
   await type('save it as an STL');
-  await result(`Saved block.stl.${ROUGH}`);
-  await until((t) => document.querySelector('#said').textContent === t, `Saved block.stl.${ROUGH}`);
+  await result(`Saved block.stl.${roomFor(55, 20, 10)}${ROUGH}`);
+  await until((t) => document.querySelector('#said').textContent === t, `Saved block.stl.${roomFor(55, 20, 10)}${ROUGH}`);
   await page.evaluate(() => {
     const send = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (msg, ...rest) {
@@ -222,7 +222,7 @@ test('a file saved during the rough shape says so, also when the details come in
   details.open();
   await until(() => document.querySelector('#rough-tag').hidden);
   await page.evaluate(() => window.letGo());
-  await result(`Saved block.stl.${ROUGH}`);
+  await result(`Saved block.stl.${roomFor(55, 20, 10)}${ROUGH}`);
   await idle();
 });
 
@@ -230,17 +230,17 @@ test('a file saved while a later sentence waits for its answer says so, and one 
   const answer = gate();
   bench.answers = [[{ wait: answer.opened }, { param: 'w', value: 90, source: 'said' }]];
   await type('Stretch it out to where my thumb is.');
-  for (const [format, name] of [['stl', 'block.stl'], ['json', 'block.json']]) {
+  for (const [format, name, room] of [['stl', 'block.stl', roomFor(55, 20, 10)], ['json', 'block.json', '']]) {
     await saveFromMenu(format);
-    await result(`Saved ${name}.${WAITING}`);
+    await result(`Saved ${name}.${room}${WAITING}`);
   }
   await type('save it as a STEP file');
   await result(`Saved block.step.${WAITING}`);
   answer.open();
   await dimsAre('90 mm', '20 mm', '10 mm');
   await idle();
-  for (const [format, name] of [['stl', 'block.stl'], ['json', 'block.json']]) {
+  for (const [format, name, room] of [['stl', 'block.stl', roomFor(90, 20, 10)], ['json', 'block.json', '']]) {
     await saveFromMenu(format);
-    await result(`Saved ${name}.`);
+    await result(`Saved ${name}.${room}`);
   }
 });

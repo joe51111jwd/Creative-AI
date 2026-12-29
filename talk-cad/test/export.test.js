@@ -1,7 +1,7 @@
 // Files are made in a CAD worker of their own, so the model keeps moving meanwhile.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, openPage, test, text, until, wait } from './page.js';
+import { bench, dimsAre, openPage, roomFor, test, text, until, wait } from './page.js';
 
 openPage();
 const CLOSED = ['40 mm', '20 mm', '9 mm'];
@@ -89,7 +89,7 @@ const problemShown = () => bench.page.locator('#problem').isVisible();
 test('with the menu open, only the menu says that a file is saved', async () => {
   await bench.page.evaluate(() => (document.querySelector('#said').textContent = 'As before'));
   await save('stl');
-  await saidSaved('Saved box.stl.');
+  await saidSaved(`Saved box.stl.${roomFor(40, 20, 9)}`);
   assert.equal(await bench.page.locator('#save-result').isVisible(), true);
   assert.equal(await text('#said'), 'As before');
   assert.equal(await problemShown(), false);
@@ -129,7 +129,7 @@ async function saveClosed(end, code) {
 
 test('with the menu closed, the page says that a file is saved', async () => {
   await saveClosed('letSave');
-  await until(() => document.querySelector('#said').textContent === 'Saved box.stl.');
+  await until((t) => document.querySelector('#said').textContent === t, `Saved box.stl.${roomFor(40, 20, 9)}`);
   assert.equal(await problemShown(), false);
   await openMenu();
   assert.equal(await bench.page.locator('#save-result').isVisible(), false);
@@ -161,7 +161,7 @@ test('the pieces can be saved apart when there are two', async () => {
   assert.equal(file.suggestedFilename(), 'box-pieces.stl');
   const data = readFileSync(await file.path());
   assert.equal(data.length, 84 + 50 * data.readUInt32LE(80));
-  await saidSaved('Saved box-pieces.stl.');
+  await saidSaved(`Saved box-pieces.stl.${roomFor(40, 35, 5)}`);
 });
 
 test('the 3MF button saves a file for a printer, in which each piece has its name', async () => {
@@ -187,7 +187,7 @@ test('a step that could not be built is named when a STEP file is saved, but not
   await save('step');
   await saidSaved('Saved box.step without the rounded rim, which could not be built.');
   await save('pieces');
-  await saidSaved('Saved box-pieces.stl without the rounded rim, which could not be built.');
+  await saidSaved(`Saved box-pieces.stl without the rounded rim, which could not be built.${roomFor(40, 35, 5)}`);
   await save('json');
   await saidSaved('Saved box.json.');
 });
@@ -195,7 +195,7 @@ test('a step that could not be built is named when a STEP file is saved, but not
 test('at most three missing steps are named', async () => {
   await openWith(...['one', 'two', 'three', 'four', 'five'].map((id) => fillet(id)));
   await save('stl');
-  await saidSaved('Saved box.stl without the one, the two, the three and 2 more, which could not be built.');
+  await saidSaved(`Saved box.stl without the one, the two, the three and 2 more, which could not be built.${roomFor(40, 20, 9)}`);
 });
 
 const block = (id, more) => ({ id, type: 'extrude', depth: 3, shape: { kind: 'rect', w: 8, h: 8 }, at: [0, 0, 9], ...more });
@@ -210,7 +210,7 @@ test('a step hidden with its button is named, and a group that is all hidden is 
   await openWith(block('lid', { label: 'The lid' }), block('knob', { group: 'arm' }));
   await hide('lid');
   await save('stl');
-  await saidSaved('Saved box.stl without the lid, which is hidden.');
+  await saidSaved(`Saved box.stl without the lid, which is hidden.${roomFor(40, 20, 12)}`);
   await hide('top');
   await save('step');
   await saidSaved('Saved box.step without the top and the lid, which are hidden.');
@@ -224,10 +224,10 @@ test('a step hidden with its button is named, and a group that is all hidden is 
 test('failed and hidden steps are both named, at most three of each', async () => {
   await openWith(fillet('rim'), block('lid', { off: true }));
   await save('stl');
-  await saidSaved('Saved box.stl without the rim, which could not be built, and the lid, which is hidden.');
+  await saidSaved(`Saved box.stl without the rim, which could not be built, and the lid, which is hidden.${roomFor(40, 20, 9)}`);
   await openWith(...['one', 'two', 'three', 'four', 'five'].map((id) => block(id, { off: true })));
   await save('stl');
-  await saidSaved('Saved box.stl without the one, the two, the three and 2 more, which are hidden.');
+  await saidSaved(`Saved box.stl without the one, the two, the three and 2 more, which are hidden.${roomFor(40, 20, 9)}`);
 });
 
 test('with everything hidden no file is made, from the menu or by voice', async () => {
@@ -273,7 +273,7 @@ test('a file for printing leaves out what is bought and says what to buy', async
   await dimsAre('120 mm', '60 mm', '42.9 mm');
   await bench.page.locator('#save').evaluate((d) => (d.open = true));
   await save('stl');
-  await saidSaved('Saved mount.stl. Left out, to buy: 1 standard servo.');
+  await saidSaved(`Saved mount.stl.${roomFor(120, 60, 26)} Left out, to buy: 1 standard servo.`);
   await save('3mf');
   await saidSaved('Saved mount.3mf. Left out, to buy: 1 standard servo.');
   await save('step');
@@ -283,8 +283,12 @@ test('a file for printing leaves out what is bought and says what to buy', async
     await bench.page.press('#words', 'Enter');
     await until((t) => document.querySelector('#said').textContent === t, want).catch(async () => assert.equal(await text('#said'), want));
   };
-  await saying('save the pieces side by side', 'Saved mount-pieces.stl. Left out, to buy: 1 standard servo.');
-  await saying('save it as STL and STEP', 'Saved mount.stl and mount.step. Left out of mount.stl, to buy: 1 standard servo.');
+  await saying('save the pieces side by side', `Saved mount-pieces.stl.${roomFor(120, 60, 26)} Left out, to buy: 1 standard servo.`);
+  await saying('save it as STL and STEP', `Saved mount.stl and mount.step.${roomFor(120, 60, 26, 'mount.stl')} Left out of mount.stl, to buy: 1 standard servo.`);
+  await bench.page.evaluate(() => document.querySelector('#units').click()); // the open menu covers it
+  await saying('save it as an STL', 'Saved mount.stl. It needs 4.724 × 2.362 in on the printer and is 1.024 in high. Left out, to buy: 1 standard servo.');
+  await saying('save it as a STEP file', 'Saved mount.step.');
+  await bench.page.evaluate(() => document.querySelector('#units').click()); // the open menu covers it
   await saying('what do I need to buy', 'To buy: 1 standard servo. To print: the bracket.');
   await saying('print the servo', 'The servo is a bought part, so there is nothing to print.');
   const asked = bench.asked.length + bench.quick.length;

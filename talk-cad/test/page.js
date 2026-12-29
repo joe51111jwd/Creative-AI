@@ -182,6 +182,8 @@ export async function dragMark([ax, ay], ...stops) {
   for (const [x, y] of stops) await page.mouse.move(...at(x, y), { steps: 4 });
   await page.mouse.up();
 }
+// The sentence about the size of a file for printing, as it stands behind the one that says it is saved.
+export const roomFor = (width, depth, height, name = 'It') => ` ${name} needs ${width} × ${depth} mm on the printer and is ${height} mm high.`;
 export const size = (label) => bench.page.getByLabel(label, { exact: true });
   export async function dimsAre(...want) {
     await until((w) => JSON.stringify([...document.querySelectorAll('.dim')].map((d) => d.textContent)) === JSON.stringify(w), want).catch(async () => assert.deepEqual(await dims(), want));

@@ -1,7 +1,7 @@
 // A change that Claude has to make and a file in one sentence: Claude gets the change, and the file comes after it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, gate, idle, openPage, test, text, until, wait } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, roomFor, test, text, until, wait } from './page.js';
 
 openPage();
 
@@ -64,7 +64,7 @@ test('two kinds of file after a change are both saved once it is built, with one
   await sent('give the lid a nicer shape');
   await saved(before + 2);
   assert.deepEqual(files.splice(before).map((file) => file.suggestedFilename()), ['lid.stl', 'lid.step']);
-  await said('Saved lid.stl and lid.step.');
+  await said(`Saved lid.stl and lid.step.${roomFor(60, 20, 3, 'lid.stl')}`);
   await idle();
 });
 

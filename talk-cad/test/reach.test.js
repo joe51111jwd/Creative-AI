@@ -24,7 +24,7 @@ const quickly = (work) => {
     return { out: work(), took: minus(now(), start).processor };
   });
   const took = Math.min(...all.map((one) => one.took));
-  assert.ok(took < 100, `took ${took} ms`);
+  assert.ok(took < 100, `took ${took} ms of processor time`);
   return all[0].out;
 };
 const reach = (part, boxes, words) => quickly(() => reachOf(ask(part, words), boxes)).far;

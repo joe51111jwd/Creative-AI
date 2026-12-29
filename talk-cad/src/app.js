@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { lastChangeAsked, lastChangeSaid, LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, eachJointAsked, eachJointSaid, emptyPart, factorSaid, faults, faultsAsked, faultsSaid, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isSpring, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, volumeAsked, volumeSaid, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { lastChangeAsked, lastChangeSaid, LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, eachJointAsked, eachJointSaid, emptyPart, factorSaid, faults, faultsAsked, faultsSaid, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isSpring, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, roomSaid, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, volumeAsked, volumeSaid, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -6973,11 +6973,12 @@ async function saveAllAloud(formats) {
   const went = [names && `saved ${names}`, failed.join(', and ')].filter(Boolean).join(', but ');
   const guesses = saved.find((file) => file.guesses)?.guesses;
   const other = saved.map((file) => `${file.other}${file.format === 'pieces' && file.pieces > 1 ? PIECES_TOGETHER : ''}`).join('');
+  const room = saved.filter(({ box }) => box).map(({ box, filename }) => ` ${roomSaid(box, bareUnit(), saved.length > 1 ? filename : 'It')}`).join('');
   const printed = saved.filter(({ bought }) => bought?.length);
   const leftOut = leftOutText(printed[0]?.bought, ` of ${FILE_LIST.format(printed.map(({ filename }) => filename))}`);
   const later = saved[0]?.later ?? '';
   const check = checkText(saved.flatMap((file) => file.check));
-  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${leftOut}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}${check}`;
+  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${room}${leftOut}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}${check}`;
   note.textContent = text;
   say(text);
   filesInMaking--;
@@ -7072,10 +7073,11 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
   };
   filesInMaking++;
   try {
-    const { filename, what, other, bought, pieces } = await writeFile(file, aloud ? PREPARING_FILM : '');
+    const { filename, what, other, box, bought, pieces } = await writeFile(file, aloud ? PREPARING_FILM : '');
     const together = aloud && format === 'pieces' && pieces > 1 ? PIECES_TOGETHER : '';
+    const room = box ? ` ${roomSaid(box, bareUnit())}` : '';
     const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
-    tell(`Saved ${filename}${what}.${other}${together}${leftOutText(bought)}${next}${file.guesses && ` ${file.guesses}`}${file.later}${checkText(file.check)}`, say);
+    tell(`Saved ${filename}${what}.${other}${together}${room}${leftOutText(bought)}${next}${file.guesses && ` ${file.guesses}`}${file.later}${checkText(file.check)}`, say);
   } catch (e) {
     if (e.code === 'cancelled') note.textContent = FILM_CANCELLED; // cancelFilm() has said it
     else if (e.code === 'declined') tell('Not saved.');

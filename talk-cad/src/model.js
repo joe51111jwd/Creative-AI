@@ -7995,6 +7995,12 @@ export function shownSize(p, want) {
   return { value: +(toBase(p.value, p.unit) / MM[want]).toFixed(4), unit: want };
 }
 
+// What a file for printing needs, from the `box` around all that is in it: "It needs 310 × 240 mm on the printer and is 45 mm high."
+export function roomSaid([low, high], unit, name = 'It') {
+  const [width, depth, height] = high.map((v, k) => inUnit(v - low[k], unit));
+  return `${name} needs ${width.replace(/ \w+$/, '')} × ${depth} on the printer and is ${height} high.`;
+}
+
 export function inUnit(mm, unit) {
   if (unit === 'in') return formatSize(Math.round((mm / 25.4) * 1000) / 1000, 'in');
   return unit === 'cm' ? formatSize(mm / 10, 'cm') : `${+mm.toFixed(1)} mm`;

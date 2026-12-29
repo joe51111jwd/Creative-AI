@@ -11288,11 +11288,12 @@ export function createKernel(r) {
   }
 
   // One binary STL: an 80-byte header, the triangle count, then for each triangle
-  // its normal, three corners and two zero bytes.
+  // its normal, three corners and two zero bytes. Gives { data, box }, with the box around all that is in it.
   function writeSTL(meshes) {
     const count = meshes.reduce((n, m) => n + m.triangles.length / 3, 0);
     const out = new DataView(new ArrayBuffer(84 + 50 * count));
     out.setUint32(80, count, true);
+    const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
     let at = 84;
     for (const { vertices, triangles } of meshes) {
       const corner = (i) => [0, 1, 2].map((k) => vertices[triangles[i] * 3 + k]);
@@ -11301,10 +11302,16 @@ export function createKernel(r) {
         const n = cross(add(b, a, -1), add(c, a, -1));
         const normal = size(n) > 0 ? unit(n) : n;
         [...normal, ...a, ...b, ...c].forEach((v, k) => out.setFloat32(at + k * 4, v, true));
+        for (const p of [a, b, c]) {
+          for (let k = 0; k < 3; k++) {
+            box[0][k] = Math.min(box[0][k], p[k]);
+            box[1][k] = Math.max(box[1][k], p[k]);
+          }
+        }
         at += 50;
       }
     }
-    return new Blob([out.buffer], { type: 'application/sla' });
+    return { data: new Blob([out.buffer], { type: 'application/sla' }), box };
   }
 
   // The meshes for a file. A spring's long round wire is meshed coarser: as finely as the

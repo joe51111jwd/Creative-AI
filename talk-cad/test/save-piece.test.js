@@ -1,7 +1,7 @@
 // Only one piece is saved when a sentence names it, and the part on screen stays as it is.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, openPage, test, text, until, wait } from './page.js';
+import { bench, dimsAre, openPage, roomFor, test, text, until, wait } from './page.js';
 
 // Counts the checks of a built part that are done, as their warnings come after the model shows.
 openPage(() => {
@@ -45,16 +45,17 @@ function heightsOf(stl) {
   for (let at = 84; at < stl.length; at += 50) for (const corner of [12, 24, 36]) heights.push(stl.readFloatLE(at + corner + 8));
   return [Math.min(...heights), Math.max(...heights)].map((v) => +v.toFixed(2));
 }
-const LID = 'with only the lid but without the rim, which could not be built. Knob width is still a guess.';
+const LID = 'with only the lid but without the rim, which could not be built.';
+const GUESS = ' Knob width is still a guess.';
 
 test('"save the lid as an STL" saves only the lid, and changes nothing on screen', async () => {
   await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
   await dimsAre('60 mm', '40 mm', '30 mm');
   const before = [await kept(), await bench.page.locator('#undo').isDisabled()];
   assert.deepEqual(heightsOf(await saves('save the lid as an STL', 'box-lid.stl')), [20, 30]);
-  await said(`Saved box-lid.stl, ${LID}`);
+  await said(`Saved box-lid.stl, ${LID}${roomFor(60, 40, 10)}${GUESS}`);
   await saves('export only the lid as STEP', 'box-lid.step');
-  await said(`Saved box-lid.step, ${LID}`);
+  await said(`Saved box-lid.step, ${LID}${GUESS}`);
   await dimsAre('60 mm', '40 mm', '30 mm');
   assert.deepEqual([await kept(), await bench.page.locator('#undo').isDisabled()], before);
 });
@@ -62,11 +63,11 @@ test('"save the lid as an STL" saves only the lid, and changes nothing on screen
 test('several named pieces go in one file, side by side to print and in place otherwise', async () => {
   const BOTH = 'with only the lid and the foot but without the rim, which could not be built.';
   assert.deepEqual(heightsOf(await saves('print the lid and the foot', 'box-lid-and-foot.stl')), [0, 10]);
-  await said(`Saved box-lid-and-foot.stl, ${BOTH} The pieces are side by side in one file. To print it, open this file in your printer's own program. Knob width is still a guess.`);
+  await said(`Saved box-lid-and-foot.stl, ${BOTH} The pieces are side by side in one file.${roomFor(60, 50, 10)} To print it, open this file in your printer's own program. Knob width is still a guess.`);
   await type('save the lid and the foot');
   await said('Say which: STEP, STL, 3MF or GLB.');
   assert.deepEqual(heightsOf(await saves('STL', 'box-lid-and-foot.stl')), [-5, 30]);
-  await said(`Saved box-lid-and-foot.stl, ${BOTH} Knob width is still a guess.`);
+  await said(`Saved box-lid-and-foot.stl, ${BOTH}${roomFor(60, 40, 35)} Knob width is still a guess.`);
 });
 
 test('everything except a named piece is saved without what is hidden, and nothing changes on screen', async () => {
@@ -82,14 +83,14 @@ test('without a kind the page asks which, and the answer saves that piece', asyn
   await type('save the lid');
   await said('Say which: STEP, STL, 3MF or GLB.');
   assert.deepEqual(heightsOf(await saves('STL', 'box-lid.stl')), [20, 30]);
-  await said(`Saved box-lid.stl, ${LID}`);
+  await said(`Saved box-lid.stl, ${LID}${roomFor(60, 40, 10)}${GUESS}`);
   assert.deepEqual(heightsOf(await saves('save it as an STL', 'box.stl')), [0, 30]);
 });
 
 test('a hidden piece is saved too, and stays hidden', async () => {
   const before = await kept();
   assert.deepEqual(heightsOf(await saves('save the foot for 3D printing', 'box-foot.stl')), [-5, 0]);
-  await said('Saved box-foot.stl, with only the foot.');
+  await said(`Saved box-foot.stl, with only the foot.${roomFor(5, 5, 5)}`);
   assert.equal(await kept(), before);
 });
 
@@ -125,37 +126,37 @@ async function savesFromMenu(format, want) {
 test('pieces that overlap or hang loose are told once with a file to print, and only when they are in it', async () => {
   const post = (id, x) => ({ id, type: 'cylinder', group: id, d: 5, h: 10, at: [x, 0, -5] });
   await openCrate(plate('cover', 6, { group: 'lid', at: [0, 0, 30] }), { id: 'knob', type: 'cylinder', group: 'lid', d: 8, h: 4, at: [0, 0, 60] }, post('peg', -20), post('foot', 20));
-  await savesFromMenu('stl', `Saved crate.stl.${OVERLAP}${LOOSE}`);
-  await savesFromMenu('pieces', `Saved crate-pieces.stl.${OVERLAP}${LOOSE}`);
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 69)}${OVERLAP}${LOOSE}`);
+  await savesFromMenu('pieces', `Saved crate-pieces.stl.${roomFor(70, 95, 34)}${OVERLAP}${LOOSE}`);
   await savesFromMenu('json', 'Saved crate.json.');
   await savesFromMenu('glb', 'Saved crate.glb.');
   await saves('save it as a STEP file', 'crate.step');
   await said(`Saved crate.step.${OVERLAP}${LOOSE}`);
   await type('save it as STL and STEP');
-  await said(`Saved crate.stl and crate.step.${OVERLAP}${LOOSE}`);
+  await said(`Saved crate.stl and crate.step.${roomFor(60, 40, 69, 'crate.stl')}${OVERLAP}${LOOSE}`);
   await saves('save the lid as an STL', 'crate-lid.stl');
-  await said(`Saved crate-lid.stl, with only the lid.${LOOSE}`);
+  await said(`Saved crate-lid.stl, with only the lid.${roomFor(60, 40, 34)}${LOOSE}`);
   await saves('save the peg as an STL', 'crate-peg.stl');
-  await said('Saved crate-peg.stl, with only the peg.');
+  await said(`Saved crate-peg.stl, with only the peg.${roomFor(5, 5, 10)}`);
 });
 
 test('a piece that floats is told once with a file that holds the rest too', async () => {
   const wheel = (z) => ({ id: 'wheel', type: 'cylinder', group: 'wheel', d: 20, h: 5, at: [0, 0, z] });
   await wait(1100); // Chromium drops a download that comes after ten others within a second
   await openCrate(wheel(30));
-  await savesFromMenu('stl', `Saved crate.stl.${FLOATING}`);
-  await savesFromMenu('pieces', 'Saved crate-pieces.stl.');
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 35)}${FLOATING}`);
+  await savesFromMenu('pieces', `Saved crate-pieces.stl.${roomFor(60, 65, 20)}`);
   await type('save it as STL and STEP');
-  await said(`Saved crate.stl and crate.step.${FLOATING}`);
+  await said(`Saved crate.stl and crate.step.${roomFor(60, 40, 35, 'crate.stl')}${FLOATING}`);
   await saves('save the wheel as an STL', 'crate-wheel.stl');
-  await said('Saved crate-wheel.stl, with only the wheel.');
+  await said(`Saved crate-wheel.stl, with only the wheel.${roomFor(20, 20, 5)}`);
   await openCrate(wheel(20));
-  await savesFromMenu('stl', 'Saved crate.stl.');
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 25)}`);
 });
 
 test('nothing is said to check for a sound part', async () => {
   await openCrate(plate('cover', 6, { group: 'lid', at: [0, 0, 20] }));
-  await savesFromMenu('stl', 'Saved crate.stl.');
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 26)}`);
 });
 
 test('moving pieces without room between them are told once, and only when both are in the file', async () => {
@@ -169,14 +170,14 @@ test('moving pieces without room between them are told once, and only when both 
   const crate = (d) => [pin('left_pin', -20), pin('right_pin', 20), ...turning('arm', -20, d), ...turning('wheel', 20, d)];
   await wait(1100); // Chromium drops a download that comes after ten others within a second
   await openJointed(joints, ...crate(8));
-  await savesFromMenu('stl', `Saved crate.stl.${TIGHT}`);
-  await savesFromMenu('pieces', `Saved crate-pieces.stl.${TIGHT}`);
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 32)}${TIGHT}`);
+  await savesFromMenu('pieces', `Saved crate-pieces.stl.${roomFor(60, 61, 32)}${TIGHT}`);
   await saves('print it', 'crate-pieces.stl');
-  await said(`Saved crate-pieces.stl. The pieces are side by side in one file. To print it, open this file in your printer's own program.${TIGHT}`);
+  await said(`Saved crate-pieces.stl. The pieces are side by side in one file.${roomFor(60, 61, 32)} To print it, open this file in your printer's own program.${TIGHT}`);
   await saves('save the arm as an STL', 'crate-arm.stl');
-  await said('Saved crate-arm.stl, with only the arm.');
+  await said(`Saved crate-arm.stl, with only the arm.${roomFor(16, 16, 8)}`);
   await openJointed(joints, ...crate(8), { id: 'peg', type: 'cylinder', group: 'peg', d: 5, h: 10, at: [0, 0, 15] });
-  await savesFromMenu('stl', `Saved crate.stl.${OVERLAP}`);
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 32)}${OVERLAP}`);
   await openJointed(joints, ...crate(8.3));
-  await savesFromMenu('stl', 'Saved crate.stl.');
+  await savesFromMenu('stl', `Saved crate.stl.${roomFor(60, 40, 32)}`);
 });

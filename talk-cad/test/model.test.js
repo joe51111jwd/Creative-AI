@@ -4928,6 +4928,44 @@ test('a question about one known size or count finds it by name', () => {
   assert.equal(two('how many left ribs are there'), 'a');
 });
 
+test('a question about a distance finds the spacing, or the distance from an edge', () => {
+  const size = (label, unit = 'mm') => ({ label, value: 40, unit, source: 'said' });
+  const asks = (words, params) => sizeAsked(plainWords(words), withParams(params));
+  const p = {
+    s: size('Hole spacing'), e: size('Hole distance from edge'), d: size('Hole diameter'), g: size('Rib gap'), re: size('Rib to left edge distance'),
+    l: size('Slot pitch', 'in'), se: size('Edge distance of slots'), t: size('Wall thickness'), n: size('Rib count', ''),
+  };
+  const cases = {
+    s: ['How far apart are the holes?', 'how far apart are the holes center to center', 'how much space is between the holes', 'how much space is there between the holes', 'what is the distance between the holes', "What's the distance between the holes, please?"],
+    g: ['how far apart are the ribs', 'how much space is between the ribs', 'what is the gap between the ribs'],
+    l: ['how far apart are the slots', 'what is the distance between the slots'],
+    e: ['How far is the hole from the edge?', 'how far are the holes from the edge', 'how far from the edge are the holes', 'how far away is the hole from the edge'],
+    re: ['how far is the rib from the edge', 'how far from the left edge are the ribs'],
+    se: ['how far is the slot from the edge', 'how far from the edge are the slots'],
+  };
+  for (const [name, said] of Object.entries(cases)) for (const words of said) assert.equal(asks(words, p), name, words);
+  for (const words of [
+    'how far apart are the pegs', 'how far apart are the walls', 'how far apart are they', 'how far apart should the holes be', 'how far apart are the holes and the slots', 'how far apart are the ribs center to center',
+    'how far apart are the holes and make them 50 mm apart', 'how far is the wall from the edge', 'how far is the hole from the slot', 'how far is the hole from the left edge', 'how far is the rib from the right edge',
+    'what is the distance between the hole and the slot', 'how far should the hole be from the edge',
+  ]) assert.equal(asks(words, p), null, words);
+
+  // A question and an edit are about the same size, also when two may be meant.
+  for (const labels of [['Hole spacing'], ['Bottom hole pitch'], ['Distance between holes'], ['Hole row spacing'], ['Hole edge distance'], ['Hole spacing along length', 'Hole spacing along width'], ['Distance between the holes', 'Hole spacing Y']]) {
+    const params = Object.fromEntries(labels.map((label, i) => [`p${i}`, size(label)]));
+    const edited = quickEdit('move the holes 50 mm apart', withParams(params))?.param ?? null;
+    for (const words of ['how far apart are the holes', 'how much space is between the holes', 'what is the distance between the holes']) assert.equal(asks(words, params), edited, `${labels}: ${words}`);
+  }
+  assert.equal(asks('how far apart are the holes', { a: size('Hole spacing along length'), b: size('Hole spacing along width') }), null);
+
+  const fromEdge = (label) => asks('how far is the hole from the edge', { a: size(label) });
+  for (const label of ['Hole edge distance', 'Hole-to-edge distance', 'Distance from hole center to edge', 'Distance from the edge to the hole', 'Distance between hole and edge', 'Mounting hole offset from front edge', 'Hole edge distance X']) assert.equal(fromEdge(label), 'a', label);
+  for (const label of ['Edge distance', 'Hole edge radius', 'Hole spacing', 'Distance between hole edges', 'Hole distance from slot edge', 'Slot distance from hole edge', 'Slot to hole edge distance', 'Hole row edge distance', 'Hole edge to edge distance']) assert.equal(fromEdge(label), null, label);
+  const both = { a: size('Hole distance from left edge'), b: size('Hole distance from top edge') };
+  assert.equal(asks('how far is the hole from the edge', both), null);
+  assert.equal(asks('how far is the hole from the top edge', both), 'b');
+});
+
 test('a question about the outside size of the whole part is told from one about a piece', () => {
   const step = (id) => ({ id, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 } });
   const part = { ...withParams({}), name: 'Phone stand', features: [step('body'), { ...step('lid'), label: 'Lid' }] };

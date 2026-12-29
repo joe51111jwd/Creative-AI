@@ -1864,7 +1864,8 @@ function countToMultiply(labels, piece, part) {
 
 // The sentences that say how far equal things are from each other, which is the # in them: "space the ribs 12 mm apart".
 // "Make holes 45 mm apart" asks for new ones.
-const APART = /^(?:(?:make|set|space|move|put) )?the (?<thing>.+?)(?: are| should be)?(?: spaced)? # (?:apart|(?:apart )?(?<centers>cent(?:er|re)[- ]to[- ]cent(?:er|re)|on[- ]cent(?:er|re)s?))$/;
+const CENTERS = '(?<centers>cent(?:er|re)[- ]to[- ]cent(?:er|re)|on[- ]cent(?:er|re)s?)';
+const APART = new RegExp(`^(?:(?:make|set|space|move|put) )?the (?<thing>.+?)(?: are| should be)?(?: spaced)? # (?:apart|(?:apart )?${CENTERS})$`);
 const BETWEEN = new Set(['spacing', 'distance', 'pitch', 'gap', 'apart']);
 // With these a label is about something else as well: "Hole to edge distance", "Distance between hole and slot".
 const ELSEWHERE = new Set(['from', 'to', 'and', 'edge', 'edges']);
@@ -1876,8 +1877,9 @@ function isBetween(label, thing) {
   const all = words(label).join(' ').replaceAll('-', ' ')
     .replace(/\b(\w+) to \1\b/g, '$1') // "center to center", "hole to hole"
     .split(' ').filter((t) => !/^cent(?:er|re)s?$/.test(t));
-  if (all.some((t) => ELSEWHERE.has(t) || (SIZE_KINDS.has(t) && t !== 'width'))) return false;
   const said = all.filter((t) => !FILLER.has(t));
+  const isKind = (t, i) => SIZE_KINDS.has(t) && t !== 'width' && !['along', 'across', 'in'].includes(said[i - 1]); // "along the length" is a direction
+  if (all.some((t) => ELSEWHERE.has(t)) || said.some(isKind)) return false;
   return said.some((_, i) => {
     if (!thing.every((t, k) => sameButPlural(said[i + k] ?? '', t))) return false;
     const next = said[i + thing.length];
@@ -1897,6 +1899,37 @@ function spacingsOf(thing, part, centers) {
   const named = pieceWords(thing.replaceAll('-', ' '));
   return Object.entries(part.params)
     .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isBetween(p.label, named) && !(centers && /\bgap\b/i.test(p.label)))
+    .map(([name]) => name);
+}
+
+// Whether a label is of the distance from an edge to things of this name: "Hole distance from edge", "Edge to hole distance".
+// An edge on one of the `sides` said must be called that. The edge of another thing, as in "Hole distance from slot edge",
+// is not just "the edge", and "Distance between hole edges" is between holes.
+const AWAY = new Set(['distance', 'offset', 'inset', 'margin', 'gap', 'spacing']);
+const EDGE_SIDES = new Set(['left', 'right', 'top', 'bottom', 'front', 'back', 'rear', 'side', 'upper', 'lower', 'outer', 'outside', 'long', 'short', 'near', 'nearest']);
+const JOINS = new Set(['from', 'to', 'and', 'between']);
+function isFromEdge(label, thing, sides) {
+  const all = words(label).join(' ').replaceAll('-', ' ').split(' ')
+    .filter((t) => (JOINS.has(t) || !FILLER.has(t)) && !/^cent(?:er|re)s?$/.test(t));
+  const at = all.findIndex((t) => sameButPlural(t, 'edge'));
+  if (at < 0 || all.slice(at + 1).some((t) => sameButPlural(t, 'edge')) || !all.some((t) => AWAY.has(t))) return false;
+  if (all.includes('between') && !all.includes('and')) return false;
+  let from = at;
+  while (EDGE_SIDES.has(all[from - 1])) from--;
+  if (!sides.every((t) => all.slice(from, at).includes(t))) return false;
+  const isThing = (name) => name.length >= thing.length && thing.every((t, k) => sameButPlural(name[name.length - thing.length + k], t));
+  const names = [...all.slice(0, from), '|', ...all.slice(at + 1)].map((t) => (JOINS.has(t) || AWAY.has(t) ? '|' : t)).join(' ').split('|')
+    .map((name) => name.trim().split(' ').filter(Boolean))
+    .map((name) => name.filter((_, i) => !name.slice(1, i + 1).some((t) => AFTER_THING.has(t)))) // "hole x" is the hole
+    .filter((name) => name.length && (isThing(name) || !AFTER_THING.has(name[0])));
+  return names.length === 1 && isThing(names[0]);
+}
+
+// The names of the lengths from an edge to these things.
+function edgeDistancesOf(thing, sides, part) {
+  const named = pieceWords(thing.replaceAll('-', ' '));
+  return Object.entries(part.params)
+    .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isFromEdge(p.label, named, sides))
     .map(([name]) => name);
 }
 
@@ -3810,6 +3843,17 @@ const HOW_BIG = [
   new RegExp(`^what (?:does|do) ${THE}(?<piece>.+) measure$`),
 ];
 const WHAT_IS = new RegExp(`^what(?:'?s| is| are) ${THE}(?<piece>.+)$`); // needs the whole name: "what is the wall" does not ask for its thickness
+// The questions about the distance between equal things, which is the size that "the holes are 50 mm apart" changes.
+const HOW_FAR_APART = [
+  new RegExp(`^how far apart are ${THE}(?<thing>.+?)(?: ${CENTERS})?$`),
+  new RegExp(`^how much (?:space|room|distance) (?:is|is there) between ${THE}(?<thing>.+)$`),
+  new RegExp(`^what(?:'?s| is) the (?:distance|space|spacing|gap) between ${THE}(?<thing>.+)$`),
+];
+const THE_EDGE = `(?:the|an) (?<sides>(?:(?:${[...EDGE_SIDES].join('|')}) )*)edge`;
+const HOW_FAR_FROM_EDGE = [
+  new RegExp(`^how far(?: away)? (?:is|are) ${THE}(?<thing>.+?)(?: away)? from ${THE_EDGE}$`),
+  new RegExp(`^how far(?: away)? from ${THE_EDGE} (?:is|are) ${THE}(?<thing>.+)$`),
+];
 const HOW_MANY_ARE = /^how many (?<piece>.+) are there$/;
 
 // The name of the one size or count that a whole sentence in plain words asks for: that of the "Wall thickness" for
@@ -3821,7 +3865,11 @@ export function sizeAsked(plain, part) {
     const counts = countsOf(many.piece, part);
     return counts?.length === 1 ? counts[0] : null;
   }
-  const big = HOW_BIG.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
+  const asks = (patterns) => patterns.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
+  const [apart, away] = [asks(HOW_FAR_APART), asks(HOW_FAR_FROM_EDGE)];
+  const lengths = apart ? spacingsOf(apart.thing, part, apart.centers) : away ? edgeDistancesOf(away.thing, away.sides.split(' ').filter(Boolean), part) : [];
+  if (lengths.length) return lengths.length === 1 ? lengths[0] : null;
+  const big = asks(HOW_BIG);
   const { piece } = big ?? WHAT_IS.exec(said)?.groups ?? {};
   const named = pieceWords(piece ?? '').filter(Boolean);
   if (!named.length) return null;

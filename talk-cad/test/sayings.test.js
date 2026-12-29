@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { asksLast, earlierAsked } from '../src/earlier-parts.js';
 import * as model from '../src/model.js';
 import { SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
@@ -15,10 +16,10 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [] }) {
   const called = [];
   const known = {
-    ...model, ...sides, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile,
+    ...model, ...sides, asksLast, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
@@ -65,7 +66,7 @@ const lid = { ...body, id: 'cover', group: 'lid' };
 const joint = { id: 'lid_joint', group: 'lid', at: [0, 0, 0], axis: '+X', min: 0, max: 90, now: 0 };
 const partWith = (features, joints = []) => ({ ...model.emptyPart(), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said' } }, features, joints });
 const STATES = [
-  { part: partWith([body]), pieces: 1 },
+  { part: partWith([body]), pieces: 1, earlier: [{ name: 'Phone stand' }] },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
   { part: partWith([body, lid]), pieces: 2, units: 'in' },
   { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true },
@@ -184,6 +185,19 @@ test('opening a project is answered with where to press, unless a piece has that
   const recording = appWith({ ...STATES[1], building: false });
   assert.equal(recording.runs('open a project'), false, 'there is no such button while only recording');
   assert.ok(!recording.listed.some(({ group }) => group === 'Opening'));
+});
+
+test('an earlier part is opened by the whole sentence, and that is listed only when there is one', () => {
+  assert.deepEqual(having('open my last part'), [0]);
+  const { runs, splits } = appWith(STATES[0]);
+  for (const words of ['Open my last part.', 'Can you open the previous part again, please?', 'go back to my last part', 'Open the Phone Stand again.', 'No, go back to the phone stand']) assert.equal(runs(words), 'openEarlier', words);
+  for (const words of ['open the lamp', 'open the phone stand holder']) assert.equal(runs(words), false, words);
+  assert.equal(splits('Open the phone stand and make it 5 mm longer'), null);
+  const none = commandsWith({ ...STATES[0], earlier: [] });
+  assert.equal(none('open my last part'), 'say');
+  assert.equal(none('open the phone stand'), false);
+  assert.equal(commandsWith({ ...STATES[3], earlier: [{ name: 'Lid' }] })('open the lid'), 'swing');
+  assert.equal(commandsWith({ ...STATES[0], building: false })('open my last part'), false);
 });
 
 test('naming the part is listed once it has steps, and counts only as the whole sentence', () => {

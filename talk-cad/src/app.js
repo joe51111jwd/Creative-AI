@@ -6,7 +6,7 @@ import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applyS
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
-import { createEarlierParts } from './earlier-parts.js';
+import { asksLast, createEarlierParts, earlierAsked } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
@@ -1284,6 +1284,7 @@ function drawSayings() {
     hidden: s.part.features.some((f) => f.off),
     watching: live && building,
     building,
+    earlier: earlierParts.besides(s.part).length > 0,
     picture: pictureOn(),
     recording: Boolean(recorder?.on),
     dark: live && !lit(),
@@ -1410,6 +1411,9 @@ const SAVE_COMMANDS = [
 const ASKS_OPEN = /^(?:open|load) (?:an?|the|my|another) (?:saved )?(project|file)$/;
 const sayWhereToOpen = () => say(mode === 'idle' ? 'Press “Open a project”, below the two ways to start.' : 'Press Save, then “Open a project”.');
 
+// The list is read from the browser's storage, so only for words that may ask for one of it.
+const earlierNamed = (words) => (/^(?:open|go back to) /.test(words) ? earlierAsked(words, earlierParts.besides(s.part), s.part) : null);
+
 const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
@@ -1437,6 +1441,8 @@ const WHOLE_COMMANDS = [
   [{ exec: (words, text) => (text.includes('?') && !words.startsWith('limit ') ? null : limitSaid(words, s.part)) }, limitJoint],
   ...SAVE_COMMANDS,
   [ASKS_OPEN, viewOnly(sayWhereToOpen), (m) => building && !stepsNamed(m[1], s.part).length],
+  [{ exec: earlierNamed }, openEarlier, () => building],
+  [{ exec: (words) => asksLast(words, s.part) || null }, viewOnly(() => say('There is no earlier part in this browser yet.')), () => building],
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
@@ -4242,19 +4248,20 @@ function openProject({ pictures, ...data }) { // the pictures would fill the bro
   say(`Opened ${s.part.name}.${theirs ? ' Undo brings the last part back.' : ''}`);
   if (pictures) openSavedPictures(pictures);
 }
+function openEarlier({ name, time, ...project }) {
+  openProject(clone(project));
+  $('save').open = false;
+}
 let takenOff = null; // the earlier part taken off the list last, which can come back until the menu is closed
 function drawEarlier() {
   const parts = earlierParts.list();
   $('earlier').hidden = !parts.length && !takenOff;
   const rows = parts.map((entry) => {
-    const { name, time, ...project } = entry;
+    const { name, time } = entry;
     const when = new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const open = Object.assign(document.createElement('button'), { type: 'button' });
     open.append(Object.assign(document.createElement('span'), { textContent: name }), Object.assign(document.createElement('time'), { textContent: when }));
-    open.onclick = () => {
-      openProject(clone(project));
-      $('save').open = false;
-    };
+    open.onclick = () => openEarlier(entry);
     const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove' });
     remove.setAttribute('aria-label', `Remove ${name}, ${when}`);
     remove.onclick = () => {

@@ -73,6 +73,32 @@ test('leaving the same part twice lists it once', async () => {
   assert.deepEqual((await listed()).map((p) => p.name), ['Door stop', 'Shelf block']);
 });
 
+test('the last part and one by its name are opened in words, without Claude, and Undo brings the one before back', async () => {
+  const requests = () => bench.asked.length + bench.quick.length;
+  const before = requests();
+  const opened = async (name, w) => {
+    await dimsAre(`${w} mm`, '20 mm', '10 mm');
+    assert.equal(await bench.page.locator('#part-name').inputValue(), name);
+    assert.equal(await size('Width').inputValue(), `${w} mm`);
+  };
+  await make('Shelf block', 55);
+  await type('open my last part');
+  await opened('Door stop', 105);
+  assert.equal(await text('#said'), 'Opened Door stop. Undo brings the last part back.');
+  await type('Open the shelf block again.');
+  await opened('Shelf block', 55);
+  await bench.page.click('#undo');
+  await opened('Door stop', 105);
+  await bench.page.click('#undo');
+  await opened('Shelf block', 55);
+  await bench.page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(requests(), before);
+  await type('open my last part');
+  await opened('Door stop', 105);
+  await bench.page.click('#new');
+  assert.deepEqual((await listed()).map((p) => p.name), ['Door stop', 'Shelf block']);
+});
+
 const rows = () => bench.page.locator('#earlier-list li').evaluateAll((all) => all.map((li) => li.querySelector('span, p').textContent));
 const focused = () => bench.page.evaluate(() => document.activeElement.textContent);
 const remove = (name) => bench.page.getByRole('button', { name: new RegExp(`^Remove ${name}`) }).click();

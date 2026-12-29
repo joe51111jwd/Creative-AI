@@ -1,7 +1,29 @@
 // Keeps the parts someone finished in this browser, newest first, for when their undo steps are gone.
 // Each is what openProject() takes, with its name and the time it was left, and without its pictures.
 
+import { jointsNamed, plainWords, stepsNamed } from './model.js';
+
 const MOST = 10;
+
+const ASKS_LAST = /^(?:open (?:my|the) (?:last|previous|earlier)|go back to (?:my|the) (?:last|previous)) part$/;
+const ASKS_NAMED = /^(?:open|go back to) the (.+?)(?: again)?$/;
+
+const spoken = (name) => name.replace(/[-_\s]+/g, ' ').trim();
+// "Open the lid" is about the part on screen when that has a lid. The name of that whole part may be an earlier one's too.
+const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || jointsNamed(name, { ...part, name: '' }).length > 0 || (part.joints ?? []).some((j) => spoken(j.id).toLowerCase() === name);
+// A name as it is left in plain words, which have lost their capitals, their full stops and an "again" at the end.
+const inPlain = (name) => spoken(plainWords(`open the ${name.trim().replace(/^the /i, '')}`)).slice('open the '.length);
+
+// Whether a whole sentence in plain words asks for the part before this one, without its name.
+export const asksLast = (words, part) => ASKS_LAST.test(words) && !isOnPart(words.replace(/^.* (?=\S+ part$)/, ''), part);
+
+// The entry of `list`, newest first, that a whole sentence in plain words asks to open, or null. `part` is the one on screen.
+export function earlierAsked(words, list, part) {
+  if (asksLast(words, part)) return list[0] ?? null;
+  const [, said] = ASKS_NAMED.exec(words) ?? [];
+  if (!said || isOnPart(spoken(said), part)) return null;
+  return list.find(({ name }) => name && inPlain(name) === spoken(said)) ?? null;
+}
 
 // `store` reads and writes one value by its key, and `set` says whether there was room for it.
 // `asText` gives what makes two parts the same one.
@@ -12,6 +34,8 @@ export function createEarlierParts(store, key, asText = JSON.stringify) {
   };
   return {
     list,
+    // Those that are not the same as this one, which may be listed too after an undo.
+    besides: (part) => list().filter((p) => asText(p.part) !== asText(part)),
     // False when there is no room for even this one, and then those there were stay.
     add(entry) {
       const same = asText(entry.part);

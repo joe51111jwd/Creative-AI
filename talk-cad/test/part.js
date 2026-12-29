@@ -4,6 +4,9 @@
 //   node --test --test-name-pattern="spring" test/kernel.test.js the ones with that name
 import { execFileSync } from 'node:child_process';
 import nodeTest from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 const BASE = 'refs/heads/claude/talk-cad';
 const SECONDS = Number(process.env.ENGINE_SECONDS ?? 12);
@@ -42,3 +45,12 @@ export const test = adder(false);
 /** For a test of more than a second. */
 test.slow = adder(true);
 test.after = nodeTest.after;
+
+// A body leaves the memory of the engine only once JavaScript has collected it, and JavaScript does not see how large it is.
+// Without this, a few hundred tests fill the 4 GB an engine can have, and from then on every test in the file fails.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc');
+nodeTest.afterEach(async () => {
+  collect();
+  await setImmediate(); // the bodies are freed in a turn of their own
+});

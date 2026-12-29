@@ -1,8 +1,9 @@
 // A whole piece is removed by voice with its hinge, without a request, and one Undo brings it back.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, speak, test, until } from './page.js';
+import { bench, dimsAre, idle, openPage, speak, steadyCamera, test, until } from './page.js';
 
-openPage();
+// With one side to see the page never compares by itself, which would take an answer meant for words.
+openPage(steadyCamera);
 
 const block = (id, depth, more) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w: 60, h: 40 }, ...more } });
 const cover = block('cover', 'lid_h', { group: 'lid', at: [0, 0, 30] });

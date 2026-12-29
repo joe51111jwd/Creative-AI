@@ -20,7 +20,7 @@ const hardSteps = () => {
           held?.push(e.data);
           return e.stopImmediatePropagation();
         }
-        if (e.data.type === 'step' && e.data.id.startsWith('slow')) {
+        if (e.data.type === 'step' && e.data.id?.startsWith('slow')) {
           held = [];
           setTimeout(() => {
             const late = held;

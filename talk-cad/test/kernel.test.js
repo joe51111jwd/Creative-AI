@@ -224,23 +224,32 @@ const drum = { id: 'drum', type: 'cylinder', d: 50, h: 40 };
 const cup = { ...drum, hollow: { t: 3, open: '+Z' } };
 const finRing = (count, more = {}, circle = {}) => ({ id: 'fins', type: 'extrude', at: [29, 0, 0], depth: 40, shape: { kind: 'rect', w: 12, h: 2 }, repeat: { circle: { count, ...circle } }, ...more });
 
-test('a ring of fins around a round body takes less than two seconds of processor time', async (t) => {
+test('a ring of fins around a round body takes about as long as joining plain fins to it one by one', async (t) => {
   const own = await loadKernel();
-  own.build(part([cup, finRing(5, { round: 0.4 })])); // the engine warms up
-  for (const [name, features, volume] of [
-    ['on a hollow one', [cup, finRing(24)], 41493],
-    ['rounded, on a solid one', [drum, finRing(24, { round: 0.5 })], 97595],
-    ['48 on a solid one', [drum, finRing(48)], 116965],
-  ]) {
+  const time = (make) => {
     const from = process.cpuUsage();
-    const out = own.build(part(features));
+    const made = make();
     const { user, system } = process.cpuUsage(from);
-    const took = (user + system) / 1e6;
-    t.diagnostic(`${name}: ${took.toFixed(2)} s`);
-    clean(out);
-    assert.equal(out.pieces, 1);
-    near(out.volume, volume, 1e-3);
-    assert.ok(took < 2, `${name}: ${took} s`);
+    return { made, took: (user + system) / 1e6 };
+  };
+  own.build(part([cup, finRing(5, { round: 0.4 })])); // the engine warms up
+  const rings = [
+    ['on a hollow one', [cup, finRing(24)], 41493, 1.5], // 2.1 when each was compared with the wall
+    ['rounded, on a solid one', [drum, finRing(24, { round: 0.5 })], 97595, 3],
+    ['48 on a solid one', [drum, finRing(48)], 116965, 1.5],
+  ].map(([name, features, volume, most]) => ({ name, volume, most, ...time(() => own.build(part(features))) }));
+  // Against work of the engine itself, as the computers of GitHub are slower on one day than on another.
+  const oneByOne = time(() => {
+    let body = r.makeCylinder(25, 40);
+    for (let i = 0; i < 24; i++) body = body.fuse(makeBox([23, -1, 0], [35, 1, 40]).rotate(i * 15, [0, 0, 0], [0, 0, 1]));
+  }).took;
+  for (const { name, volume, most, made, took } of rings) {
+    const said = `${name}: ${took.toFixed(2)} s, ${(took / oneByOne).toFixed(2)} of the time`;
+    t.diagnostic(said);
+    clean(made);
+    assert.equal(made.pieces, 1);
+    near(made.volume, volume, 1e-3);
+    assert.ok(took < oneByOne * most, said);
   }
 });
 

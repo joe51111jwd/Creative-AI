@@ -2630,6 +2630,7 @@ async function openFile(file) {
   } catch {
     $('save-result').hidden = false;
     $('save-result').textContent = 'That file is not a Talk CAD project.';
+    $('save').open = true; // it is closed when the file was dropped
   }
 }
 async function openRecording(id, part) {
@@ -2723,6 +2724,36 @@ $('open').onchange = (e) => {
   e.target.value = '';
   if (file) openFile(file);
 };
+// Files dropped anywhere on the page. Left to itself the browser opens them in place of the app.
+const OWN_DRAG = 'application/x-talk-cad'; // a picture dragged from this page looks like a file too
+const holdsFiles = ({ dataTransfer }) => dataTransfer?.types.includes('Files') && !dataTransfer.types.includes(OWN_DRAG);
+const takesFiles = () => building && !saving && !finishing && stage.dataset.mode !== 'measure';
+const isPhoto = (file) => file.type.startsWith('image/') || /\.hei[cf]$/i.test(file.name); // the browser may not know those two
+const showDrop = (on) => stage.toggleAttribute('data-drop', on);
+document.addEventListener('dragstart', (e) => e.dataTransfer?.setData(OWN_DRAG, '1'));
+document.addEventListener('dragover', (e) => {
+  if (!holdsFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = takesFiles() ? 'copy' : 'none';
+  showDrop(takesFiles());
+});
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) showDrop(false); // otherwise it only went on to another part of the page
+});
+document.addEventListener('drop', (e) => {
+  showDrop(false);
+  if (!holdsFiles(e)) return;
+  e.preventDefault();
+  if (takesFiles()) dropFiles([...e.dataTransfer.files]);
+});
+function dropFiles(files) {
+  why = trace('press', { control: 'drop', label: `Dropped ${files.map((f) => f.name).join(', ')}` });
+  const photos = files.length > 0 && files.every(isPhoto);
+  if (!photos && !(files.length === 1 && /\.json$/i.test(files[0].name))) return say('You can drop photos or one Talk CAD project file here.');
+  if (mode === 'playing') endExample();
+  if (photos) usePhotos(files, mode === 'idle');
+  else openFile(files[0]);
+}
 document.addEventListener('pointerdown', (e) => {
   if (!$('save').contains(e.target)) $('save').open = false;
 });

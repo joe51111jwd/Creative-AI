@@ -21,9 +21,9 @@ const askMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancella
 const pad = (n, w = 6) => String(n).padStart(w, '0');
 
 // The film types this browser offers that have room for the picture, best first.
-function filmTypes({ width = 1920, height = 1080, frameRate = 30 }) {
+export function filmTypes({ width = 1920, height = 1080, frameRate = 30 }, types = FILM) {
   const blocks = Math.ceil(width / 16) * Math.ceil(height / 16);
-  return FILM.filter((type) => {
+  return types.filter((type) => {
     const [most, perSecond] = LEVELS[/avc1\.6400(..)/.exec(type)?.[1]] ?? [Infinity, Infinity];
     return blocks <= most && blocks * frameRate <= perSecond && MediaRecorder.isTypeSupported(type);
   });

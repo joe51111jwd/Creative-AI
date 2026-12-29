@@ -57,7 +57,12 @@ test('three sides shown without ever stopping are all kept, the sharp picture of
     await wait(1100);
   }
   await until(() => document.querySelectorAll('#views img').length >= 3);
-  const views = await kept();
+  // On a slow computer the last side may be kept while still blurred. Its sharp picture then follows soon.
+  let views = await kept();
+  for (let i = 0; i < 20 && views.at(-1).step <= 60; i++) {
+    await wait(200);
+    views = await kept();
+  }
   assert.deepEqual(views.map((v) => v.side), [0, 1, 2]);
   for (const v of views) assert.ok(v.step > 60, `side ${v.side} is blurred: ${v.step}`);
 });

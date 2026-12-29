@@ -444,6 +444,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   let stood = null; // the last box that held everything, once at rest, and its picture: { box, sig }
   let still = 0;
   let rest = null; // what the picture looked like when it last came to a stop
+  let restCut = null; // the close-up window then; with nothing moving it would go back to the middle
   let held = null; // the sharpest picture of the moving scene in view, not kept yet
   let dark = 0; // looks in a row at a part too dark to make out
   let recent = []; // how sharp the last looks were
@@ -572,6 +573,12 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     return views.find((v) => !v.added && sameDetail({ sig, at }, v) && sharp > v.sharp * BETTER) ?? null;
   }
 
+  // A camera may find its focus only after the part was kept, and that alone hardly counts as movement.
+  function cameIntoFocus(sig, at) {
+    const place = placeFor({ sig, at, sharp: sharpIn(restCut) }, true);
+    return !!place && place !== 'new'; // a side that was removed does not come back by itself
+  }
+
   // Three full-size pictures a second at most. Moving scenes get two of them, so
   // that a part held still never has to wait.
   function hold(cut, look, most) {
@@ -654,7 +661,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     }
     previous = now;
     frames = [...lately(), { canvas: smallFrame(video, video.videoWidth, video.videoHeight), sig: now, at: Date.now() }];
-    const cut = closeWindow(change);
+    let cut = closeWindow(change);
     const at = partWindow(change, cut);
     // The movement fades once the part is still, so its box stays as it was until the picture changes.
     if (!boxed || cellsDiffer(now, boxed)) {
@@ -667,13 +674,14 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     // Turned so slowly that each look seems still, it is another scene all the same.
     if (still > 2 && rest && differ(rest, now) >= SAME) still = 0;
     noteMovement(frames.at(-1).at);
-    if (first || still > 2) return;
+    if (first || (still > 2 && !cameIntoFocus(now, at))) return;
+    if (still > 2) cut = restCut;
 
     tally('candidates for a new side');
     const sharp = sharpAt(cut);
     const look = { sig: now, at, box, sharp };
     recent = [...recent, sharp].slice(-LATELY);
-    const wanted = placeFor(look, still === 2);
+    const wanted = placeFor(look, still >= 2);
     if (still < 2) {
       if (wanted && clear(sharp) && (!held || sharp > held.sharp)) hold(cut, look, 2);
       return;
@@ -685,6 +693,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       return;
     }
     rest = now;
+    restCut = cut;
     settle(!!wanted);
   }
 

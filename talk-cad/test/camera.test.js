@@ -637,6 +637,26 @@ test('a blurred scene is dropped while it moves, but kept once it is held still'
   camera.stop();
 });
 
+test('a part held still is kept sharp when the camera finds its focus only later', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  Object.assign(scene, { crisp: 0.4, moving: false });
+  await look(8);
+  assert.equal(camera.views.length, 1);
+  const [blurred] = camera.views;
+  scene.crisp = 1;
+  await look(4);
+  assert.equal(camera.views.length, 1);
+  const [sharp] = camera.views;
+  assert.ok(sharp.sharp > blurred.sharp);
+  await look(8);
+  assert.equal(camera.views[0], sharp, 'nothing is taken again while it stays as sharp');
+
+  camera.remove(sharp);
+  await look(8);
+  assert.equal(camera.views.length, 0, 'a side that was removed does not come back by itself');
+  camera.stop();
+});
+
 test('a moving scene costs at most three full-size pictures a second', async (t) => {
   const { camera, scene, look } = await stripes(t);
   await look(1);

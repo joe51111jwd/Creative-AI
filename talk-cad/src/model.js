@@ -1,4 +1,4 @@
-// The part as data: named sizes, an ordered list of CAD steps, and the hinges
+// The part as data: named sizes, an ordered list of CAD steps, and the joints
 // that groups of steps turn on.
 // Everything here is plain logic with no DOM and no CAD kernel, so the page,
 // the worker and the tests share it.
@@ -193,18 +193,22 @@ function applyFeature(part, line) {
 }
 
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
+// A slide: it moves along `axis`, in mm. Only a slide keeps its type.
 function applyJoint(part, j) {
   if (!isName(j.id)) return { kind: 'error', text: 'a joint has no usable id' };
   const bad = (text) => ({ kind: 'error', text: `joint "${j.id}" ${text}` });
+  const type = j.type ?? 'hinge';
+  if (!['hinge', 'slide'].includes(type)) return bad(`has unknown type "${type}": leave it out for a hinge, or use "slide"`);
+  const slides = type === 'slide';
   if (!isName(j.group)) return bad('has no usable group name');
   if (!/^[+-]?[XYZ]$/i.test(j.axis)) return bad(`has unknown axis "${j.axis}"`);
-  if (!Array.isArray(j.at) || j.at.length !== 3 || !j.at.every((v) => Number.isFinite(v) || typeof v === 'string')) return bad('needs "at" as [x, y, z]');
-  const [min, max, now] = [j.min ?? 0, j.max ?? 90, j.now ?? 0].map(Number);
-  if (![min, max, now].every(Number.isFinite) || min > max) return bad('needs min, max and now in degrees, with min below max');
+  if (!slides && (!Array.isArray(j.at) || j.at.length !== 3 || !j.at.every((v) => Number.isFinite(v) || typeof v === 'string'))) return bad('needs "at" as [x, y, z]');
+  const [min, max, now] = [j.min ?? 0, j.max ?? (slides ? NaN : 90), j.now ?? 0].map(Number);
+  if (![min, max, now].every(Number.isFinite) || min > max) return bad(`needs min, max and now in ${slides ? 'mm' : 'degrees'}, with min below max`);
   const joints = (part.joints ??= []); // parts saved before there were joints have none
   const other = joints.find((x) => x.group === j.group && x.id !== j.id);
-  if (other) return bad(`cannot turn "${j.group}": joint "${other.id}" already does`);
-  const joint = { id: j.id, group: j.group, axis: j.axis, at: j.at, min, max, now: Math.min(Math.max(now, min), max) };
+  if (other) return bad(`cannot move "${j.group}": joint "${other.id}" already does`);
+  const joint = { id: j.id, ...(slides && { type }), group: j.group, axis: j.axis, ...(!slides && { at: j.at }), min, max, now: Math.min(Math.max(now, min), max) };
   const at = joints.findIndex((x) => x.id === j.id);
   if (at < 0) joints.push(joint);
   else if (JSON.stringify(joints[at]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };

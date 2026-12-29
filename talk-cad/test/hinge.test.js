@@ -1,5 +1,7 @@
 // A part with a hinge opens and closes: by slider, by key and by voice.
 import assert from 'node:assert/strict';
+import { applyLine, emptyPart } from '../src/model.js';
+import { loadKernel } from './load-kernel.js';
 import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
 
 openPage();
@@ -152,6 +154,32 @@ test('words that changed only a joint are asked once more when the pictures land
   assert.equal(bench.answers.length, 0, 'the words were asked for again');
   await idle();
   assert.equal(await slider().getAttribute('max'), '45');
+});
+
+test('a slide moves its group along the axis, and a hinge still turns', async () => {
+  const kernel = await loadKernel();
+  const build = (joint, ...steps) => {
+    const part = emptyPart();
+    for (const line of [...steps, { joint }]) assert.notEqual(applyLine(part, line).kind, 'error');
+    const out = kernel.build(part);
+    assert.deepEqual(out.problems, []);
+    return out;
+  };
+  const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-3, `got ${got}, wanted ${want}`);
+  const boxIs = (out, want) => out.box.flat().forEach((v, i) => near(v, want.flat()[i]));
+  const top = block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] });
+  const slide = (axis, now) => build({ id: 'pusher', type: 'slide', group: 'arm', axis, min: 0, max: 30, now }, top);
+
+  const shut = slide('+X', 0);
+  boxIs(shut, [[-20, -5, 5], [10, 5, 9]]);
+  const out = slide('+X', 30);
+  boxIs(out, [[10, -5, 5], [40, 5, 9]]);
+  near(out.volume, shut.volume);
+  boxIs(slide('-Z', 5), [[-20, -5, 0], [10, 5, 4]]);
+
+  const base = block('base', 40, 20, 5);
+  boxIs(build({ id: 'pusher', type: 'slide', group: 'arm', axis: '+X', min: 0, max: 30, now: 30 }, base, top), [[-20, -10, 0], [40, 10, 9]]);
+  boxIs(build({ ...lid, now: 90 }, base, top), [[-24, -10, 0], [20, 10, 35]]);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

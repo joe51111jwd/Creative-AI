@@ -113,6 +113,23 @@ test('joints and groups that make no sense are refused', () => {
   assert.match(applyLine(p, { joint: { ...lid, id: 'other' } }).text, /"lid" already does/);
 });
 
+test('a joint can slide, and only a slide keeps its type', () => {
+  const p = emptyPart();
+  const pusher = { id: 'pusher', type: 'slide', group: 'pusher', axis: '+X', min: 0, max: 30, now: 0 };
+  assert.equal(applyLine(p, { joint: pusher }).isNew, true);
+  assert.equal(applyLine(p, { joint: { ...pusher, at: [0, 0, 0] } }).changed, false, 'a slide needs no point');
+  applyLine(p, { joint: { ...pusher, now: 200 } });
+  assert.deepEqual(p.joints, [{ ...pusher, now: 30 }]);
+  assert.match(applyLine(p, { joint: { ...pusher, max: undefined } }).text, /in mm/);
+  assert.match(applyLine(p, { joint: { ...pusher, type: 'spin' } }).text, /unknown type "spin"/);
+  assert.deepEqual(p.joints, [{ ...pusher, now: 30 }]);
+
+  const lid = { id: 'lid', group: 'arm', axis: 'Y', at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  applyLine(p, { joint: { ...lid, type: 'hinge' } });
+  assert.equal(JSON.stringify(p.joints[1]), JSON.stringify(lid), 'a hinge is saved as it always was');
+  assert.equal(applyLine(p, { joint: lid }).changed, false);
+});
+
 test('a joint works while its group has a step that is not hidden', () => {
   const p = emptyPart();
   const ids = () => workingJoints(p).map((j) => j.id);

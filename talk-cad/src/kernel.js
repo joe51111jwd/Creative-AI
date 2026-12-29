@@ -105,7 +105,7 @@ export function createKernel(r) {
   // `solid` what the step itself is, to find parts that stick out.
   let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
-  let shown = null; // every body of the last build, turned on its joint
+  let shown = null; // every body of the last build, moved on its joint
   let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
 
   // ---------- 2D profiles ----------
@@ -933,15 +933,19 @@ export function createKernel(r) {
 
   // ---------- joints ----------
 
-  // How far each group is turned: group -> a function giving a turned copy.
+  // How far each group is turned or slid: group -> a function giving a moved copy.
   function turns(part, num, problems) {
     const out = new Map();
     for (const j of part.joints ?? []) {
       try {
-        const deg = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
-        const [about] = points(j.at, num);
+        const now = Math.min(Math.max(num(j.now), num(j.min)), num(j.max));
         const { dir } = axisOf(j.axis);
-        if (deg) out.set(j.group, (s) => s.clone().rotate(deg, about, dir));
+        if (j.type === 'slide') {
+          if (now) out.set(j.group, (s) => s.clone().translate(dir.map((v) => v * now)));
+          continue;
+        }
+        const [about] = points(j.at, num);
+        if (now) out.set(j.group, (s) => s.clone().rotate(now, about, dir));
       } catch (err) {
         problems.push({ id: j.id, level: 'error', text: reason(err) });
       }

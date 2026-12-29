@@ -1,8 +1,8 @@
 // Draws a coil spring at any length, fast enough for every frame, where the CAD kernel takes
 // seconds. Plain logic with no DOM and no kernel.
 //
-// A spring is { d, wire, turns }, as in springSolid of kernel.js: `d` is measured over the outside
-// of the wire, and so is its length. The wire starts, winds and has its lines where the kernel has
+// A spring is { d, wire, turns, legs, angle }, as in springLine of kernel.js: `d` is measured over the
+// outside of the wire, and so is its length, without the legs. The wire starts, winds and has its lines where the kernel has
 // them, so that one can take the place of the other.
 
 const AROUND = 16; // corners around the wire
@@ -21,8 +21,21 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const plus = (a, b, k = 1) => a.map((v, i) => v + b[i] * k);
 const unit = (a) => a.map((v) => v / Math.hypot(...a));
 
+// The number of turns nearest to `turns` with which the two legs stand `angle` degrees apart, seen
+// along the axis. Of two that are as near it is the smaller, which always fits in the same length.
+export function turnsWithLegs(turns, angle) {
+  // After whole turns the legs point opposite ways, and after half a turn more the same way.
+  const fits = [180 - angle, 180 + angle].flatMap((deg) => {
+    const least = deg / 360 + Math.floor(turns - deg / 360);
+    return [least, least + 1];
+  }).filter((n) => n > 1e-6);
+  return fits.sort((a, b) => a - b).reduce((best, n) => (Math.abs(n - turns) < Math.abs(best - turns) - 1e-9 ? n : best));
+}
+
+const turnsOf = ({ turns, legs, angle }) => (legs && (angle ?? null) !== null ? turnsWithLegs(turns, angle) : turns);
+
 // The length at which the turns touch. The kernel refuses a shorter spring too.
-export const shortestCoil = ({ wire, turns }) => wire * (turns + 1);
+export const shortestCoil = (spring) => spring.wire * (turnsOf(spring) + 1);
 
 // Where the wire of a spring that points along `dir` starts, seen from its axis, and the side of its
 // long line. In between X, Y and Z it follows the nearest of them, so a small tilt makes a small change.
@@ -37,11 +50,14 @@ function startOf(dir) {
 // The mesh of a spring from one end point to the other: { vertices, normals, triangles, lines }, as
 // meshGroup of kernel.js gives it. With its ends closer together than its shortest length it stays
 // that long, and sticks out past `to`. With both ends in one point it stands along Z.
-export function coilMesh(from, to, { d, wire, turns }) {
+// `legs` are the lengths of its two straight ends, which go on along the wire.
+export function coilMesh(from, to, spring) {
+  const { d, wire, legs } = spring;
+  const turns = turnsOf(spring);
   const apart = plus(to, from, -1);
   const gap = Math.hypot(...apart);
   const dir = gap > 0 ? unit(apart) : [0, 0, 1];
-  const long = Math.max(gap, shortestCoil({ wire, turns }));
+  const long = Math.max(gap, shortestCoil(spring));
   const { out, line } = startOf(dir);
   const ahead = cross(dir, out);
 
@@ -55,23 +71,29 @@ export function coilMesh(from, to, { d, wire, turns }) {
   const parts = Math.ceil(turns);
   const fine = Math.min(PIECES[1], Math.max(PIECES[0], Math.PI * Math.sqrt(coil / wire / (2 * OFF))));
   const pieces = Math.ceil((fine * turns) / parts);
-  const steps = parts * pieces;
+  const coiled = parts * pieces;
+  const extra = legs ? 1 : 0; // each leg is one more piece
+  const steps = coiled + 2 * extra;
 
   const tube = (steps + 1) * AROUND;
   const vertices = new Float32Array((tube + 2 * AROUND) * 3);
   const normals = new Float32Array(vertices.length);
   const triangles = new Uint32Array((steps * AROUND * 2 + 2 * (AROUND - 2)) * 3);
-  const lines = new Float32Array((steps + (parts + 1) * AROUND) * 6);
+  const lines = new Float32Array((steps + (parts + 1 + 2 * extra) * AROUND) * 6);
 
   const circle = Array.from({ length: AROUND }, (_, j) => (2 * Math.PI * j) / AROUND);
   const [cos, sin] = [circle.map(Math.cos), circle.map(Math.sin)];
   const way = (angle) => [Math.cos(angle), Math.sin(angle)];
+  const angleAt = (i) => (2 * Math.PI * turns * Math.min(coiled, Math.max(0, i - extra))) / coiled;
+  const alongWire = ([c, s]) => [0, 1, 2].map((k) => (ahead[k] * c - out[k] * s) * flat + dir[k] * steep);
 
   let at = 0;
   for (let i = 0; i <= steps; i++) {
-    const angle = (2 * Math.PI * turns * i) / steps;
+    const angle = angleAt(i);
     const [c, s] = way(angle);
     const up = rad + rise * angle;
+    const past = !legs ? 0 : i === 0 ? -legs[0] : i === steps ? legs[1] : 0;
+    const base = plus(from, alongWire([c, s]), past);
     for (let j = 0; j < AROUND; j++) {
       // From the middle of the wire: `cos` away from the axis, and `sin` square to that and to the wire.
       const back = -sin[j] * steep;
@@ -80,7 +102,7 @@ export function coilMesh(from, to, { d, wire, turns }) {
       const z = sin[j] * flat;
       for (let k = 0; k < 3; k++, at++) {
         normals[at] = out[k] * x + ahead[k] * y + dir[k] * z;
-        vertices[at] = from[k] + out[k] * (coil * c + rad * x) + ahead[k] * (coil * s + rad * y) + dir[k] * (up + rad * z);
+        vertices[at] = base[k] + out[k] * (coil * c + rad * x) + ahead[k] * (coil * s + rad * y) + dir[k] * (up + rad * z);
       }
     }
   }
@@ -103,9 +125,7 @@ export function coilMesh(from, to, { d, wire, turns }) {
 
   // Each flat end has corners of its own, which look along the wire.
   [0, steps].forEach((i, end) => {
-    const [c, s] = way((2 * Math.PI * turns * i) / steps);
-    const sign = end ? 1 : -1;
-    const look = [0, 1, 2].map((k) => sign * ((ahead[k] * c - out[k] * s) * flat + dir[k] * steep));
+    const look = alongWire(way(angleAt(i))).map((v) => (end ? v : -v));
     const first = tube + end * AROUND;
     vertices.copyWithin(first * 3, i * AROUND * 3, (i + 1) * AROUND * 3);
     for (let j = 0; j < AROUND; j++) normals.set(look, (first + j) * 3);
@@ -121,7 +141,8 @@ export function coilMesh(from, to, { d, wire, turns }) {
   };
   const top = (line > 0 ? 1 : 3) * (AROUND / 4);
   for (let i = 0; i < steps; i++) drawLine(i * AROUND + top, (i + 1) * AROUND + top);
-  for (let i = 0; i <= steps; i += pieces) {
+  const rings = Array.from({ length: parts + 1 }, (_, i) => extra + i * pieces);
+  for (const i of legs ? [0, ...rings, steps] : rings) {
     for (let j = 0; j < AROUND; j++) drawLine(i * AROUND + j, i * AROUND + ((j + 1) % AROUND));
   }
   return { vertices, normals, triangles, lines };

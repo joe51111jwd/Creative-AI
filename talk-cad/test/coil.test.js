@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coilMesh, shortestCoil } from '../src/coil.js';
+import { coilMesh, shortestCoil, turnsWithLegs } from '../src/coil.js';
 import { loadKernel } from './load-kernel.js';
 
 const minus = (a, b) => a.map((v, k) => v - b[k]);
@@ -67,6 +67,8 @@ test('a coil takes the place of the spring that the kernel makes', async () => {
     { axis: '+Z', dir: [0, 0, 1], at: [0, 0, 0], h: 30, d: 20, wire: 2, turns: 3 },
     { axis: '-X', dir: [-1, 0, 0], at: [5, -3, 8], h: 40, d: 12, wire: 1.5, turns: 7.5 },
     { axis: '+Y', dir: [0, 1, 0], at: [-10, 4, 0], h: 25, d: 30, wire: 1, turns: 4.25 },
+    { axis: '-Y', dir: [0, -1, 0], at: [2, 4, 1], h: 12, d: 14, wire: 1.5, turns: 5, legs: [20, 12], angle: 70 },
+    { axis: '+X', dir: [1, 0, 0], at: [0, 0, 0], h: 9, d: 14, wire: 1.5, turns: 3.2, legs: [9, 25] },
   ];
   for (const { axis, dir, at, h, ...spring } of cases) {
     const made = kernel.build({ name: 't', params: {}, notes: [], features: [{ id: 's', type: 'spring', axis, at, h, ...spring }] });
@@ -92,6 +94,25 @@ test('a coil is closed and looks outwards, in any direction and with part turns'
       assert.ok(Math.abs(volume / want - 1) < 0.04, `volume ${volume}, wanted ${want}`);
     }
   }
+});
+
+test('a coil with legs is closed, and they do not change with its length', () => {
+  const spring = { ...SPRING, legs: [15, 25], angle: 40 };
+  for (const dir of [[0, 0, 1], [0, -1, 0], TILTED]) {
+    for (const long of [30, 60]) {
+      const mesh = coilMesh([3, 4, 5], plus([3, 4, 5], dir, long), spring);
+      const volume = isClosed(mesh);
+      const turns = turnsWithLegs(7.5, 40);
+      const want = Math.PI * (Math.hypot(2 * Math.PI * 9 * turns, long - 2) + 40);
+      assert.ok(Math.abs(volume / want - 1) < 0.04, `volume ${volume}, wanted ${want}`);
+    }
+  }
+});
+
+test('the turns change as little as they can for the angle between the legs', () => {
+  const cases = [[5, 180, 5], [5, 0, 4.5], [5, 90, 4.75], [5.2, 90, 5.25], [7.5, 0, 7.5], [7.5, 360, 7.5], [4.75, 270, 4.75], [0.3, 180, 1]];
+  for (const [turns, angle, want] of cases) assert.ok(Math.abs(turnsWithLegs(turns, angle) - want) < 1e-9, `${turns} turns at ${angle}: ${turnsWithLegs(turns, angle)}`);
+  assert.equal(shortestCoil({ d: 20, wire: 2, turns: 5, legs: [5, 5], angle: 90 }), 11.5);
 });
 
 test('a coil keeps its turns and its wire at half and at double length', () => {

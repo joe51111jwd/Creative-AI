@@ -67,6 +67,7 @@ test('other spellings, and fields that are on their way, are known', () => {
   known({ id: 'a', type: 'extrude', depth: 5, shape: { kind: 'polygon', d: 5, c: [1, 1], angle: 30 } });
   known({ id: 'a', type: 'revolve', profile: { start: [0, 0], to: [[5, 0], [0, 5]], r: 1 }, angle: 90 });
   known({ id: 'a', type: 'revolve', profile: [[0, 0], [5, 0, 1], { curve: [[6, 3], [4, 6]], smooth: true }, { arc: [2, 8], via: [3, 7.5] }, [0, 8]] });
+  known({ id: 'a', type: 'spring', d: 10, wire: 1, h: 20, turns: 5, legs: [10, 'arm'], angle: 90 });
   known({ id: 'a', type: 'fillet', d: 2 });
   known({ id: 'a', type: 'chamfer', size: 2 });
   known({ id: 'a', type: 'sphere', size: [1, 2, 3] });

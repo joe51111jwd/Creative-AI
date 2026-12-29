@@ -1,7 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
-import { coilMesh, shortestCoil } from './coil.js';
+import { coilMesh, shortestCoil, turnsWithLegs } from './coil.js';
 import { unknownFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { mechanismOf } from './linkage.js';
@@ -28,6 +28,7 @@ const NO_BLEND = 'there was nothing to blend into: it does not meet the body of 
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
+const isGiven = (v) => (v ?? null) !== null;
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -723,10 +724,14 @@ export function createKernel(r) {
   }
 
   // "d" and "h" are outside sizes, so the wire's centre line is one wire smaller.
-  function springSolid(f, at, dir, num) {
-    const [d, wire, h, turns] = [f.d, f.wire, f.h, f.turns].map(num);
-    if (!(d > 0) || !(wire > 0) || !(h > 0) || !(turns > 0)) throw new Error('spring diameter, wire, length and turns must be more than 0');
-    if (turns > 60) throw new Error('a spring can have at most 60 turns');
+  // Gives the edges of that line and, for a spring with legs, each leg as { from, way, long }.
+  function springLine(f, at, dir, num) {
+    const [d, wire, h, asked] = [f.d, f.wire, f.h, f.turns].map(num);
+    if (!(d > 0) || !(wire > 0) || !(h > 0) || !(asked > 0)) throw new Error('spring diameter, wire, length and turns must be more than 0');
+    if (asked > 60) throw new Error('a spring can have at most 60 turns');
+    const lengths = isGiven(f.legs) ? [f.legs].flat().map(num) : [];
+    if (isGiven(f.legs) && (lengths.length !== 2 || !lengths.every((long) => long > 0))) throw new Error('spring legs must be two lengths, both more than 0');
+    const turns = lengths.length && isGiven(f.angle) ? turnsWithLegs(asked, num(f.angle)) : asked;
     const coil = (d - wire) / 2;
     if (wire > coil) throw new Error(`spring wire of ${+wire.toFixed(2)} mm is thicker than the coil radius of ${+Math.max(coil, 0).toFixed(2)} mm`);
     const pitch = (h - wire) / turns;
@@ -740,9 +745,22 @@ export function createKernel(r) {
     for (let i = 0; i < count; i++) {
       edges.push(...r.makeHelix(pitch, pitch * part, coil, add(start, dir, pitch * part * i), dir).rotate(360 * part * i, at, dir).edges);
     }
+    if (!lengths.length) return { wire, edges, legs: [] };
     const helix = r.assembleWire(edges);
-    const profile = r.assembleWire([r.makeCircle(wire / 2, helix.startPoint, helix.tangentAt(0))]);
-    return r.genericSweep(profile, helix, { frenet: true });
+    const legs = [helix.startPoint, helix.endPoint].map((from, end) => ({
+      from: from.toTuple(),
+      way: unit(helix.tangentAt(end).toTuple()).map((v) => (end ? v : -v)),
+      long: lengths[end],
+    }));
+    return { wire, edges, legs };
+  }
+
+  function springSolid(f, at, dir, num) {
+    const { wire, edges, legs } = springLine(f, at, dir, num);
+    const [first, last] = legs.map(({ from, way, long }) => [from, add(from, way, long)]);
+    const line = r.assembleWire(first ? [r.makeLine(first[1], first[0]), ...edges, r.makeLine(...last)] : edges);
+    const profile = r.assembleWire([r.makeCircle(wire / 2, line.startPoint, line.tangentAt(0))]);
+    return r.genericSweep(profile, line, { frenet: true });
   }
 
   // The heights of the rounded caps of a loft, 0 for an end that stays flat.
@@ -973,6 +991,7 @@ export function createKernel(r) {
       const solid = sweepSolid(f, num);
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
+    if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {
@@ -2850,8 +2869,10 @@ export function createKernel(r) {
   // X, Y and Z from the start of the spring, placed as the spring is: they tell how it was turned or mirrored.
   function linkSprings(springs, f, num) {
     const [d, wire, h, turns] = [f.d, f.wire, f.h, f.turns].map(num);
+    const legs = isGiven(f.legs) ? f.legs.map(num) : undefined;
+    const angle = isGiven(f.angle) ? num(f.angle) : undefined;
     const frames = once(() => copies(points(f.at, num).map((p) => r.makeCompound(Object.values(AXES).map((v) => r.makeLine(p, add(p, v))))), f, num));
-    springs.forEach((s, i) => links.set(s, { id: f.id, to: f.to, dir: axisOf(f.axis).dir, size: { d, wire, h, turns }, frame: once(() => frames()[i]) }));
+    springs.forEach((s, i) => links.set(s, { id: f.id, to: f.to, dir: axisOf(f.axis).dir, h, spring: { d, wire, turns, legs, angle }, frame: once(() => frames()[i]) }));
   }
 
   // Why the "to" of a spring does nothing, or null.
@@ -2902,7 +2923,7 @@ export function createKernel(r) {
     const [near, far] = [turn.get(group), turn.get(link.to)];
     if (near?.stand === far?.stand) return null;
     const put = (t, p) => (t ? t.rows.map((row, k) => dot(row, p) + t.shift[k]) : p);
-    const { dir, size: { d, wire, h, turns } } = link;
+    const { dir, h, spring: coil } = link;
     const lines = link.frame().edges;
     const start = lines[0].startPoint.toTuple();
     const sides = lines.map((e) => add(e.endPoint.toTuple(), start, -1));
@@ -2913,10 +2934,10 @@ export function createKernel(r) {
     const way = unit(carried.map((row) => dot(row, dir)));
     const gap = size(apart);
     const rows = gap > TOL ? timesRows(turnOnto(way, unit(apart)), carried) : carried;
-    const least = shortestCoil({ wire, turns });
+    const least = shortestCoil(coil);
     const long = Math.max(gap, least * (1 + 1e-9)); // the kernel refuses turns that are a rounding error too close
     const mesh = once(() => {
-      const made = coilMesh([0, 0, 0], dir.map((v) => v * long), { d, wire, turns });
+      const made = coilMesh([0, 0, 0], dir.map((v) => v * long), coil);
       for (const name of ['vertices', 'normals', 'lines']) putTurned(made[name], made[name], 0, { rows }, name === 'normals' ? undefined : from);
       if (dot(rows[0], cross(rows[1], rows[2])) < 0) made.triangles.reverse(); // mirrored, they would look inwards
       return made;
@@ -2935,7 +2956,7 @@ export function createKernel(r) {
         });
         return box;
       }),
-      solid: once(() => moveShape(springSolid({ d, wire, h: long, turns }, [0, 0, 0], dir, (v) => v), rows, from)),
+      solid: once(() => moveShape(springSolid({ ...coil, h: long }, [0, 0, 0], dir, (v) => v), rows, from)),
     };
   }
 
@@ -3183,7 +3204,7 @@ export function createKernel(r) {
   // ---------- parts that stick out ----------
 
   // Stands in for a spring, whose coil is slow to cut. `short` leaves off one wire
-  // at each end, which may be sunk into the face that holds it.
+  // at each end, which may be sunk into the face that holds it, and the legs.
   function sleeves(f, num, short = false) {
     const { dir } = axisOf(f.axis);
     const [d, wire, h] = [f.d, f.wire, f.h].map(num);
@@ -3192,7 +3213,9 @@ export function createKernel(r) {
     if (long < TOL) return [];
     return points(f.at, num).map((p) => {
       const at = add(p, dir, off);
-      return r.makeCylinder(d / 2, long, at, dir).cut(r.makeCylinder(d / 2 - wire, long, at, dir));
+      const ring = r.makeCylinder(d / 2, long, at, dir).cut(r.makeCylinder(d / 2 - wire, long, at, dir));
+      if (short || !isGiven(f.legs)) return ring;
+      return springLine(f, p, dir, num).legs.reduce((s, leg) => s.fuse(r.makeCylinder(wire / 2, leg.long, leg.from, leg.way)), ring);
     });
   }
 

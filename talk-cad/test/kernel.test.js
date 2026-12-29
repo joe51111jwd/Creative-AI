@@ -2312,6 +2312,13 @@ test('a tube at several positions reports its bends once', () => {
 const coil = { id: 's', type: 'spring', d: 10, wire: 1, h: 20, turns: 6 };
 const coilVolume = ({ d, wire, h, turns }) => (PI / 4) * wire ** 2 * Math.hypot(PI * (d - wire) * turns, h - wire);
 
+const meshBox = (list) => [Math.min, Math.max].map((pick) => [0, 1, 2].map((k) => list.reduce((v, x, i) => (i % 3 === k ? pick(v, x) : v), list[k])));
+const fileBox = (stl) => {
+  const view = new DataView(stl);
+  const count = view.getUint32(80, true);
+  return meshBox(Array.from({ length: count * 9 }, (_, i) => view.getFloat32(84 + Math.floor(i / 9) * 50 + 12 + (i % 9) * 4, true)));
+};
+
 test.slow('spring has the volume of its wire and fills d by h on every axis', () => {
   for (const axis of ['X', 'Y', 'Z', '-X', '-Y', '-Z']) {
     const out = kernel.build(part([{ ...coil, axis, at: [1, 2, 3] }]));
@@ -2354,6 +2361,63 @@ test('a spring that cannot be wound says why', () => {
   says({ turns: 30 }, /wire of 1 mm is thicker than the pitch of 0.63 mm/);
   says({ turns: 61, h: 200 }, /at most 60 turns/);
   says({ d: 0 }, /must be more than 0/);
+});
+
+test('a spring with legs is one solid that reaches as far as they do, at the angle asked for', async () => {
+  const wound = (legs) => ({ ...coil, h: 8, turns: 5, ...legs });
+  const plain = kernel.build(part([wound()]));
+  near(plain.volume, coilVolume(wound()), 0.03);
+  for (const angle of [undefined, 0, 90, 135, 180]) {
+    const out = kernel.build(part([wound({ legs: ['arm', '2*arm'], angle: angle === undefined ? angle : `turn+${angle}` })], { arm: { value: 15 }, turn: { value: 0 } }));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    const turns = { undefined: 5, 0: 4.5, 90: 4.75, 135: 4.875, 180: 5 }[angle];
+    near(out.volume, coilVolume(wound({ turns })) + (PI / 4) * 45, 0.001);
+    const { body } = kernel.bodies()[0];
+    assert.equal(body.solids.length, 1);
+    assert.ok(new (r.getOC().BRepCheck_Analyzer)(body.wrapped, true, false).IsValid());
+    // The two flat ends look along the legs.
+    const ends = body.faces.filter((face) => face.geomType === 'PLANE');
+    assert.equal(ends.length, 2);
+    const [a, b] = ends.map((face) => face.normalAt().toTuple());
+    const between = (Math.acos((a[0] * b[0] + a[1] * b[1]) / Math.hypot(a[0], a[1]) / Math.hypot(b[0], b[1])) * 180) / PI;
+    assert.ok(Math.abs(between - (angle ?? 180)) < 1, `${between} degrees, wanted ${angle}`);
+    // The solid, the picture on screen and the STL all reach to the ends of both legs.
+    const file = fileBox(await kernel.stl().arrayBuffer());
+    for (const face of ends) {
+      const tip = face.center.toTuple();
+      assert.ok(Math.hypot(tip[0], tip[1]) > 15);
+      for (const box of [out.box, meshBox(out.vertices), file]) {
+        tip.forEach((v, k) => assert.ok(v > box[0][k] - 0.01 && v < box[1][k] + 0.01, `${tip} is not in ${JSON.stringify(box)}`));
+      }
+    }
+  }
+  assert.match(await kernel.step('peg').text(), /MANIFOLD_SOLID_BREP/);
+});
+
+test('a spring with legs turns with its axis, and its legs hold on to what they touch', () => {
+  const legs = [20, 20];
+  for (const axis of ['X', '-Y', '-Z']) {
+    const out = kernel.build(part([{ ...coil, h: 8, turns: 5, axis, legs, angle: 90 }]));
+    clean(out);
+    near(out.volume, coilVolume({ ...coil, h: 8, turns: 4.75 }) + (PI / 4) * 40, 0.001);
+  }
+  // A plate that only the tip of the first leg reaches: it starts at x = 4.5 and goes along -Y.
+  const plate = block(4, 2, 4, { at: [4.5, -20, -2] });
+  const spring = { ...coil, h: 8, turns: 5 };
+  assert.equal(kernel.build(part([plate, spring])).pieces, 2);
+  assert.equal(kernel.build(part([plate, { ...spring, legs }])).pieces, 1);
+  assert.equal(kernel.build(part([plate, { ...spring, legs: [10, 20] }])).pieces, 2);
+});
+
+test('legs that a spring cannot have are refused, and an angle without legs is left out', () => {
+  for (const legs of [[0, 10], [10, -1], [10], 10, []]) {
+    const { problems } = kernel.build(part([{ ...coil, legs }]));
+    assert.deepEqual(problems.map((p) => [p.level, p.text]), [['error', 'spring legs must be two lengths, both more than 0']]);
+  }
+  const out = kernel.build(part([{ ...coil, h: 8, turns: 3, angle: 90 }]));
+  assert.deepEqual(out.problems.map((p) => [p.level, p.text]), [['warning', '"angle" was left out: it only works on a spring with "legs"']]);
+  near(out.volume, coilVolume({ ...coil, h: 8, turns: 3 }), 0.03);
 });
 
 test('a part with a spring exports to STEP', async () => {

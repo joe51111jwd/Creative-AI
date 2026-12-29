@@ -11,7 +11,7 @@ const STEPS = table({
   cylinder: 'd h depth d2',
   revolve: 'profile angle',
   tube: 'd wall bend path smooth',
-  spring: 'd wire h turns to',
+  spring: 'd wire h turns legs angle to',
   loft: 'sections ruled dome',
   sweep: 'path sections',
   sphere: 'd size',

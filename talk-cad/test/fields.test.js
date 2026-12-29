@@ -39,6 +39,48 @@ test('a field that only works on other steps is reported once', async () => {
   }
 });
 
+test('a step without a size it needs names that field, and those that are not known beside it', async () => {
+  const kernel = await loadKernel();
+  const told = (step) => {
+    const { problems } = kernel.build({ name: 't', params: {}, notes: [], features: [{ id: 'base', type: 'extrude', depth: 5, shape: { ...rect, w: 30 } }, { id: 'a', ...step }] });
+    return problems.filter((p) => p.id === 'a').map((p) => `${p.level}: ${p.text}`);
+  };
+  const block = { type: 'extrude', depth: 5, shape: rect };
+  const cases = [
+    [{ ...block, shape: { kind: 'rect', w: 80, d: 40 } }, 'error: "h" in "shape" is missing; "d" is not known on a rect'],
+    [{ ...block, shape: { kind: 'circle', r: 20 } }, 'error: "d" in "shape" is missing; "r" is not known on a circle'],
+    [{ ...block, shape: { kind: 'slot', w: 5, h: 20 } }, 'error: "len" in "shape" is missing; "h" is not known on a slot'],
+    [{ ...block, repeat: { linear: { n: 3, step: [30, 0, 0] } } }, 'error: "count" in "linear" is missing; "n" is not known in "linear"'],
+    [{ ...block, hollow: { open: '+Z' } }, 'warning: it was left solid: "t" in "hollow" is missing'],
+    [{ ...block, hollow: { wall: 1 } }, 'warning: it was left solid: "t" in "hollow" is missing; "wall" is not known in "hollow"'],
+    [{ ...block, hollow: true }, 'warning: it was left solid: "t" in "hollow" is missing'],
+    [{ ...block, round: { edges: 'all' } }, 'warning: its edges were left sharp: "r" in "round" is missing'],
+    [{ ...block, hollow: {}, shape: { kind: 'ellipse', w: 4 } }, 'error: "h" in "shape" is missing'],
+    [{ ...block, within: { shape: { kind: 'rect', w: 4 } } }, 'error: its "within" outline cannot be drawn: "h" in "shape" is missing'],
+    [{ ...block, repeat: { linear: { count: 3 } } }, 'error: "step" in "linear" is missing'],
+    [{ type: 'extrude', height: 5, shape: { kind: 'polygon' } }, 'error: "depth" is missing; "height" is not known on an extrude; "af" in "shape" is missing'],
+    [{ type: 'cylinder', r: 5 }, 'error: "d" and "h" are missing; "r" is not known on a cylinder'],
+    [{ type: 'sphere' }, 'error: "d" is missing'],
+    [{ type: 'fillet' }, 'error: "r" is missing'],
+    [{ type: 'hole', d: 2, cbore: { d: 4 } }, 'error: "depth" in "cbore" is missing'],
+    [{ type: 'loft', sections: [{ h: 0, shape: rect }, { t: 1, shape: rect }] }, 'error: "h" in "sections" is missing'],
+    [{ type: 'sweep', path: [[0, 0, 0], [0, 0, 9]], sections: [{ shape: { kind: 'circle' } }] }, 'error: "d" in "shape" is missing'],
+    [{ ...block, both: true, shape: { ...rect, r: true } }, 'error: "r" in "shape" is not a size: true'],
+    [{ ...block, at: [0, null, 0] }, 'error: "at" is not a size: null'],
+  ];
+  for (const [step, want] of cases) assert.deepEqual(told(step), [want], JSON.stringify(step));
+});
+
+test('without any of its sizes, no step says just that a size is missing', async () => {
+  const kernel = await loadKernel();
+  for (const type of TYPES) {
+    const { problems } = kernel.build({ name: 't', params: {}, notes: [], features: [{ id: 'base', type: 'extrude', depth: 5, shape: rect }, { id: 'a', type }] });
+    const error = problems.find((p) => p.id === 'a' && p.level === 'error');
+    assert.ok(error, type);
+    assert.doesNotMatch(error.text, /undefined/, type);
+  }
+});
+
 test('one unknown field is named with its step', () => {
   assert.equal(unknownFields({ id: 's', type: 'sphere', d: 5, scale: 2 }), '"scale" is not known on a sphere, so it was left out');
 });

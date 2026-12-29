@@ -43,7 +43,7 @@ export function evaluate(expr, scope = {}) {
     if (!Number.isFinite(expr)) throw new Error('not a finite number');
     return expr;
   }
-  if (typeof expr !== 'string') throw new Error(`expected a size, got ${JSON.stringify(expr)}`);
+  if (typeof expr !== 'string') throw Object.assign(new Error(`expected a size, got ${JSON.stringify(expr)}`), { got: expr }); // fields.js finds its name
   const tokens = expr.match(TOKENS) || [];
   let i = 0;
   const peek = () => tokens[i];

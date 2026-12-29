@@ -2,7 +2,7 @@
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
 import { coilMesh, shortestCoil, turnsOf, turnsWithLegs } from './coil.js';
-import { unknownFields } from './fields.js';
+import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, limitFault, paramsUsed, scopeOf } from './model.js';
@@ -105,7 +105,10 @@ function copyRefused(f, features) {
   return f.group && sources.has(f.group) ? `it cannot copy "${f.of}": that group is itself a copy of this one, so they would copy each other in a circle` : null;
 }
 
-const reason = (err) => {
+// With the step, and the field of it that was being made if not all of it, a size that is missing gets its name.
+const reason = (err, f, only) => {
+  const named = f && (err instanceof TypeError || (err instanceof Error && 'got' in err)) && wrongFields(f, err.got, only);
+  if (named) return named;
   if (err instanceof Error && err.message) return err.message;
   return 'the shape is not possible with these sizes';
 };
@@ -1007,11 +1010,11 @@ export function createKernel(r) {
   // Whether a step's own solid is cut down to a second outline too.
   const trimmedWithin = (f) => Boolean(f.within) && f.type === 'extrude' && (f.op ?? 'add') === 'add';
 
-  function drawWithin({ shape }, num) {
+  function drawWithin(within, num) {
     try {
-      return drawShape(shape, num);
+      return drawShape(within.shape, num);
     } catch (err) {
-      throw new Error(`its "within" outline cannot be drawn: ${reason(err)}`);
+      throw new Error(`its "within" outline cannot be drawn: ${reason(err, { type: 'extrude', within }, 'within')}`);
     }
   }
 
@@ -1641,7 +1644,7 @@ export function createKernel(r) {
         less = made.less ?? less;
         return made;
       } catch (err) {
-        failed = `its edges were left sharp: ${reason(err)}`;
+        failed = `its edges were left sharp: ${reason(err, f, 'round')}`;
         return { solid: s, used: 0 };
       }
     });
@@ -2656,7 +2659,7 @@ export function createKernel(r) {
         less ??= made.less;
         return made;
       } catch (err) {
-        failed = reason(err);
+        failed = reason(err, f, 'hollow');
         return { whole: one.solid, made: one.solid };
       }
     });
@@ -3123,7 +3126,7 @@ export function createKernel(r) {
         throw first;
       }
     } catch (err) {
-      warn(`its joint was left sharp: ${reason(err)}`);
+      warn(`its joint was left sharp: ${reason(err, f, 'blend')}`);
       return joined;
     }
   }
@@ -4292,10 +4295,10 @@ export function createKernel(r) {
           if (list.length > 1) entry.misses = { found: null, look: () => missed(f, () => before, box, list) };
         }, chains.get(group), source, wait);
         entry.made = madeOf(body === from.body ? next : held(body), springs);
-        const unknown = unknownFields(f);
+        const unknown = unknownFields(f, entry.problems.map((p) => p.text));
         if (unknown) entry.problems.push({ id: f.id, level: 'warning', text: unknown });
       } catch (err) {
-        entry.problems.push({ id: f.id, level: 'error', text: reason(err) });
+        entry.problems.push({ id: f.id, level: 'error', text: reason(err, f) });
         entry.solid = null;
       }
       return entry;

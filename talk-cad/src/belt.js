@@ -179,9 +179,14 @@ export function beltBox(shape, num) {
   return [-1, 1].map((sign) => [0, 1].map((k) => sign * Math.max(...round.map(({ c, r }) => sign * c[k] + r + t))));
 }
 
+/** The pulleys of a belt as { c, r, outside }, before its "c" and "angle". Throws when no belt can run round them. */
+export const pulleysOn = (shape, num) => solve(shape, num).pulleys;
+
+/** Every belt that a shape adds, also one joined to another shape. */
+export const beltsIn = (s) => (!s || typeof s !== 'object' ? [] : [...(s.kind === 'belt' ? [s] : []), ...[s.also ?? []].flat().flatMap(beltsIn)]);
+
 /** The length of every belt among these steps, for the build report: belts are bought by it. */
 export function beltLengths(features, num) {
-  const beltsIn = (s) => (!s || typeof s !== 'object' ? [] : [...(s.kind === 'belt' ? [s] : []), ...[s.also ?? []].flat().flatMap(beltsIn)]);
   return features.filter((f) => f.type === 'extrude' && (f.op ?? 'add') === 'add').flatMap((f) => beltsIn(f.shape).map((s) => {
     const { length, inside } = beltOutline(s, num);
     return { id: f.id, length, inside };

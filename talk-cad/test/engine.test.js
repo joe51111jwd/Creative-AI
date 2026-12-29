@@ -106,6 +106,14 @@ test('tied gears that cannot mesh are in the report', async () => {
   assert.deepEqual(problems.map((p) => p.text), ['gears "small" and "big" are 40 mm apart but mesh at 36 mm']);
 });
 
+test('pulleys on one belt that turn at the wrong ratio are in the report', async () => {
+  const turn = (group, x) => ({ id: `${group}_turn`, group, axis: '+Z', at: [x, 0, 0], min: -360, max: 360, now: 0 });
+  const disc = (group, x, d) => ({ id: group, type: 'cylinder', group, at: [x, 0, 0], d, h: 8 });
+  const band = { id: 'band', type: 'extrude', group: 'band', depth: 6, shape: { kind: 'belt', around: [{ c: [0, 0], d: 20 }, { c: [80, 0], d: 40 }], t: 2 } };
+  const { problems } = await build([disc('small', 0, 20), disc('big', 80, 40), band], () => false, { joints: [turn('small', 0), turn('big', 80)], ties: [{ id: 'drive', joints: ['small_turn', 'big_turn'], ratio: -2 }] });
+  assert.ok(problems.some((p) => /but the belt in "band" turns their pulleys at 0\.5$/.test(p.text)), JSON.stringify(problems));
+});
+
 test('a joint on a piece that does not exist is in the report, also of a part that is not shown', async () => {
   const turn = { id: 'wrist', group: 'hand', on: 'forarm', axis: '+Z', at: [0, 0, 0], min: 0, max: 90, now: 0 };
   const steps = [{ ...ball, group: 'forearm' }, { ...ball, id: 'palm', group: 'hand' }];

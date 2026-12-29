@@ -332,9 +332,22 @@ export function createKernel(r) {
     return [before, ...r.draw(p).threePointsArcTo(q, [c[0] + out[0] * k, c[1] + out[1] * k]).pendingCurves, after];
   };
 
+  // The outer loop of an outline and those of its holes, or nothing when it is in pieces.
+  function loops({ innerShape }) {
+    const whole = innerShape instanceof r.Blueprints && innerShape.blueprints.length === 1 ? innerShape.blueprints[0] : innerShape;
+    if (whole instanceof r.CompoundBlueprint) return whole.blueprints;
+    return whole instanceof r.Blueprint ? [whole] : [];
+  }
+
   // The outline moved inwards, or null when nothing is left of it. Past the middle
   // the offset may come back flat or inside out, too near the outline it came from.
   function inwards(d, by) {
+    const [outer, ...holes] = loops(d);
+    if (holes.length) { // offset() would make them smaller, but the material around them moves away
+      const inner = inwards(new r.Drawing(outer), by);
+      const left = inner && holes.reduce((rest, hole) => rest.cut(new r.Drawing(hole).offset(by)), inner);
+      return left?.innerShape ? left : null;
+    }
     const inner = d.offset(-by);
     const sketch = (x) => x.sketchOnPlane('XY');
     try {
@@ -723,6 +736,12 @@ export function createKernel(r) {
     return first.loftWith(rest, { ruled: f.ruled !== false });
   }
 
+  // An outline drawn at `o`, extruded along an axis.
+  function prism(d, ax, o, depth) {
+    const { u, n, sign } = SKETCH[ax.letter];
+    return d.sketchOnPlane(new r.Plane(o, u, n)).extrude(depth * ax.sign * sign);
+  }
+
   // A row of spots along a curve: { at, way, u, t, turned }. "u" is the first sketch direction, carried along
   // without twisting, "t" the place along the length from 0 to 1, and "turned" the bends so far in radians.
   function spotsAlong(curve, first, spans) {
@@ -858,8 +877,9 @@ export function createKernel(r) {
   // Whether a step's own solid is cut down to a second outline too.
   const trimmedWithin = (f) => Boolean(f.within) && f.type === 'extrude' && (f.op ?? 'add') === 'add';
 
-  // What of a step's solid also lies inside its second outline, which runs right through it.
-  function keepWithin(solid, { axis, at, shape }, num) {
+  // What of a step's solid also lies inside its second outline, which runs right through it
+  // and can be moved inwards first.
+  function keepWithin(solid, { axis, at, shape }, num, by = 0) {
     const ax = axisOf(axis);
     const { u, n, sign } = SKETCH[ax.letter];
     const k = 'XYZ'.indexOf(ax.letter);
@@ -871,6 +891,8 @@ export function createKernel(r) {
     } catch (err) {
       throw new Error(`its "within" outline cannot be drawn: ${reason(err)}`);
     }
+    if (by) outline = inwards(outline, by);
+    if (!outline) throw tooThick(by);
     const second = outline.sketchOnPlane(new r.Plane(from, u, n)).extrude((high[k] - low[k] + 2) * sign);
     const shared = solid.intersect(second);
     if (volumeOf(shared) < 1e-6) throw new Error('it leaves nothing: its "within" outline does not overlap its own outline');
@@ -889,15 +911,12 @@ export function createKernel(r) {
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
-    const frame = SKETCH[ax.letter];
     return points(f.at, num).map((at) => {
       switch (f.type) {
         case 'extrude': {
           const depth = num(f.depth);
           if (!(Math.abs(depth) > 1e-6)) throw new Error('depth must not be 0');
-          const o = f.both ? add(at, ax.dir, -depth / 2) : at;
-          const plane = new r.Plane(o, frame.u, frame.n);
-          const solid = drawShape(f.shape, num).sketchOnPlane(plane).extrude(depth * ax.sign * frame.sign);
+          const solid = prism(drawShape(f.shape, num), ax, f.both ? add(at, ax.dir, -depth / 2) : at, depth);
           return trimmedWithin(f) ? keepWithin(solid, f.within, num) : solid;
         }
         case 'loft': {
@@ -1273,15 +1292,23 @@ export function createKernel(r) {
   }
 
   // Tells which faces to open for the named sides: the flat ones at the very
-  // outside, or on a side without one its slanted flat faces.
+  // outside, or on a side without one its slanted flat faces, or else the curved
+  // ones that mostly face that way and reach furthest.
   function opening(body, sides) {
     const box = body.boundingBox.bounds;
     const flat = body.faces.filter((face) => face.geomType === 'PLANE');
     const open = [sides ?? '+Z'].flat().map((o) => axisOf(o)).flatMap((ax) => {
       const k = 'XYZ'.indexOf(ax.letter);
-      const facing = (face) => dot(unit(face.normalAt().toTuple()), ax.dir);
-      const square = flat.filter((face) => Math.abs(face.center.toTuple()[k] - box[ax.sign > 0 ? 1 : 0][k]) < 0.01 && Math.abs(facing(face)) > 0.999);
-      return square.length ? square : flat.filter((face) => facing(face) > 0.7);
+      const end = ax.sign > 0 ? 1 : 0;
+      const slope = (face) => dot(unit(face.normalAt().toTuple()), ax.dir);
+      const square = flat.filter((face) => Math.abs(face.center.toTuple()[k] - box[end][k]) < 0.01 && Math.abs(slope(face)) > 0.999);
+      if (square.length) return square;
+      const slanted = flat.filter((face) => slope(face) > 0.7);
+      if (slanted.length) return slanted;
+      const curved = body.faces.filter((face) => face.geomType !== 'PLANE' && facing(face, ax.dir) > 0.6)
+        .map((face) => ({ face, reach: face.boundingBox.bounds[end][k] * ax.sign }));
+      const furthest = Math.max(...curved.map(({ reach }) => reach));
+      return curved.filter(({ reach }) => reach > furthest - 0.01).map(({ face }) => face);
     });
     return (face) => open.some((x) => x.isSame(face));
   }
@@ -1534,18 +1561,84 @@ export function createKernel(r) {
       if (!made) throw tooThick(t);
       return made;
     }
-    if (step.type !== 'revolve') return carveShell(body, f, t, num);
-    // The shell is known to go wrong at a slight corner, so don't wait for it there.
-    const slight = slightCorner(drawProfile(step, num));
-    const made = slight && carveTurned(body, step, at, t, num);
-    if (made) return made;
+    if (step.type === 'revolve') {
+      // The shell is known to go wrong at a slight corner, so don't wait for it there.
+      const slight = slightCorner(drawProfile(step, num));
+      const made = slight && carveTurned(body, step, at, t, num);
+      if (made) return made;
+      try {
+        return carveShell(body, f, t, num);
+      } catch (err) {
+        const other = !slight && carveTurned(body, step, at, t, num);
+        if (!other) throw err;
+        return other;
+      }
+    }
     try {
       return carveShell(body, f, t, num);
     } catch (err) {
-      const other = !slight && carveTurned(body, step, at, t, num);
-      if (!other) throw err;
-      return other;
+      const made = step.type === 'extrude' && opensCurved(body, f.open) && carveOutline(body, step, at, t, num);
+      if (!made) throw err;
+      return made;
     }
+  }
+
+  function opensCurved(body, sides) {
+    const isOpen = opening(body, sides);
+    return body.faces.some((face) => face.geomType !== 'PLANE' && isOpen(face));
+  }
+
+  // OpenCascade's shell often fails to open a side that is a smooth curve. This
+  // extrudes the space inside instead: the outline, run straight out through its
+  // open sides, and then moved inwards.
+  function carveOutline(body, step, at, t, num) {
+    const ax = axisOf(step.axis);
+    const { u, n } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const depth = num(step.depth);
+    const o = step.both ? add(at, ax.dir, -depth / 2) : at;
+    const d = drawShape(step.shape, num);
+    const [outer, ...holes] = loops(d);
+    if (!outer) return null;
+    let { curves } = outer;
+    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    for (const side of sides.filter(({ letter }) => letter !== ax.letter)) {
+      const isOpen = opening(body, `${side.sign < 0 ? '-' : '+'}${side.letter}`);
+      const faces = body.faces.filter(isOpen);
+      const onOpen = curves.map((curve) => {
+        const [x, y] = curve.value((curve.firstParameter + curve.lastParameter) / 2);
+        const p = r.makeVertex(add(add(add(o, u, x), v, y), ax.dir, depth / 2));
+        return faces.some((face) => r.measureDistanceBetween(p, face) < TOL);
+      });
+      const first = onOpen.findIndex((open, i) => open && !onOpen.at(i - 1));
+      if (first < 0) return null;
+      const way = [dot(u, side.dir), dot(v, side.dir)];
+      const along = (p) => p[0] * way[0] + p[1] * way[1];
+      const end = Math.max(...d.boundingBox.bounds.map(along)) + 2 * t;
+      const out = (p) => way.map((w, k) => p[k] + w * (end - along(p)));
+      let from = null;
+      curves = curves.flatMap((_, k) => {
+        const i = (first + k) % curves.length;
+        if (!onOpen[i]) return [curves[i]];
+        from ??= curves[i].firstPoint;
+        if (onOpen[(i + 1) % curves.length]) return [];
+        const to = curves[i].lastPoint;
+        const { pendingCurves } = r.draw(from).lineTo(out(from)).lineTo(out(to)).lineTo(to);
+        from = null;
+        return pendingCurves;
+      });
+    }
+    const around = new r.Blueprint(curves);
+    const inner = inwards(new r.Drawing(holes.length ? new r.CompoundBlueprint([around, ...holes]) : around), t);
+    // How far the space stays from the end that faces this way along the axis.
+    const lid = (sign) => (sides.some(({ letter, sign: s }) => letter === ax.letter && s === sign * ax.sign) ? 0 : t);
+    const up = Math.sign(depth);
+    const length = Math.abs(depth) - lid(-up) - lid(up);
+    if (!inner || !(length > TOL)) return null;
+    const full = prism(inner, ax, add(o, ax.dir, up * lid(-up)), up * length);
+    const space = body.intersect(trimmedWithin(step) ? keepWithin(full, step.within, num, t) : full);
+    const out = body.cut(space);
+    return keepsWall(body, out, space, opening(body, step.hollow.open), t) ? { out, space } : null;
   }
 
   // Also works where rounded corners run into the open side.
@@ -1667,26 +1760,36 @@ export function createKernel(r) {
     }
   }
 
+  // Makes a body that is one step again with "hollow" on it, or gives null when
+  // that is not the same as a shell.
+  function madeHollow(first, f, num, warn) {
+    if ([first.f.repeat ?? []].flat().length) return null;
+    const open = first.f.rot ? beforeRot(f.open, first.f.rot, num) : f.open;
+    if (open === null) return null;
+    const again = { ...first.f, hollow: { t: f.t, open } };
+    const sharp = tools(again, num, null, () => {});
+    if (sharp.length !== 1) return null;
+    const [soft] = soften(sharp, again, num, (text) => {
+      if (!first.problems.some((p) => p.text === text)) warn(text);
+    });
+    const { made, less } = thinOne(soft, sharp[0], points(again.at, num)[0], again, num);
+    if (less) warn(less);
+    return place([made], again, num)[0];
+  }
+
   // `earlier` has the steps of the group so far. A rounded rim cannot be opened, so
   // a body that is one rounded step is made again with "hollow", which spares the rim.
   function shell(body, f, num, warn, earlier) {
     const [first] = earlier;
-    if (earlier.length === 1 && onlyRounded(first.f, num) && ![first.f.repeat ?? []].flat().length) {
-      const open = first.f.rot ? beforeRot(f.open, first.f.rot, num) : f.open;
-      const again = { ...first.f, hollow: { t: f.t, open } };
-      const sharp = open === null ? [] : tools(again, num, null, () => {});
-      if (sharp.length === 1) {
-        const [soft] = soften(sharp, again, num, (text) => {
-          if (!first.problems.some((p) => p.text === text)) warn(text);
-        });
-        const { made, less } = thinOne(soft, sharp[0], points(again.at, num)[0], again, num);
-        if (less) warn(less);
-        return place([made], again, num)[0];
-      }
-    }
+    const made = earlier.length === 1 && onlyRounded(first.f, num) && madeHollow(first, f, num, warn);
+    if (made) return made;
     try {
       return hollowed(body, f, num).out;
     } catch (err) {
+      // The outline of a single extrude helps to open a curved side.
+      const plain = earlier.length === 1 && first.f.type === 'extrude' && !first.f.hollow;
+      const again = plain && num(f.t) > 0 && opensCurved(body, f.open) && madeHollow(first, f, num, warn);
+      if (again) return again;
       const rounded = earlier.some((e) => onlyRounded(e.f, num));
       if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
       throw new Error('a shell does not work on this body with its rounded edges: put "hollow" on the step that makes the body instead of a shell');

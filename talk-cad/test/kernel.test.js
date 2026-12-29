@@ -964,6 +964,67 @@ test('a slanted underside can be opened, as on a stapler arm', () => {
   assert.ok(soft.volume < out.volume && soft.volume > out.volume * 0.95, `${soft.volume} of ${out.volume}`);
 });
 
+// An arm whose arched top is one smooth curve, without a flat face on that side.
+const splineTopFrom = (start, ...to) => ({ id: 'arm', type: 'extrude', axis: '+Y', both: true, depth: 40, shape: { kind: 'path', start, to: [...to, { curve: [[40, 24], [-20, 30], [-80, 26]] }] } });
+const splineTopArm = splineTopFrom([-80, 0], [80, 0], [80, 12]);
+
+test('a side that is one smooth curve can be opened, with hollow and with a shell', () => {
+  const wall = { t: 2, open: ['+Z'] };
+  const solid = kernel.build(part([splineTopArm]));
+  for (const steps of [[{ ...splineTopArm, hollow: wall }], [splineTopArm, { id: 's', type: 'shell', ...wall }]]) {
+    const out = kernel.build(part(steps));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, solid.box);
+    // Rods through the hollow arm: both long walls, both ends, and only the floor.
+    for (const [axis, at, met] of [['+Y', [0, -30, 10], 4], ['+X', [-90, 0, 8], 4], ['+Z', [0, 0, -5], 2], ['+Z', [-70, 0, -5], 2]]) {
+      const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.02, h: 200 };
+      near(kernel.build(part([...steps, rod])).volume, met * PI * 0.01 ** 2, 0.01);
+    }
+  }
+});
+
+test.slow('a curved side opens downwards, on a turned arm and between leaning ends too', () => {
+  const hollow = { t: 2, open: ['+Z'] };
+  const want = kernel.build(part([{ ...splineTopArm, hollow }])).volume;
+  const turned = { ...splineTopArm, rot: { axis: 'Y', deg: 180 } };
+  const out = kernel.build(part([turned, { id: 's', type: 'shell', t: 2, open: ['-Z'] }]));
+  clean(out);
+  near(out.volume, want);
+  for (const x of [70, 90]) {
+    const leaning = { ...splineTopFrom([-x, 0], [x, 0], [80, 12]), hollow };
+    clean(kernel.build(part([leaning])));
+    const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+X', at: [-100, 0, 6], d: 0.02, h: 200 };
+    const level = 2 * (Math.hypot(1, 10 / 12) + Math.hypot(1, 10 / 26)); // 2 mm square to each slope
+    near(kernel.build(part([leaning, rod])).volume, level * PI * 0.01 ** 2, 0.01);
+  }
+});
+
+test.slow('a curved side opens on an arm with a second outline, and on one with a hole through it', () => {
+  const hollow = { t: 2, open: ['+Z'] };
+  const within = { axis: '+Z', shape: { kind: 'path', start: [-90, -20], to: [[90, -12], [90, 12], [-90, 20]] } };
+  const holes = [{ kind: 'circle', d: 6, c: [30, 10] }];
+  const pierced = { ...splineTopArm, shape: { ...splineTopArm.shape, holes } };
+  const slope = Math.hypot(1, 8 / 180); // 2 mm square to the sides of the second outline
+  for (const [f, met] of [[{ ...splineTopArm, within }, 4 * slope], [pierced, 4]]) {
+    const solid = kernel.build(part([f]));
+    for (const steps of [[{ ...f, hollow }], [f, { id: 's', type: 'shell', ...hollow }]]) {
+      const out = kernel.build(part(steps));
+      clean(out);
+      assert.equal(out.pieces, 1);
+      assert.ok(out.volume < solid.volume * 0.3, `${out.volume} of ${solid.volume}`);
+      const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+Y', at: [0, -30, 10], d: 0.02, h: 60 };
+      near(kernel.build(part([...steps, rod])).volume, met * PI * 0.01 ** 2, 0.01);
+    }
+  }
+});
+
+test('a wall that does not fit behind a curved side leaves the body solid', () => {
+  const out = kernel.build(part([{ ...splineTopArm, hollow: { t: 21, open: ['+Z'] } }]));
+  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a wall of 21 mm does not fit']);
+  near(out.volume, kernel.build(part([splineTopArm])).volume);
+});
+
 // Arms lying along X, 36 mm deep along Y, that open downwards. `corners` are the
 // centres of the rounded lower ones, with the way out from there in degrees.
 const armOf = (shape, more = {}) => ({ id: 'arm', type: 'extrude', axis: '+Y', depth: 36, shape, ...more });

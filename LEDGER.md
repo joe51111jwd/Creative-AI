@@ -291,3 +291,27 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: talk-cad/test/talk.test.js. With Claude itself, from one spoken sentence each: a folding phone stand, a hook for a rail, a box with a sliding lid and a gripper, with a first shape after 1.8 to 2.8 s and the finished one after 23 to 61 s
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: James tries the talk mode
+
+### Entry 013
+- Date: 2026-12-29 00:29 PST
+- Agent: Claude Code
+- Goal: fill free places in the big comparison with other pictures of the open inside, and measure it. T-032g (C-033b)
+- What changed:
+  - talk-cad/src/choose.js: `sidesTogether()` fills places that stay free with more pictures of the inside or of a side standing open, the sharpest first. No side loses its place, and a doubtful one is left out when a sure one is there
+  - talk-cad/src/touch.js: less repeated work, about 7 % faster with the same answers on 300 random sets of shapes, as its speed test had gone over its limit by 0.7 ms on this busy Mac
+- Decisions (and why):
+  - not measured: no practice run was made, so there are no scores, and **C-033b is open**. The change is in the code, but nothing shows yet that it makes better models. From 00:11 to 00:28 another card's practice was going (`practice.mjs --label "cut and brightened pictures"`, several rounds after each other), and C-033f says not while another card runs it. An earlier start at 00:06 only waited for its turn on this Mac and was ended with its session. No Claude calls were used, so both rounds are left
+  - what the two would send was worked out with the real code on a private copy of the stapler set. The sides were named by hand and the sharpness is that of `sharpness()` in src/camera.js:
+
+    | Sides known | Before | After |
+    |---|---|---|
+    | all ten pictures named | side, logo_side, front, under, inside, back | the same |
+    | `logo_side` not named | front, back, side, under, inside | the same and apart_side |
+
+  - so on this set the change only does something when a side is missing. The comparison has to leave `logo_side` unnamed, which is the case on the card
+- Problems:
+  - the lock of `practice.mjs` lies in the folder given with `--folder`, so cards that practise on their own copies do not see each other. Look for the process too: `pgrep -fl "^node scripts/practice.mjs"`
+  - in this set the other requests, `fill` and `look`, send all ten pictures already. The sixth picture of `check` is one that Claude has seen before, so expect a small difference at most
+- Evidence: `node --test test/choose.test.js`, 12 of 12 passed, and `node --test test/touch.test.js`, 24 of 24
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: when no other practice is going, copy practice-stapler twice outside the repo and give both `"requests"` in answer.json: `fill` with side, front, logo_side, under, inside, apart_side; `look` with base_open, back, apart_top, apart_front; `check` with the five or the six pictures in the second row above. Run `practice.mjs` on each with `--runs 3`, take the parts found from the set's `score.mjs`, and take the change out again if the mean does not go up by more than the runs differ

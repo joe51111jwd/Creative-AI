@@ -85,7 +85,7 @@ function meshOf({ name, vertices, triangles }) {
     parts.push(first);
   }
   // Room for depth() to note where the edges cross another mesh, see noteCrossings(), and a triangle near each corner inside.
-  const crossings = { last: new Int32Array(edges.length).fill(-1), edges: [], far: [], out: [], triangle: [], before: [] };
+  const crossings = { last: new Int32Array(edges.length).fill(-1), edges: [], count: 0, far: [], out: [], triangle: [], before: [] };
   const guesses = new Int32Array(places.size);
   const outlines = outlinesOf(at, tris);
   const sags = sagsOf(at, tris, outlines.normals, pairs);
@@ -108,6 +108,22 @@ function sagsOf(at, tris, normals, pairs) {
   return sags;
 }
 
+// The box around the triangles order[from] to order[to].
+function boxAround(at, tris, order, from, to) {
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = from; i < to; i++) {
+    for (let j = order[i] * 3, end = j + 3; j < end; j++) {
+      const v = tris[j] * 3;
+      for (let k = 0; k < 3; k++) {
+        const value = at[v + k];
+        if (value < box[k]) box[k] = value;
+        if (value > box[k + 3]) box[k + 3] = value;
+      }
+    }
+  }
+  return box;
+}
+
 // The boxes, six numbers each: the lowest corner and the highest. Box n holds the triangles
 // order[from[n]] to order[to[n]], and next[n] is the first of its two halves, or 0. It is a half
 // of box whole[n], level[n] boxes below the first, and triangle t is in the smallest box leaf[t].
@@ -118,27 +134,34 @@ function treeOf(at, tris) {
     const [t, k] = [i - (i % 3), i % 3];
     return at[tris[t] * 3 + k] + at[tris[t + 1] * 3 + k] + at[tris[t + 2] * 3 + k];
   });
+  // Sorted once along each axis. A box is halved by its own part of one list, and the other two are split to match,
+  // so that each part stays sorted and no box has to be sorted again.
+  const sorted = [0, 1, 2].map((k) => order.slice().sort((a, b) => middles[a * 3 + k] - middles[b * 3 + k]));
+  const second = new Uint8Array(count); // whether a triangle goes to the second half
+  const spare = new Int32Array(count);
   const [boxes, from, to, next, whole, level] = [[], [0], [count], [], [0], [0]];
   const leaf = new Int32Array(count);
   for (let n = 0; n < from.length; n++) {
-    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = from[n] * 3; i < to[n] * 3; i++) {
-      const v = tris[order[Math.floor(i / 3)] * 3 + (i % 3)] * 3;
-      for (let k = 0; k < 3; k++) {
-        box[k] = Math.min(box[k], at[v + k]);
-        box[k + 3] = Math.max(box[k + 3], at[v + k]);
-      }
-    }
+    const box = boxAround(at, tris, sorted[0], from[n], to[n]);
     boxes.push(...box);
     next.push(0);
     if (to[n] - from[n] <= LEAF) {
-      for (let i = from[n]; i < to[n]; i++) leaf[order[i]] = n;
+      for (let i = from[n]; i < to[n]; i++) leaf[sorted[0][i]] = n;
       continue;
     }
     const sides = [0, 1, 2].map((k) => box[k + 3] - box[k]);
     const k = sides.indexOf(Math.max(...sides));
-    order.subarray(from[n], to[n]).sort((a, b) => middles[a * 3 + k] - middles[b * 3 + k]);
     const half = (from[n] + to[n]) >> 1;
+    for (let i = from[n]; i < to[n]; i++) second[sorted[k][i]] = i < half ? 0 : 1;
+    for (const list of sorted) {
+      if (list === sorted[k]) continue;
+      let [low, high] = [from[n], 0];
+      for (let i = from[n]; i < to[n]; i++) {
+        if (second[list[i]]) spare[high++] = list[i];
+        else list[low++] = list[i];
+      }
+      for (let i = 0; i < high; i++) list[low + i] = spare[i];
+    }
     next[n] = from.length;
     from.push(from[n], half);
     to.push(half, to[n]);
@@ -146,7 +169,7 @@ function treeOf(at, tris) {
     level.push(level[n] + 1, level[n] + 1);
   }
   const [starts, stops, halves, wholes, levels] = [from, to, next, whole, level].map((list) => Int32Array.from(list));
-  return { boxes: Float64Array.from(boxes), order, leaf, from: starts, to: stops, next: halves, whole: wholes, level: levels };
+  return { boxes: Float64Array.from(boxes), order: sorted[0], leaf, from: starts, to: stops, next: halves, whole: wholes, level: levels };
 }
 
 // ---------- one point and one mesh ----------
@@ -369,7 +392,9 @@ function boxAt({ boxes }, turn) {
 const cornersOf = (box) => Array.from({ length: 8 }, (_, i) => [0, 1, 2].map((k) => box[k + ((i >> k) & 1) * 3]));
 
 // Whether a triangle lies wholly on one side of the plane of another or in it, so that they do not cross.
-function besides({ at, tris }, t, other, s) {
+// `offs` gets how far its corners are from that plane, in lengths of the normal, for noteCrossings().
+const offs = [new Float64Array(3), new Float64Array(3)];
+function besides({ at, tris }, t, other, s, offs) {
   const a = other.tris[s] * 3;
   const x = other.at[a], y = other.at[a + 1], z = other.at[a + 2];
   const nx = other.normals[s], ny = other.normals[s + 1], nz = other.normals[s + 2];
@@ -379,6 +404,7 @@ function besides({ at, tris }, t, other, s) {
   for (let i = t; i < t + 3; i++) {
     const v = tris[i] * 3;
     const off = (at[v] - x) * nx + (at[v + 1] - y) * ny + (at[v + 2] - z) * nz;
+    offs[i - t] = off;
     const side = off > slack ? 1 : off < -slack ? 2 : 3;
     sides |= side;
     if (side !== 3) flat = false;
@@ -386,28 +412,41 @@ function besides({ at, tris }, t, other, s) {
   return flat || sides !== 3;
 }
 
+// How far two corners are apart. Math.hypot() is many times slower.
+function lengthOf(at, p, q) {
+  const x = at[q * 3] - at[p * 3], y = at[q * 3 + 1] - at[p * 3 + 1], z = at[q * 3 + 2] - at[p * 3 + 2];
+  return Math.sqrt(x * x + y * y + z * z);
+}
+
 // Notes where the edges of triangle t cross triangle s of another mesh: how far along, whether
 // the edge leaves the other piece there, and s. `last` has the last one of each edge, or -1,
 // and `before` the one before that.
-function noteCrossings({ at, own, ends, crossings }, t, other, s) {
-  for (let i = t; i < t + 3; i++) {
-    const e = own[i];
+function noteCrossings({ at, own, ends, crossings }, t, other, s, offs) {
+  for (let i = 0; i < 3; i++) {
+    const e = own[t + i];
     if (e < 0) continue;
+    // Quicker to see than where it would cross: both ends are well on one side of the plane.
+    const one = offs[i], two = offs[i === 2 ? 0 : i + 1];
+    if (one * two > 0 && !(Math.abs(one) <= 1e-6 * Math.abs(two) || Math.abs(two) <= 1e-6 * Math.abs(one))) continue;
     const p = ends[e * 2] * 3, q = ends[e * 2 + 1] * 3;
     const far = meets(at[p], at[p + 1], at[p + 2], at[q] - at[p], at[q + 1] - at[p + 1], at[q + 2] - at[p + 2], other.at, other.tris[s] * 3, other.tris[s + 1] * 3, other.tris[s + 2] * 3);
     if (far < -EPS || far > 1 + EPS) continue;
     const { last, edges } = crossings;
     if (last[e] < 0) edges.push(e);
-    crossings.before.push(last[e]);
-    last[e] = crossings.far.push(far) - 1;
-    crossings.out.push(way.out);
-    crossings.triangle.push(s);
+    const c = crossings.count++;
+    crossings.before[c] = last[e];
+    last[e] = c;
+    crossings.far[c] = far;
+    crossings.out[c] = way.out;
+    crossings.triangle[c] = s;
   }
 }
 
-function forgetCrossings({ last, edges, far, out, triangle, before }) {
-  for (const e of edges) last[e] = -1;
-  for (const list of [edges, far, out, triangle, before]) list.length = 0;
+// The lists keep their length and are written over, as growing them anew at every step takes long.
+function forgetCrossings(crossings) {
+  for (const e of crossings.edges) crossings.last[e] = -1;
+  crossings.edges.length = 0;
+  crossings.count = 0;
 }
 
 // Where the last depth() found the deepest point and in which mesh, the direction of the surface
@@ -422,9 +461,9 @@ function depth(a, b, turn, least, enough) {
   forgetCrossings(moved.crossings);
   forgetCrossings(b.crossings);
   nearby(moved, b, (t, s) => {
-    if (besides(moved, t, b, s) || besides(b, s, moved, t)) return;
-    noteCrossings(moved, t, b, s);
-    noteCrossings(b, s, moved, t);
+    if (besides(moved, t, b, s, offs[0]) || besides(b, s, moved, t, offs[1])) return;
+    noteCrossings(moved, t, b, s, offs[0]);
+    noteCrossings(b, s, moved, t, offs[1]);
   });
   let most = least;
   for (const [mesh, other] of [[moved, b], [b, moved]]) {
@@ -465,9 +504,13 @@ function depth(a, b, turn, least, enough) {
       const p = ends[e * 2], q = ends[e * 2 + 1];
       met.add(mesh.part[p]);
       list.length = 0;
-      for (let c = last[e]; c >= 0; c = before[c]) list.push(c);
-      if (list.length > 1) list.sort((x, y) => far[x] - far[y]);
-      const long = Math.hypot(at[q * 3] - at[p * 3], at[q * 3 + 1] - at[p * 3 + 1], at[q * 3 + 2] - at[p * 3 + 2]);
+      for (let c = last[e]; c >= 0; c = before[c]) {
+        let i = list.length; // in order from the start: there are only a few
+        list.push(c);
+        for (; i > 0 && far[list[i - 1]] > far[c]; i--) list[i] = list[i - 1];
+        list[i] = c;
+      }
+      const long = lengthOf(at, p, q);
       for (let i = 0; i <= list.length; i++) {
         const [starts, stops] = [i > 0, i < list.length]; // whether the edge crosses the surface at either end
         if (!(starts && !out[list[i - 1]]) && !(stops && out[list[i]])) continue;
@@ -478,7 +521,10 @@ function depth(a, b, turn, least, enough) {
         for (let share = 0.25; share < 1; share += 0.25) {
           // No point is further from the surface than from an end where the edge crosses that.
           const deepest = Math.min(starts ? share * span : Infinity, stops ? (1 - share) * span : Infinity);
-          if (deepest > most) look(on(e, from + (to - from) * share), near, sagOn(e));
+          if (deepest <= most) continue;
+          const k = from + (to - from) * share;
+          const x = at[p * 3] + (at[q * 3] - at[p * 3]) * k, y = at[p * 3 + 1] + (at[q * 3 + 1] - at[p * 3 + 1]) * k, z = at[p * 3 + 2] + (at[q * 3 + 2] - at[p * 3 + 2]) * k;
+          if (offTriangle(x, y, z, other.at, other.tris, near) > most * most) look([x, y, z], near, sagOn(e)); // most points are this near
         }
         if (most > enough) return most;
         if (!starts) inside(p, near);
@@ -500,7 +546,7 @@ function depth(a, b, turn, least, enough) {
         const next = ends[e * 2] === v ? ends[e * 2 + 1] : ends[e * 2];
         if (guesses[next] >= 0) continue;
         // Both corners of a long edge may lie on the surface with only its middle inside.
-        if (Math.hypot(at[next * 3] - at[v * 3], at[next * 3 + 1] - at[v * 3 + 1], at[next * 3 + 2] - at[v * 3 + 2]) > LONG) look(on(e, 0.5), near, sagOn(e));
+        if (lengthOf(at, v, next) > LONG) look(on(e, 0.5), near, sagOn(e));
         inside(next, near);
       }
     }

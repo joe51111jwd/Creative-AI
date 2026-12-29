@@ -1,5 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
+import * as r from 'replicad';
 import { _3DShape, importSTEP, makeBox, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
@@ -2169,12 +2170,12 @@ test('pieces are counted within a group, not between groups', () => {
 
 // A block of 10 x 8 x 6 beside x = 0 in the group "left", and its twin in the group "right".
 const twin = { id: 'right_bud', type: 'copy', of: 'left', group: 'right', mirror: 'X' };
-const bud = block(10, 8, 6, { id: 'left_bud', group: 'left', at: [-20, 0, 0] });
+const leftBud = block(10, 8, 6, { id: 'left_bud', group: 'left', at: [-20, 0, 0] });
 
 test('a copy is the finished body of another group, mirrored or moved, wherever its step stands', () => {
   const corner = block(4, 4, 6, { id: 'corner', group: 'left', op: 'cut', at: [-24, 3, 0] });
-  const left = kernel.build(part([bud, corner]));
-  for (const list of [[bud, corner, twin], [twin, bud, corner], [bud, twin, corner]]) {
+  const left = kernel.build(part([leftBud, corner]));
+  for (const list of [[leftBud, corner, twin], [twin, leftBud, corner], [leftBud, twin, corner]]) {
     const out = kernel.build(part(list), { ghosts: ['right_bud'] });
     clean(out);
     near(out.volume, 2 * left.volume);
@@ -2185,7 +2186,7 @@ test('a copy is the finished body of another group, mirrored or moved, wherever 
     assert.deepEqual([-24.5, 24.5, 15.5].map(inCorner), [true, true, false], 'the cut corner is mirrored too');
   }
   const { mirror: _, ...moved } = twin;
-  const out = kernel.build(part([bud, { ...moved, shift: ['gap', 0, 5] }], { gap: { value: 3, unit: 'cm' } }));
+  const out = kernel.build(part([leftBud, { ...moved, shift: ['gap', 0, 5] }], { gap: { value: 3, unit: 'cm' } }));
   clean(out);
   boxIs(out, [[-25, -4, 0], [15, 4, 11]]);
 });
@@ -2193,10 +2194,10 @@ test('a copy is the finished body of another group, mirrored or moved, wherever 
 test('a change to the first shows in the copy, and a step in the copy leaves the first alone', () => {
   const hole = (id, group, x) => ({ id, type: 'hole', group, at: [x, 0, 6], d: 4 });
   const drilled = PI * 4 * 6;
-  near(kernel.build(part([bud, twin])).volume, 960);
-  near(kernel.build(part([bud, twin, hole('h', 'left', -20)])).volume, 960 - 2 * drilled);
-  near(kernel.build(part([bud, twin, hole('h', 'right', 20)])).volume, 960 - drilled);
-  const sized = part([twin, { ...bud, depth: 'h' }], { h: { value: 6, unit: 'mm' } });
+  near(kernel.build(part([leftBud, twin])).volume, 960);
+  near(kernel.build(part([leftBud, twin, hole('h', 'left', -20)])).volume, 960 - 2 * drilled);
+  near(kernel.build(part([leftBud, twin, hole('h', 'right', 20)])).volume, 960 - drilled);
+  const sized = part([twin, { ...leftBud, depth: 'h' }], { h: { value: 6, unit: 'mm' } });
   near(kernel.build(sized).volume, 960);
   sized.params.h.value = 12;
   near(kernel.build(sized).volume, 1920);
@@ -2204,8 +2205,8 @@ test('a change to the first shows in the copy, and a step in the copy leaves the
 
 test('a copy takes the springs along', () => {
   const coil = { id: 'coil', type: 'spring', group: 'left', at: [-20, 0, 5.5], d: 5, wire: 1, h: 12, turns: 5 };
-  const left = kernel.build(part([bud, coil]));
-  const out = kernel.build(part([bud, coil, twin]));
+  const left = kernel.build(part([leftBud, coil]));
+  const out = kernel.build(part([leftBud, coil, twin]));
   clean(out);
   near(out.volume, 2 * left.volume, 1e-3);
   assert.equal(out.pieces, 2);
@@ -2214,7 +2215,7 @@ test('a copy takes the springs along', () => {
 
 test('each of a pair moves by its own joint', () => {
   const slide = (group, axis, now) => ({ id: `${group}_slide`, type: 'slide', group, axis, min: 0, max: 30, now });
-  const at = (left, right) => kernel.build({ ...part([bud, twin]), joints: [slide('left', '-X', left), slide('right', '+Z', right)] });
+  const at = (left, right) => kernel.build({ ...part([leftBud, twin]), joints: [slide('left', '-X', left), slide('right', '+Z', right)] });
   boxIs(at(0, 0), [[-25, -4, 0], [25, 4, 6]]);
   boxIs(at(10, 0), [[-35, -4, 0], [25, 4, 6]]);
   boxIs(at(0, 7), [[-25, -4, 0], [25, 4, 13]]);
@@ -2222,7 +2223,7 @@ test('each of a pair moves by its own joint', () => {
 
 test('a copy that cannot be made says why, and the rest is built', () => {
   const problem = (...list) => {
-    const { problems } = kernel.build(part([bud, ...list]));
+    const { problems } = kernel.build(part([leftBud, ...list]));
     assert.ok(problems.length > 0 && problems.every((p) => p.level === 'error'));
     return problems[0].text;
   };
@@ -2232,8 +2233,8 @@ test('a copy that cannot be made says why, and the rest is built', () => {
   assert.match(problem({ ...twin, id: 'a', of: 'b', group: 'a' }, { ...twin, id: 'b', of: 'a', group: 'b' }), /in a circle/);
   assert.match(problem({ ...twin, mirror: undefined }), /needs "mirror":"X", "rot" or "move"/);
   assert.match(problem({ ...twin, mirror: undefined, shift: 5 }), /must be \[x,y,z\]/);
-  near(kernel.build(part([bud, { ...twin, of: 'lid' }])).volume, 480);
-  near(kernel.build(part([bud, twin])).volume, 960, 1e-4); // the refusals leave nothing behind
+  near(kernel.build(part([leftBud, { ...twin, of: 'lid' }])).volume, 480);
+  near(kernel.build(part([leftBud, twin])).volume, 960, 1e-4); // the refusals leave nothing behind
 });
 
 test('a group is built after the one it copies', () => {
@@ -2896,6 +2897,70 @@ test('a curve in a turned profile is one smooth face, also when hollow', () => {
   near(hollow.volume, 19486, 1e-3);
   assert.equal(hollow.sides.length, 2, 'one outside and one inside');
   assert.equal(hollow.sides.filter(whole).length, 1);
+});
+
+// A bottle standing on Z whose shoulder leaves its side, and meets its neck, at a slight corner.
+const shoulder = { curve: [[26, 108], [14, 122], [12, 130]] };
+const bottle = { id: 'bottle', type: 'revolve', profile: outline([0, 0], [30, 0], [30, 90], shoulder, [12, 145], [0, 145]) };
+const wallsOf = (body, open) => body.faces.filter((f) => !(f.geomType === 'PLANE' && open.includes(+f.center.z.toFixed(3))));
+
+test('a bottle whose curve starts at a slight corner can be hollow', () => {
+  const solid = kernel.build(part([bottle]));
+  const closed = r.makeCompound(wallsOf(kernel.body(), [145]).map((f) => f.clone()));
+  const outside = kernel.body().clone();
+  const out = kernel.build(part([{ ...bottle, hollow: { t: 1.5, open: ['+Z'] } }]));
+  clean(out);
+  boxIs(out, solid.box);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 39500, 0.01);
+  const space = outside.cut(kernel.body());
+  near(measureVolume(space), solid.volume - out.volume);
+  near(space.boundingBox.bounds[1][2], 145); // open at the top
+  near(space.boundingBox.bounds[0][2], 1.5);
+  near(measureDistanceBetween(closed, space), 1.5, 1e-3);
+  // Every point of the inside is one wall away, at the corners too.
+  for (const z of [10, 60, 89, 89.95, 90.1, 95, 108, 115, 122, 129, 130, 131, 140]) {
+    const ring = space.clone().intersect(r.makeCylinder(40, 1e-3, [0, 0, z]));
+    const radius = ring.boundingBox.bounds[1][0];
+    const gap = measureDistanceBetween(makeVertex([radius, 0, z]), closed);
+    near(gap, 1.5, 2e-3);
+  }
+});
+
+test('turned bodies with slight corners are hollow on any axis', () => {
+  const make = (more, t = 1.5, open = ['+Z']) => kernel.build(part([{ ...bottle, ...more, hollow: { t, open } }]));
+  const { volume } = make();
+  for (const [more, open] of [[{ axis: '-X', at: [5, 6, 7] }, '-X'], [{ axis: '+Y', at: [1, 2, 3] }, '+Y']]) {
+    const out = make(more, 1.5, [open]);
+    clean(out);
+    near(out.volume, volume);
+  }
+});
+
+test('turned bodies with slight corners are hollow with other walls and openings', () => {
+  const make = (more, t = 1.5, open = ['+Z']) => kernel.build(part([{ ...bottle, ...more, hollow: { t, open } }]));
+  const { volume } = make();
+  const thin = make({}, 0.8);
+  clean(thin);
+  assert.ok(thin.volume > volume * 0.5 && thin.volume < volume * 0.6, `${thin.volume}`);
+  // Without its floor.
+  const through = make({}, 1.5, ['+Z', '-Z']);
+  clean(through);
+  near(volume - through.volume, PI * 28.5 ** 2 * 1.5);
+  // A ring that does not reach its axis, drawn the other way round.
+  const ring = make({ profile: outline([20, 0], [20, 60], [26, 60], { curve: [[33, 40], [34, 20], [30, 6]] }, [30, 0]) });
+  clean(ring);
+  const walls = 2 * PI * 1.5 * (20.75 * 60 + 31.5 * 60 + 25 * 7); // inside, outside and floor, about
+  near(ring.volume, walls, 0.04);
+});
+
+test('a wall that does not fit a bottle is refused', () => {
+  const solid = kernel.build(part([bottle])).volume;
+  for (const t of [13, 40]) { // wider than the neck, and than the whole bottle
+    const out = kernel.build(part([{ ...bottle, hollow: { t, open: ['+Z'] } }]));
+    assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
+    near(out.volume, solid);
+  }
 });
 
 test('a curve may be the first or the last segment, and hold expressions', () => {

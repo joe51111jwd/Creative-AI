@@ -476,6 +476,8 @@ export function createKernel(r) {
     return d;
   }
 
+  const drawProfile = ({ profile }, num) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num);
+
   // Solid of revolution from [radius, along] points, starting at `at`.
   function spin(profile, at, dir, angle = 360) {
     const letter = Math.abs(dir[0]) > 0.5 ? 'X' : 'O';
@@ -900,8 +902,7 @@ export function createKernel(r) {
           return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num), h: num(s.h) })), f, at);
         }
         case 'revolve': {
-          const shape = Array.isArray(f.profile) ? { kind: 'path', points: f.profile } : { kind: 'path', ...f.profile };
-          return spin(drawShape(shape, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
+          return spin(drawProfile(f, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
         }
         case 'cylinder': {
           const a = num(f.d) / 2;
@@ -1428,6 +1429,85 @@ export function createKernel(r) {
     return result(space);
   }
 
+  // The outline of the space inside a turned body: its profile moved inwards by the
+  // wall, or null when that leaves nothing in one piece that reaches every open end.
+  // `levels` are the heights of the open ends.
+  function insideProfile(profile, levels, t) {
+    const sides = profile.innerShape.curves;
+    if (!sides) return null; // several outlines, or one with holes
+    const line = (a, b) => r.draw(a).lineTo(b).pendingCurves[0];
+    const onAxis = (p) => Math.abs(p[0]) < 1e-6;
+    const isOpen = (side) => side.geomType === 'LINE' && levels.some((h) => [side.firstPoint, side.lastPoint].every((p) => Math.abs(p[1] - h) < TOL));
+    // An open end moves out of the way, with the walls beside it carried straight on.
+    const longer = sides.flatMap((side, i) => {
+      if (!isOpen(side)) return [side];
+      const [a, b] = [side.firstPoint, side.lastPoint];
+      const [before, after] = [sides.at(i - 1).tangentAt(1), sides[(i + 1) % sides.length].tangentAt(0).map((v) => -v)];
+      const up = Math.sign(before[1]);
+      if (Math.min(before[1] * up / Math.hypot(...before), after[1] * up / Math.hypot(...after)) < 0.05) return null;
+      const [c, d] = [[a, before], [b, after]].map(([p, way]) => [p[0] + (way[0] / Math.abs(way[1])) * 2 * t, p[1] + up * 2 * t]);
+      if (!((d[0] - c[0]) * (b[0] - a[0]) > 0)) return null; // the walls meet before that
+      return [line(a, c), line(c, d), line(d, b)];
+    });
+    if (longer.includes(null)) return null;
+    // The axis is no wall: there the outline goes on into its mirror image.
+    const inner = longer.map((side) => side.geomType === 'LINE' && onAxis(side.firstPoint) && onAxis(side.lastPoint));
+    let whole = longer;
+    if (inner.includes(true)) {
+      const from = inner.findIndex((on, i) => on && !inner[(i + 1) % inner.length]) + 1;
+      const half = [...longer.slice(from), ...longer.slice(0, from)].slice(0, inner.filter((on) => !on).length);
+      if (half.some((side) => side.geomType === 'LINE' && onAxis(side.firstPoint) && onAxis(side.lastPoint))) return null;
+      const other = new r.Blueprint(half).mirror([0, 1], [0, 0], 'plane').curves.toReversed();
+      other.forEach((side) => side.reverse());
+      whole = [...half, ...other];
+    }
+    const outline = new r.Drawing(new r.Blueprint(whole));
+    const [[left, low], [right, high]] = outline.boundingBox.bounds;
+    // Which way is in depends on which way round it was drawn.
+    const space = [-t, t].map((by) => outline.offset(by)).find(({ innerShape, boundingBox }) => {
+      if (!innerShape) return false;
+      const [[x, y], [x2, y2]] = boundingBox.bounds;
+      return x > left && y > low && x2 < right && y2 < high;
+    });
+    if (!space) return null;
+    // Only one side of the axis is turned, up to the open ends.
+    const [[a], [b]] = profile.boundingBox.bounds;
+    const [x, x2] = whole === longer ? [left, right] : b > -a ? [0, right] : [left, 0];
+    const middle = (profile.boundingBox.bounds[0][1] + profile.boundingBox.bounds[1][1]) / 2;
+    const y = Math.max(low - 1, ...levels.filter((h) => h < middle));
+    const y2 = Math.min(high + 1, ...levels.filter((h) => h > middle));
+    const cut = space.intersect(polyline([[x, y], [x2, y], [x2, y2], [x, y2]]));
+    if (!cut.innerShape?.curves) return null;
+    const reach = cut.boundingBox.bounds.map((p) => p[1]);
+    return levels.every((h) => reach.some((v) => Math.abs(v - h) < TOL)) ? cut : null;
+  }
+
+  // Whether two sides of a profile meet at a corner so slight that it is easily taken for none.
+  const slightCorner = ({ innerShape }) => (innerShape?.curves ?? []).some((side, i, sides) => {
+    const [a, b] = [side.tangentAt(1), sides[(i + 1) % sides.length].tangentAt(0)];
+    const turn = Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+    return turn > 1e-3 && turn < 0.3;
+  });
+
+  // OpenCascade's shell runs on straight past a slight corner in the profile, which
+  // makes the wall there too thin. Gives null when the profile does not give the space.
+  function carveTurned(body, step, at, t, num) {
+    if (step.angle !== undefined && Math.abs(num(step.angle)) !== 360) return null;
+    const { dir } = axisOf(step.axis);
+    const isOpen = opening(body, step.hollow.open);
+    const levels = body.faces.filter(isOpen).map((face) => dot(add(face.center.toTuple(), at, -1), dir));
+    if (!levels.length) return null;
+    try {
+      const inside = insideProfile(drawProfile(step, num), levels, t);
+      if (!inside) return null;
+      const space = spin(inside, at, dir);
+      const out = body.cut(space);
+      return keepsWall(body, out, space, isOpen, t) ? { out, space } : null;
+    } catch {
+      return null;
+    }
+  }
+
   const coaxial = ({ type, ruled, sections }) => type === 'loft' && ruled !== false
     && sections.every(({ shape }) => shape.kind === 'circle' && !shape.band && !shape.also && !shape.holes)
     && new Set(sections.map(({ shape }) => JSON.stringify([shape.c ?? [0, 0], shape.angle ?? 0]))).size === 1;
@@ -1450,7 +1530,18 @@ export function createKernel(r) {
       if (!made) throw tooThick(t);
       return made;
     }
-    return carveShell(body, f, t, num);
+    if (step.type !== 'revolve') return carveShell(body, f, t, num);
+    // The shell is known to go wrong at a slight corner, so don't wait for it there.
+    const slight = slightCorner(drawProfile(step, num));
+    const made = slight && carveTurned(body, step, at, t, num);
+    if (made) return made;
+    try {
+      return carveShell(body, f, t, num);
+    } catch (err) {
+      const other = !slight && carveTurned(body, step, at, t, num);
+      if (!other) throw err;
+      return other;
+    }
   }
 
   // Also works where rounded corners run into the open side.

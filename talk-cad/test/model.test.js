@@ -414,6 +414,38 @@ test('a describing word after the number stands for its kind of size', () => {
   assert.deepEqual(edit('it is 80 mm wide', p, 'mm', ['w']), ['w', 80]);
 });
 
+test('a size given for the whole part changes the overall size of that kind', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 50), h: size('Total height', 25), t: size('Overall thickness', 4), d: size('Overall depth', 20), s: size('Slot length', 18) });
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value];
+  };
+  assert.deepEqual(quickEdit("it's 160 mm long", p), { param: 'l', value: 160, unit: 'mm', source: 'said', label: 'Overall length' });
+  const cases = [
+    ['It’s 160 mm long.', 'l', 160],
+    ['it is 45 millimeters wide', 'w', 45],
+    ['make it 45 wide', 'w', 45],
+    ['the whole thing is 30 tall', 'h', 30],
+    ['this is 30 high', 'h', 30],
+    ['okay, the part is 5 mm thick', 't', 5],
+    ['make the whole thing 22 deep', 'd', 22],
+    ['the whole thing should be 600 mm long', 'l', 600],
+  ];
+  for (const [said, param, value] of cases) assert.deepEqual(edit(said, p), [param, value], said);
+  assert.deepEqual(edit('the part is 160 mm long', p, 'mm', ['s']), ['l', 160], 'the whole part was named, not what Claude asked about');
+
+  for (const said of ['it is 5 mm longer', 'make the part 5 mm longer', 'it is twice as long', 'the whole thing is twice as long', 'is it 160 mm long', 'is the part 160 mm long', 'how long is the part', 'the part is 160 mm long and 45 wide', 'it is 160 by 45 mm wide', 'the slot in the part is 20 long', 'the part of it is 20 long', 'make a part 160 mm long', 'the part is not 160 mm long', 'the part is 160 mm long at the base', 'the part is half long', 'the part is 160 degrees long', 'the part is 160 mm across']) {
+    assert.equal(quickEdit(said, p), null, said);
+  }
+  assert.equal(quickEdit('the slot is 160 long', withParams({ l: size('Overall length', 150) })), null, 'a named piece is not the whole part');
+  const two = withParams({ a: size('Overall length', 150), b: size('Total length', 155) });
+  for (const said of ["it's 160 mm long", 'the part is 160 mm long']) {
+    assert.equal(quickEdit(said, two), null, 'two lengths fit');
+    assert.equal(quickEdit(said, withParams({ s: size('Slot length', 150) })), null, 'no overall length');
+  }
+});
+
 test('a fraction word without a unit is not read as a size', () => {
   const p = withParams({ w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' }, t: { label: 'Slot', value: 0.5, unit: 'in', source: 'guess' } });
   for (const said of ['half', 'a half', 'a third', 'a quarter', 'two thirds', 'three quarters']) {

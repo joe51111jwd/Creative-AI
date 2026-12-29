@@ -589,6 +589,7 @@ const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 
 function words(text) {
   return text
     .toLowerCase()
+    .replace(/’/g, "'")
     .replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?!,?\d)/g, (n) => n.replaceAll(',', ''))
     .replace(/[½¼¾⅛⅜⅝⅞]/g, (c) => ` ${{ '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' }[c]} `)
     .replace(/thirty[ -]seconds?\b/g, (m) => m.replace(' ', '-'))
@@ -738,6 +739,8 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
   if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
+  const whole = wholeSize(w, from, to, part);
+  if (whole) return answer(whole, value, unit, part, fallbackUnit, true);
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
   if (!rest.length) return asked.length === 1 ? answer(asked[0], value, unit, part, fallbackUnit) : null;
   const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
@@ -758,12 +761,26 @@ export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   return { param: name, value, unit: unit ?? (lengthUnit ? fallbackUnit : p.unit), source: 'said', label: p.label };
 }
 
-function answer(name, value, unit, part, fallbackUnit) {
+const WHOLE = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please|let's|make|set) )*the (?:part|whole thing|whole part)(?: (?:is|to|be|should|now|about|actually|exactly|just|measures))*$/;
+
+// "The whole thing is 30 tall" names the one overall height. Returns the name of that size or null.
+function wholeSize(w, from, to, part) {
+  if (!WHOLE.test(w.slice(0, from).join(' ')) || !Object.hasOwn(DESCRIBES, w[to] ?? '') || !w.slice(to + 1).every((t) => FILLER.has(t))) return null;
+  const kind = DESCRIBES[w[to]];
+  const fits = Object.entries(part.params).filter(([, p]) => {
+    const label = words(p.label).filter((t) => !FILLER.has(t));
+    return label.length > 1 && label.includes(kind) && label.every((t) => t === kind || t === 'overall' || t === 'total');
+  });
+  return fits.length === 1 ? fits[0][0] : null;
+}
+
+function answer(name, value, unit, part, fallbackUnit, sure = false) {
   const p = Object.hasOwn(part.params, name) ? part.params[name] : null;
   if (!p) return null;
   const lengthUnit = Object.hasOwn(MM, p.unit);
   if (unit && Object.hasOwn(MM, unit) !== lengthUnit) return null;
   const line = { param: name, value, unit: unit ?? (lengthUnit ? fallbackUnit : p.unit), source: 'said', label: p.label };
+  if (sure) return line;
   // Far from the estimate, they may be talking about something else.
   const ratio = toBase(value, line.unit) / toBase(p.value, p.unit);
   return ratio > 0.4 && ratio < 2.5 ? line : null;

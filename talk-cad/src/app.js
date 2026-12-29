@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -369,6 +369,27 @@ function stopThere(ids) {
     report.problems = report.problems.filter((p) => !(p.meets && joints.some((j) => j.id === p.id)));
   });
   say(said.join(' '));
+}
+
+// Turns round the way that joints move, as turnedRound() reads it, as one change. They stay as far open as they are.
+function turnRound({ name, turns }) {
+  edit(() => {
+    for (const { id, tie, line } of turns) {
+      applyLine(s.part, line);
+      if (line.tie) {
+        const joint = s.part.joints.find((j) => j.id === id);
+        joint.now = 0 - joint.now;
+      }
+      for (const r of inFlight()) {
+        r.flipped.add(id);
+        if (tie) r.flipped.add(tie);
+        if (line.tie) r.turned.add(id);
+      }
+      byHand(`I turned round the way the joint "${id}" moves by hand: ${line.tie ? `the ratio of the tie "${tie}" is now ${line.tie.ratio}` : `its axis is now "${line.joint.axis}"`}. Keep it that way unless I ask.`);
+    }
+  });
+  const names = severalNamed(name, s.part) ?? [name];
+  say(`T${theNames(names).slice(1)} now ${turns.length > 1 ? 'go' : 'goes'} the other way.`);
 }
 
 // Makes `at` the end of a joint, for within edit(). An answer that is still to come leaves it so. Returns what to say.
@@ -1276,6 +1297,7 @@ const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(w
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
+  [{ exec: (words) => turnedRound(words, s.part) }, turnRound], // what follows in a longer sentence may say which way, so that goes to Claude
   [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
   [{ exec: (words) => wholeSizeAsked(words, s.part) }, viewOnly(sayWholeSize)],
   // Only alone: what follows "the drawer slides out 60 mm and" is mostly about the drawer too. "The lid only opens 90 degrees?" is a question.
@@ -1918,7 +1940,7 @@ async function askQuick(mine) {
   const { stand, said, part, talk, touched } = mine;
   const quick = {
     task: 'quick', stop: new AbortController(), stand, said, part, touched, errors: [], sent: new Map(),
-    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(),
+    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(),
     get before() { return mine.before; },
     set before(was) { mine.before = stand.before = was; },
     get notes() { return mine.notes; },
@@ -2029,7 +2051,7 @@ async function ask(task, unprompted = false, beside = false) {
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
-    turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, steps removed and groups removed whole by hand since it was sent
+    turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
   };
   if (beside) aside.push(mine);
@@ -2309,12 +2331,17 @@ function freeAside() {
 function resume(mine) {
   comeBack(mine);
   mine.now = clone(s.part);
-  // An angle or an end set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
+  // An angle, an end or a way set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
   // Nor is one that only followed a size: rebuild() brings tied pieces together again, and an end may push a piece along.
   for (const joint of mine.now.joints ?? []) {
-    const was = (mine.turned.has(joint.id) || mine.limited.has(joint.id) || joint.ends || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
+    const was = (mine.turned.has(joint.id) || mine.limited.has(joint.id) || mine.flipped.has(joint.id) || joint.ends || mine.now.ties?.length) && mine.part.joints?.find((j) => j.id === joint.id);
     if (was) joint.now = was.now;
     if (was && mine.limited.has(joint.id)) Object.assign(joint, { min: was.min, max: was.max, ends: was.ends });
+    if (was && mine.flipped.has(joint.id)) joint.axis = was.axis;
+  }
+  for (const tie of mine.now.ties ?? []) {
+    const was = mine.flipped.has(tie.id) && mine.part.ties?.find((t) => t.id === tie.id);
+    if (was) tie.ratio = was.ratio;
   }
   takeLate(mine.held.splice(0), mine);
 }
@@ -2373,11 +2400,16 @@ async function land(mine) {
     const { min, max } = asWritten(theirs);
     const own = s.part.joints?.find((j) => j.id === id);
     if (own && mine.limited.has(id)) applyLine(s.part, { joint: { ...own, min, max } });
+    if (own && mine.flipped.has(id)) applyLine(s.part, { joint: { ...asWritten(s.part.joints.find((j) => j.id === id)), axis: theirs.axis } });
     const joint = s.part.joints?.find((j) => j.id === id); // a new one when its ends have changed
     if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) {
       joint.now = Math.min(Math.max(angle, joint.min), joint.max);
       mine.turned.add(id);
     }
+  }
+  for (const { id, joints, ratio } of now.ties ?? []) {
+    const own = mine.flipped.has(id) && s.part.ties?.find((t) => t.id === id);
+    if (own && String(own.joints) === String(joints)) applyLine(s.part, { tie: { ...own, ratio } });
   }
   settleJoints(mine);
   const madeLonger = (name) => now.params[name]?.source === 'guess' && now.params[name].value !== mine.part.params[name]?.value;
@@ -2466,6 +2498,7 @@ async function repair(mine) {
   mine.errors = [];
   mine.turned.clear(); // it is sent the part as they left it
   mine.limited.clear();
+  mine.flipped.clear();
   mine.removed.clear();
   mine.emptied.clear();
   mine.repairing = true;
@@ -2495,7 +2528,7 @@ function makePieces() {
   auto.pieces = 'done';
   const found = piecesOf(s.part, camera.views);
   if (found.length < 2) return;
-  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() }));
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() }));
   const queue = [...crew];
   const next = async () => {
     for (let mine = queue.shift(); mine; mine = queue.shift()) {
@@ -2542,6 +2575,7 @@ async function makePiece(mine) {
   Object.assign(mine, { piece, part: clone(s.part) });
   mine.turned.clear();
   mine.limited.clear();
+  mine.flipped.clear();
   mine.removed.clear();
   mine.emptied.clear();
   const talk = s.talk.filter((t) => !t.fresh);
@@ -2664,7 +2698,7 @@ async function judge(check) {
   const sent = given.find((p) => p.model);
   const photos = photosToJudge(given);
   if (!(late || sent) || !photos.length || !(steps.length || sizes.length)) return;
-  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() });
+  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() });
   try {
     const picture = async (part) => viewer.sheet(hasInside(part), await engine.unseen(part));
     const earlier = late ? await picture(old) : sent.blob;
@@ -2734,10 +2768,12 @@ function needsRemoved({ feature, joint, tie, motion }, mine) {
 function asTheyLeftIt(line, mine) {
   if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
   if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
+  const tie = mine.flipped.has(line.tie?.id) && s.part.ties?.find((t) => t.id === line.tie.id);
+  if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: { ...line.tie, ratio: tie.ratio } };
   const joint = line.joint && s.part.joints?.find((j) => j.id === line.joint.id);
   if (!joint) return line;
-  const { id, now, min, max } = asWritten(joint);
-  return { ...line, joint: { ...line.joint, ...(mine.turned.has(id) && { now }), ...(mine.limited.has(id) && { min, max }) } };
+  const { id, axis, now, min, max } = asWritten(joint);
+  return { ...line, joint: { ...line.joint, ...(mine.turned.has(id) && { now }), ...(mine.limited.has(id) && { min, max }), ...(mine.flipped.has(id) && { axis }) } };
 }
 
 // A note does not show, so it is no undo point of its own: `mine.notes` keeps the notes from before

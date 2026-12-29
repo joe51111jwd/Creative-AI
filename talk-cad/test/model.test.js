@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3680,6 +3680,55 @@ test('a sliding piece moves with the way before its name, with "back", all the w
   assert.deepEqual(slid('Push the pull-out tray back in', 20, ['pull_out_tray']), ['pull_out_tray', 0, 'in']);
   assert.deepEqual(slid('Slide the seat back out', 20, ['seat', 'seat_back']), ['seat_back', 50, 'out'], 'the longest name goes first');
   assert.deepEqual(slid('Slide the seat back out', 20, ['seat']), ['seat', 50, 'out']);
+});
+
+test('"the lid opens the wrong way" turns the way of that piece round, and leaves the rest of its joint', () => {
+  const hinge = (group, more) => ({ id: `${group}_hinge`, group, axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 30, ...more });
+  const groups = ['lid', 'drawer', 'crank', 'rod', 'arm', 'hook', 'small_gear', 'big_gear', 'left_door', 'right_door', 'left_flap', 'right_flap'];
+  const p = {
+    ...emptyPart(),
+    name: 'Box',
+    params: { deep: { value: 40, unit: 'mm', label: 'Depth', source: 'said' } },
+    features: groups.map((group) => ({ id: `${group}_body`, group })),
+    joints: [
+      hinge('lid'), { id: 'drawer_slide', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 40, now: 10, ends: { max: 'deep' } },
+      hinge('crank'), hinge('rod', { on: 'crank' }), hinge('arm'), hinge('hook', { on: 'arm' }),
+      hinge('small_gear', { min: -360, max: 360 }), hinge('big_gear', { min: -180, max: 180, now: -15 }),
+      hinge('left_door'), hinge('right_door', { min: -90, max: 0, now: -30 }), hinge('left_flap', { axis: 'z' }), hinge('right_flap'),
+    ],
+    ties: [
+      { id: 'pin', groups: ['rod', 'lever'], at: [0, 0, 0] },
+      { id: 'mesh', joints: ['small_gear_hinge', 'big_gear_hinge'], ratio: -0.5 },
+      { id: 'doors', joints: ['left_door_hinge', 'right_door_hinge'], ratio: -1 },
+    ],
+  };
+  const lines = (said, part = p) => turnedRound(plainWords(said), part)?.turns.map(({ line }) => line) ?? null;
+  const joint = (group) => asWritten(p.joints.find((j) => j.group === group));
+  const lid = [{ joint: { ...joint('lid'), axis: '-X' } }];
+  const drawer = [{ joint: { ...joint('drawer'), axis: '+Y' } }];
+  assert.equal(drawer[0].joint.max, 'deep', 'an end that follows a size still does');
+  for (const said of ['The lid opens the wrong way.', 'the lid should open the other way', 'The lid is opening in the wrong direction', 'Can you make the lid open the other way, please?', 'the lid needs to swing up the opposite way', 'the lid turns the wrong way round']) assert.deepEqual(lines(said), lid, said);
+  for (const said of ['The drawer slides out the wrong way', 'the drawer should slide the other way', 'the drawer opens the wrong way']) assert.deepEqual(lines(said), drawer, said);
+  assert.deepEqual(lines('the flaps open the wrong way'), [{ joint: { ...joint('left_flap'), axis: '-z' } }, { joint: { ...joint('right_flap'), axis: '-X' } }]);
+
+  const mesh = (ratio) => ({ ...p, ties: p.ties.map((t) => (t.id === 'mesh' ? { ...t, ratio } : t)) });
+  const ratioOf = (part) => lines('the big gear turns the wrong way', part)[0].tie.ratio;
+  assert.equal(ratioOf(p), 0.5);
+  assert.equal(ratioOf(mesh('-teeth/24')), '-(-teeth/24)');
+  assert.equal(ratioOf(mesh('-(-teeth/24)')), '-teeth/24', 'twice is as it was');
+  assert.equal(ratioOf(mesh('-(a+1)/(b+1)')), '-(-(a+1)/(b+1))');
+  assert.deepEqual(lines('the right door opens the wrong way'), [{ joint: { ...joint('right_door'), axis: '-X' } }], 'its ends allow only one side of 0');
+  const played = { ...p, motion: { id: 'm', moves: [{ together: [{ joint: 'big_gear_hinge', to: 90, s: 1 }] }] } };
+  assert.equal(lines('the big gear turns the wrong way', played)[0].joint.axis, '-X', 'the motion still moves the gears as before');
+
+  for (const said of [
+    'the crank turns the wrong way', 'the rod swings the wrong way', // pinned
+    'the small gear turns the wrong way', 'the doors open the wrong way', // takes another along
+    'the lid slides the wrong way', 'the drawer turns the wrong way', 'the handle opens the wrong way', 'the box turns the wrong way',
+    'turn it the other way', 'it opens the wrong way', 'turn the lid the other way', 'the lid does not open the wrong way', 'the lid is on the wrong way', 'the lid opens the wrong way when I press it',
+  ]) assert.equal(lines(said), null, said);
+  assert.ok(lines('the arm turns the wrong way'), 'what only sits on it goes along');
+  assert.equal(lines('the arm turns the wrong way', { ...p, ties: [{ id: 'pin', groups: ['base', 'hook'], at: [0, 0, 0] }] }), null, 'pinned by what sits on it');
 });
 
 test('a piece on a hinge turns by an angle from where it stands, or to one, held between its ends', () => {

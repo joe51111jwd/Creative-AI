@@ -3214,6 +3214,38 @@ export function turnedTo(plain, part) {
   return { name, joints, places: joints.map((j) => within(j, j.now + (back ? -size.value : size.value))) };
 }
 
+const EITHER_WAY = 'open(?:s|ing)?|clos(?:es?|ing)|shut(?:s|ting)?|mov(?:es?|ing)|lift(?:s|ing)?';
+const TURNS = 'turn(?:s|ing)?|rotat(?:es?|ing)|spin(?:s|ning)?|swing(?:s|ing)?|tilt(?:s|ing)?|fold(?:s|ing)?|flip(?:s|ping)?';
+const WRONG_WAY = new RegExp(`^(?:make )?the (?<name>.+?)(?: (?:should|must|has to|have to|needs? to|is|are))? (?:${EITHER_WAY}|(?<turns>${TURNS})|(?<slides>slid(?:es?|ing)))(?: (?:up|down|out|in|round|around))?(?: in)? the (?:wrong|other|opposite) (?:way|direction)(?: a?round)?$`);
+
+// "The lid opens the wrong way", "the drawer should slide out the other way" or "the crank turns the wrong way": which piece it names and, for each of
+// its joints, the `line` that turns its way round, with the id of the joint and of the `tie` that moves it, if any. Its ends stay.
+// Null for anything else, also when the joint takes others along or a pin holds what it moves: those could lock.
+export function turnedRound(plain, part) {
+  const { name, turns, slides } = WRONG_WAY.exec(plain)?.groups ?? {};
+  const joints = name ? jointsNamed(name, { ...part, name: '' }) : [];
+  if (!joints.length || joints.some((j) => (j.type === 'slide' ? turns : slides) || !movesNoOther(j, part))) return null;
+  return { name, turns: joints.map((j) => ({ id: j.id, ...otherWay(j, part) })) };
+}
+
+function movesNoOther(j, { joints, ties = [] }) {
+  const isOn = (group, met = []) => group === j.group || (!met.includes(group) && isOn(joints.find((x) => x.group === group)?.on, [...met, group]));
+  return ties.filter((t) => t.joints?.[1] === j.id).length < 2
+    && !ties.some((t) => (t.joints ? t.joints[0] === j.id : t.groups.some((group) => isOn(group))));
+}
+
+// With the ratio of its tie turned round a joint goes to the other side of 0. Where its ends or the motion don't allow that, its axis is turned round
+// under the same ratio, which looks the same.
+function otherWay(j, { ties = [], motion }) {
+  const tie = ties.find((t) => t.joints?.[1] === j.id);
+  const inMotion = motion?.moves.flatMap((m) => m.together ?? [m]).some((m) => m.joint === j.id);
+  if (tie && j.min === -j.max && !inMotion) return { tie: tie.id, line: { tie: { ...tie, ratio: negative(tie.ratio) } } };
+  const axis = j.axis.startsWith('-') ? `+${j.axis.slice(1)}` : `-${j.axis.replace('+', '')}`;
+  return { tie: tie?.id, line: { joint: { ...asWritten(j), axis } } };
+}
+
+const negative = (ratio) => (typeof ratio === 'number' ? -ratio : /^-\(([^()]*)\)$/.exec(ratio)?.[1] ?? `-(${ratio})`);
+
 const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?)';
 const AT_MOST = 'at (?:the )?most|max(?:imum)?|and no (?:more|further)';
 // The ways to say how far a piece can go, with # for the size.

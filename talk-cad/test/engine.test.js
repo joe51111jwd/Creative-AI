@@ -98,3 +98,10 @@ test('a linkage that cannot go its whole way is in the report', async () => {
   assert.equal(problems.length, 1);
   assert.match(problems[0].text, /"small_turn" is allowed 0 to 360 but the linkage stops at 180.* because "big_turn" reaches its end/);
 });
+
+test('tied gears that cannot mesh are in the report', async () => {
+  const gear = (group, teeth, x) => ({ id: group, type: 'gear', group, at: [x, 0, 0], teeth, module: 2, h: 8, bore: 5 });
+  const turn = (group, x) => ({ id: `${group}_turn`, group, axis: '+Z', at: [x, 0, 0], min: 0, max: 0, now: 0 });
+  const { problems } = await build([gear('small', 12, 0), gear('big', 24, 40)], () => false, { joints: [turn('small', 0), turn('big', 40)], ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }] });
+  assert.deepEqual(problems.map((p) => p.text), ['gears "small" and "big" are 40 mm apart but mesh at 36 mm']);
+});

@@ -4,6 +4,7 @@
 // one is started and that step is left out until it or one of its sizes changes.
 // What only gives a warning is looked for once the part shows, until something newer comes.
 import { linkageProblems } from './linkage.js';
+import { meshingProblems } from './meshing.js';
 import { clone, paramsUsed, scopeOf } from './model.js';
 import { trace } from './trace.js';
 
@@ -196,7 +197,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         const began = performance.now();
         const out = await builder.call({ type: 'build', part, ghosts: job.ghosts, singly: again }, limit);
         again = false;
-        out.problems.push(...problems, ...linkageProblems(job.part));
+        out.problems.push(...problems, ...linkageProblems(job.part), ...meshingProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
         if (!next && !coming) lookOver(job.part, job.causes.at(-1));
@@ -275,7 +276,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     async problemsOf(part) {
       const { part: known, problems } = without(part);
       const out = await makeFile({ type: 'build', part: clone(known), ghosts: [], whole: true });
-      return [...out.problems, ...problems, ...linkageProblems(part)];
+      return [...out.problems, ...problems, ...linkageProblems(part), ...meshingProblems(part)];
     },
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
   };

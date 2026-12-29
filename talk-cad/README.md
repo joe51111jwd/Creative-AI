@@ -93,6 +93,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/egg.js` | works out the surface of an egg shape, laid out so that holes are cut into it quickly |
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
 | `src/gear.js` | works out the outline of a gear with curved teeth that mesh |
+| `src/meshing.js` | tells when two gears that turn together cannot mesh: their distance, ratio, module or height does not fit |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/sweep.js` | the box around every place the pieces reach in a movement, for a view that stays still |
 | `src/proportion.js` | measures width against length of a part in a photo that looks straight at it; not used by the app yet |

@@ -1026,7 +1026,7 @@ function pointsIn(v) {
 
 // Where the solids of a step stand, as { mid, dir }: the middle of each and the way it points. Those of a
 // hole right through have no middle along `dir`. Null for a step without a place of its own, such as a fillet.
-function standsAt(f, scope) {
+export function standsAt(f, scope) {
   if (['copy', 'pocket', 'shell', 'fillet', 'chamfer'].includes(f.type)) return null;
   const num = (v) => evaluate(v, scope);
   const mid = (list, k) => midway(list.map((p) => num(p[k])));

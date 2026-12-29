@@ -420,6 +420,30 @@ test('an unfinished phrase is forgotten once something changes', async () => {
   await until(() => ![...document.querySelectorAll('.dim')].some((d) => d.textContent === '66 mm'));
 });
 
+test('the first real length from Claude scales the guesses it has not sent itself, and one undo takes it all back', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const guess = (param, value, label) => ({ param, value, unit: 'mm', source: 'guess', label });
+  bench.answers = [
+    [
+      guess('length', 170, 'Overall length'), guess('width', 40, 'Overall width'), guess('height', 10, 'Overall height'),
+      { feature: { id: 'plate', type: 'extrude', depth: 'height', shape: { kind: 'rect', w: 'length', h: 'width' } } }, { say: 'A plate.' },
+    ],
+    [{ param: 'length', value: 85, unit: 'mm', source: 'said' }, { say: 'Half as long.' }],
+    [guess('width', 30), { param: 'length', value: 85, unit: 'mm', source: 'said' }, { say: 'Narrower too.' }],
+  ];
+  await answered('there is a plate', 'A plate.');
+  await dimsAre('170 mm', '40 mm', '10 mm');
+  await answered('the plate is 85 millimeters long', 'Half as long.');
+  await dimsAre('85 mm', '20 mm', '5 mm');
+  await bench.page.click('#undo');
+  await dimsAre('170 mm', '40 mm', '10 mm');
+  await answered('it is 85 millimeters long and a bit narrower', 'Narrower too.');
+  await dimsAre('85 mm', '30 mm', '5 mm');
+  await bench.page.click('#undo');
+  await dimsAre('170 mm', '40 mm', '10 mm');
+});
+
 test('showing sides without a word gets them modelled', async () => {
   await idle();
   await bench.page.click('#new');

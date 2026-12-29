@@ -596,7 +596,7 @@ async function ask(task, unprompted = false) {
   if (building && task === 'talk') task = 'words';
   const quick = task === 'rough' || task === 'words';
   const mine = (turn = {
-    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), errors: [], ask: null, said,
+    task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), errors: [], ask: null, said,
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
@@ -853,6 +853,7 @@ function take(given, mine) {
   const line = asTheyLeftIt(given, mine);
   if (!line) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
+  const old = s.part.params[line.param];
   const res = applyLine(s.part, line);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
   const visible = res.changed && res.kind !== 'note';
@@ -896,10 +897,12 @@ function take(given, mine) {
     rebuild();
     draw();
   }
+  if (res.kind === 'param') mine.sized.add(res.name); // chosen knowing the new scale, also when it stays the same
   if (!res.changed) return;
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
-  const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
+  const resized = res.kind === 'param' && !res.isNew ? [res.name, ...scaleGuesses(s.part, res.name, old, longestSide(report), mine.sized)] : [];
+  const ghosts = res.kind === 'feature' ? [res.id] : [...new Set(resized.flatMap((name) => stepsUsing(s.part, name)))];
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) {
     auto.idle = 0;
     rebuild(ghosts);

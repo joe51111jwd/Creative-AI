@@ -1376,6 +1376,62 @@ test('a spring that has room is not reported', () => {
   staysIn([block(20, 20, 5), lying({ axis: '+Z', h: 1.6, turns: 1, at: [0, 0, 4.6] })]); // nothing left between its ends
 });
 
+// A case of 60 x 40 x 20 mm, and a ball of 16 mm in a group of its own.
+const solidCase = (more = {}) => block(60, 40, 20, { id: 'case', ...more });
+const ball = (at, more = {}) => ({ id: 'orb', type: 'sphere', group: 'ball', at, d: 16, ...more });
+const crossings = (steps, joints = []) => finish((kernel.build({ ...part(steps), joints }, { later: true }), kernel.check()))
+  .map((p) => p.text).filter((text) => text.includes('run through each other'));
+const crossed = (got, names, deep) => {
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.ok(got[0].startsWith(`${names} run through each other by about ${deep} mm along `), got[0]);
+};
+
+test('two groups are compared in any order, with or without a fixed body, and through a thin wall', () => {
+  crossed(crossings([solidCase(), ball([0, 0, 18])]), '"ball" and the fixed body', 10);
+  crossed(crossings([ball([0, 0, 18]), solidCase()]), '"ball" and the fixed body', 10);
+  crossed(crossings([solidCase({ group: 'box' }), ball([0, 0, 18])]), '"box" and "ball"', 10);
+  crossed(crossings([solidCase(), { id: 's', type: 'shell', t: 2, open: ['+Z'] }, ball([30, 0, 10])]), '"ball" and the fixed body', 2);
+});
+
+test('groups that only touch, or have room for each other, are not reported', () => {
+  const none = (...steps) => assert.deepEqual(crossings(steps), []);
+  const lid = (z) => block(60, 40, 3, { id: 'top', group: 'lid', at: [0, 0, z] });
+  none(solidCase(), lid(20));
+  none(solidCase(), lid(19.98)); // off by less than a hair
+  const hole = { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 20], d: 6, depth: 'through' };
+  const peg = (d) => ({ id: 'peg', type: 'cylinder', group: 'pin', at: [0, 0, 0], d, h: 25 });
+  none(solidCase(), hole, peg(6));
+  none(solidCase(), hole, peg(6.02));
+  none(solidCase(), hole, peg(5.6));
+  none(solidCase(), ball([0, 0, 18], { id: 'pocket', group: undefined, op: 'cut', d: 16.6 }), ball([0, 0, 18]));
+  none(solidCase(), { id: 'coil', type: 'spring', group: 'spring', at: [0, 0, 5], d: 8, wire: 1, h: 30, turns: 6 });
+});
+
+test('an open lid is compared as if it were closed', () => {
+  const lid = (z) => [solidCase(), block(60, 40, 3, { id: 'top', group: 'lid', at: [0, 0, z] })];
+  const hinge = (now) => [{ id: 'j', group: 'lid', axis: '-Y', at: [-30, 0, 20], min: -90, max: 90, now }];
+  assert.deepEqual(crossings(lid(20), hinge(-40)), []); // turned into the case
+  crossed(crossings(lid(19), hinge(90)), '"lid" and the fixed body', 1);
+});
+
+test('two groups are intersected again only when one of their bodies changes', (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'intersect');
+  const steps = [solidCase(), ball([0, 0, 18])];
+  const cuts = () => {
+    mock.resetCalls();
+    assert.equal(crossings(steps).length, 1);
+    return mock.callCount();
+  };
+  assert.equal(cuts(), 1);
+  assert.equal(cuts(), 0);
+  steps.push(ball([0, 0, 200], { id: 'far', group: 'far' }));
+  assert.equal(cuts(), 0);
+  steps[1] = ball([0, 0, 19]);
+  assert.equal(cuts(), 1);
+});
+
 test('a spring is compared again only when it or what is around it changes', (t) => {
   let proto = Solid.prototype;
   while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);

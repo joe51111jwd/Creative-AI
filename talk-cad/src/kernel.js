@@ -2250,7 +2250,9 @@ export function createKernel(r) {
     const [p, q] = [a, b].map(looseBox);
     const room = [p[0].map((v, k) => Math.max(v, q[0][k])), p[1].map((v, k) => Math.min(v, q[1][k]))];
     if (Math.min(...sidesOf(room)) < SLIVER.deep) return null;
-    const common = pieces(a.intersect(b, { simplify: false }));
+    // A thin skin around a tight pin has a large box, so its thickness is what tells.
+    const thick = (s) => 2 * r.measureVolume(s) / r.measureArea(s);
+    const common = pieces(a.intersect(b, { simplify: false })).filter((s) => thick(s) >= SLIVER.deep);
     const volume = common.reduce((sum, s) => sum + r.measureVolume(s), 0);
     if (volume < SLIVER.volume) return null;
     const sides = sidesOf(common.map((s) => s.boundingBox.bounds).reduce(join));

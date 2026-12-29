@@ -2663,8 +2663,8 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
     if (!kind && near[0][2].length === said.length) return saidLine(near[0][0], sizes[0], w, part, fallbackUnit);
     // "It is 8 mm wide" may answer Claude's question about another width.
     if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;
-    const saysName = !kind && said.some((t) => KINDS.has(t)); // "the height is 200 mm", but not "the wall is 40 mm thick"
-    const clear = !text.includes('?') && (saysName || isOrder(w));
+    const saysName = !kind && said.some((t) => KINDS.has(t)); // "the height is 200 mm"
+    const clear = !text.includes('?') && (saysName || isOrder(w) || (SAYS_IS.test(spoken) && statesOnly(near[0], w, sizes[0], kind, all)));
     return answer(near[0][0], sizes[0], w, part, fallbackUnit, clear);
   }
   if (hits.length > 1) return null;
@@ -3538,6 +3538,27 @@ function correctsGuess(line, p, unitSaid) {
 function isOrder(w) {
   const said = bareSentence(w);
   return /^(?:make|set|change) |(?:^| )should be /.test(said) && !sizeFirst(said);
+}
+
+// "The wall is 5 mm" and "the slot is 20 mm deep", where # is the number. "There is a 10 mm hole" may be about a new one.
+const STATES = new RegExp(`^(?:the|its|this|that|these|those) (?!.*\\ban? )(?:.+ )?(?:is|are|measures?|equals?)(?: (?:now|actually|about|exactly|just))* #(?: (?:${Object.keys(DESCRIBES).join('|')}|in (?:${[...KINDS].join('|')})))?$`);
+
+// "Use 30 mm for the wall" is read as "the wall is 30 mm", but states nothing about the part they hold.
+const SAYS_IS = /\b(?:is|are|measures?|equals?)\b/i;
+
+// Whether a sentence states this size of a thing by its name, and no other size can be meant: without a kind of size,
+// "the wall is 5 mm" may be about any size of a wall, and "the wall is 5 mm thick" only about a thickness.
+function statesOnly([name, , label], w, { from, to }, kind, labels) {
+  if (!STATES.test(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]))) return false;
+  const thing = w.slice(0, from).filter((t) => !FILLER.has(t) && !KINDS.has(t));
+  if (!thing.length) return false;
+  const own = label.filter((t) => KINDS.has(t));
+  const kinds = [kind, ...own, ...own.map((t) => ROUND[t]?.other)];
+  return !labels.some(([other, p, words]) => {
+    if (other === name || !isLength(p) || !thing.every((t) => words.some((o) => sameButPlural(o, t)))) return false;
+    const its = words.filter((t) => KINDS.has(t));
+    return !kind || !its.length || its.some((t) => kinds.includes(t));
+  });
 }
 
 // ---------- talk that says nothing ----------

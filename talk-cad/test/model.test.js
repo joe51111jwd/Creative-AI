@@ -1007,11 +1007,41 @@ test('a clear order with a unit corrects a guess that is far off', () => {
     'make the height 200', 'make the wall 10', // no unit
     'the hole is 100 mm from the edge', 'make the hole 60 mm from the edge', 'make the wall 10 mm at the base', // about something else
     'make a 30 mm hole', 'make a hole 30 mm', 'make the 30 mm hole', // may be another hole
-    'make the wall 10 mm?', 'the wall is 10 mm thick', 'give it 10 mm walls', 'take the wall down to 0.5 mm',
+    'make the wall 10 mm?', 'give it 10 mm walls', 'take the wall down to 0.5 mm',
     'make the height 900 mm', 'make the height 2 mm', 'make the wall 2 feet', // misheard
   ]) assert.equal(read(said), null, said);
   assert.equal(read('make it 60 mm', 'guess', ['d']), null, 'no size is named');
   assert.equal(read('make it 200 mm tall', 'guess', ['d']), null, 'it may be what Claude asked about');
+});
+
+test('a plain statement with a unit corrects a guess that is far off, when it can only be about that size', () => {
+  const size = (label, value, source = 'guess') => ({ label, value, unit: 'mm', source });
+  const sizes = { t: size('Wall thickness', 2), d: size('Hole diameter', 5), s: size('Slot depth', 4), w: size('Slot width', 8) };
+  const read = (said, params = sizes) => quickEdits(said, withParams(params))?.map((x) => [x.param, x.value, x.unit, x.source]) ?? null;
+  for (const [said, param, value, unit = 'mm'] of [
+    ['the wall is 5 mm thick', 't', 5],
+    ['the wall is 0.8 mm', 't', 0.8],
+    ['okay, the walls are 5 mm in thickness', 't', 5],
+    ['no, the wall is actually 1 cm', 't', 1, 'cm'],
+    ['the slot is 20 mm deep', 's', 20],
+    ['the hole is 20 mm', 'd', 20],
+    ['the hole is 20 mm wide', 'd', 20],
+    ['the hole is 1 mm across', 'd', 1],
+  ]) {
+    assert.deepEqual(read(said), [[param, value, unit, 'said']], said);
+    for (const source of ['said', 'typed', 'ruler', 'tap']) assert.equal(read(said, { ...sizes, [param]: { ...sizes[param], source } }), null, `${said}, with a size that was ${source}`);
+  }
+  for (const said of [
+    'the wall is 5', 'the slot is 20 mm', 'it is 5 mm thick', 'the wall is 50 mm thick', 'the wall is 0.05 mm', 'is the wall 5 mm thick', 'the wall is 5 mm thick?',
+    'there is a 20 mm hole', "there's a hole 20 mm wide", 'a hole is 20 mm', 'this is a 20 mm hole', 'the 20 mm hole', 'the hole is 20 mm deep', 'the hole is 20 mm from the edge', 'the wall is 5 mm thick at the base',
+  ]) assert.equal(read(said), null, said);
+
+  const back = { ...sizes, b: size('Back wall thickness', 3, 'said') };
+  for (const said of ['the wall is 5 mm thick', 'the wall is 0.8 mm']) assert.equal(read(said, back), null, `${said}, with two walls`);
+  const high = { ...sizes, h: size('Wall height', 40) };
+  assert.equal(read('the wall is 5 mm', high), null, 'it may be the height');
+  assert.deepEqual(read('the wall is 5 mm thick', high), [['t', 5, 'mm', 'said']]);
+  assert.equal(read('the hole is 20 mm across', { ...sizes, r: size('Cable hole radius', 6) }), null, 'a radius is such a size too');
 });
 
 test('a describing word after the number stands for its kind of size', () => {
@@ -1028,7 +1058,7 @@ test('a describing word after the number stands for its kind of size', () => {
   assert.deepEqual(edit('the arm is 60 mm long', p), ['l', 60]);
   assert.deepEqual(edit('the slot is 8 mm deep', p), ['s', 8]);
   assert.deepEqual(edit('the hole is 6 mm across', p), ['d', 6]);
-  for (const said of ['make it 5 mm thicker', 'it is 80 mm wider', 'the arm is 60 mm longer', 'the arm is twice as long', 'the wall is 40 mm thick', 'the wall is 1 mm thick', 'it is 4 mm thick', 'the wall is 4 mm wide', 'the wall is 4 mm thick at the base', 'the wall is 4 mm too thick', 'add a 4 mm thick wall', 'make a 4 mm thick wall', 'is the wall 4 mm thick', 'the arm is half long']) {
+  for (const said of ['make it 5 mm thicker', 'it is 80 mm wider', 'the arm is 60 mm longer', 'the arm is twice as long', 'the wall is 70 mm thick', 'the wall is 0.1 mm thick', 'it is 4 mm thick', 'the wall is 4 mm wide', 'the wall is 4 mm thick at the base', 'the wall is 4 mm too thick', 'add a 4 mm thick wall', 'make a 4 mm thick wall', 'is the wall 4 mm thick', 'the arm is half long']) {
     assert.equal(quickEdit(said, p), null, said);
   }
 
@@ -1064,7 +1094,7 @@ test('"in diameter" after the number names the kind of size, and its "in" is not
   const toClaude = [
     '8 in diameter', 'make the hole 8 in diameter', 'the shaft is 1 in diameter', "it's 58 in width", 'the whole thing is 58 in width', // inches or not
     'the hole is 8 mm in depth', '8 mm in diameter', // no such size, or more than one
-    'is the hole 8 mm in diameter', 'the hole is 40 mm in diameter', 'the hole is 8 mm in diameter at the top', 'add a hole 8 mm in diameter', 'the hole is 8 mm in from the edge',
+    'is the hole 8 mm in diameter', 'the hole is 140 mm in diameter', 'the hole is 8 mm in diameter at the top', 'add a hole 8 mm in diameter', 'the hole is 8 mm in from the edge',
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
   assert.equal(quickEdit('8 in diameter', p, 'mm', ['d']), null, 'also as an answer');

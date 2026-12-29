@@ -5,12 +5,13 @@
 // With --pieces each piece is made again from its own pictures after the first full pass, as
 // byPiece in src/app.js does. The runs then go one by one, so that four calls stay the most at once.
 // The recording is only read. Costs a few Claude calls per run, four runs at a time.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ask as askClaude } from './ask.mjs';
+import { refuseInside } from './read-only.mjs';
 import { serve } from './serve.mjs';
 import { cutPicture, drawSheet } from './sheet.mjs';
 import { loadKernel } from '../test/load-kernel.js';
@@ -49,17 +50,6 @@ function checkTruth(truth, views) {
     if (!views.some((v) => v.name === name)) throw new Error(`The truth file names picture "${name}", which the recording does not have`);
     if (!SIDES.includes(side)) throw new Error(`The truth file says "${side}" for picture ${name}. Use one of: ${SIDES.join(', ')}`);
   }
-}
-
-// Where a path really leads, also when its last folders are still to be made.
-function realPath(file) {
-  const full = path.resolve(file);
-  return existsSync(full) ? realpathSync.native(full) : path.join(realPath(path.dirname(full)), path.basename(full));
-}
-
-export function refuseInside(folder, out) {
-  const way = path.relative(realPath(folder), realPath(out));
-  if (way !== '..' && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way)) throw new Error(`${out} is inside the recording, which is only read. Choose another --out.`);
 }
 
 // The steps of a part by the group they are in, those without one last.

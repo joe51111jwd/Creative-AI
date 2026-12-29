@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { refuseInside } from './replay.mjs';
+import { refuseInside } from './read-only.mjs';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const OUT = fileURLToPath(new URL('../.eval/sides', import.meta.url));

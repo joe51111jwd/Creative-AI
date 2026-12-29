@@ -1,6 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { importSTEP, measureVolume } from 'replicad';
+import { importSTEP, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -135,7 +135,7 @@ test('repeat keeps copies that only share their outer box, and drops real twins'
   assert.equal(made({ type: 'hole', axis: '-Z', d: 4, depth: 'through', at: [0, 0, 5] }, both), 1);
   assert.equal(made({ type: 'extrude', depth: 9, shape: { kind: 'rect', w: 20, h: 10 } }, both), 1);
   assert.equal(made({ type: 'extrude', depth: 9, ...bar }, both), 2);
-  assert.equal(made(coil, both), 1);
+  assert.equal(made({ ...coil, at: [0, 0, 4.5] }, both), 1);
 });
 
 test('profiles: slot, hexagon, ring, path with arc and corner radius', () => {
@@ -683,6 +683,61 @@ test('looking for parts that poke out costs nothing without a hollow step or a c
   p.features.push({ id: 'far', type: 'sphere', group: 'far', at: [0, 0, 200], d: 5 });
   assert.equal(watched.build(p, { ghosts: ['blade'] }).problems.length, 1);
   assert.equal(looks, 0);
+});
+
+// A channel 80 x 14 x 12 mm with an 8 mm spring lying along the middle of it.
+const channel = (more = {}) => block(80, 14, 12, { id: 'channel', ...more });
+const lying = (more = {}) => ({ id: 'coil', type: 'spring', axis: '+X', at: [-30, 0, 6], d: 8, wire: 0.8, h: 60, turns: 20, ...more });
+const buried = (steps, body = 'channel') => {
+  const out = kernel.build(part(steps));
+  assert.deepEqual(out.problems.filter((p) => p.id), [{ id: 'coil', level: 'warning', text: `"coil" lies inside the solid of "${body}": make that body hollow, or move the spring into its space` }]);
+};
+
+test('a spring inside solid material is reported', () => {
+  buried([channel(), lying()]);
+  buried([lying(), channel()]);
+  buried([channel(), lying({ at: [-30, 7, 6] })]); // half in the side face
+  buried([channel({ group: 'base' }), lying({ group: 'magazine' })]);
+  buried([channel(), lying({ at: [-30, 0, 40], repeat: { linear: { count: 2, step: [0, 0, -34] } } })]);
+  // The pocket in the channel is filled up again by the plug.
+  const pocket = { id: 'pocket', type: 'extrude', op: 'cut', at: [0, 0, 1], depth: 10, shape: { kind: 'rect', w: 70, h: 10 } };
+  buried([channel(), pocket, { ...pocket, id: 'plug', op: 'add' }, lying()], 'plug');
+});
+
+test('a spring that has room is not reported', () => {
+  staysIn([channel({ hollow: { t: 1, open: ['+Z'] } }), lying()]);
+  staysIn([channel(), { id: 's', type: 'shell', t: 1, open: ['+Z'] }, lying()]);
+  staysIn([{ id: 'rod', type: 'cylinder', axis: '+X', at: [-40, 0, 6], d: 6.4, h: 80 }, lying()]);
+  const upright = { axis: '+Z', h: 20, turns: 8 };
+  staysIn([block(20, 20, 5), lying({ ...upright, at: [0, 0, 4.6] })]);
+  staysIn([block(20, 20, 30), { id: 'h', type: 'hole', at: [0, 0, 30], d: 8.5, depth: 25 }, lying({ ...upright, at: [0, 0, 5] })]);
+  staysIn([block(20, 20, 5), lying({ axis: '+Z', h: 1.6, turns: 1, at: [0, 0, 4.6] })]); // nothing left between its ends
+});
+
+test('a spring is compared again only when it or what is around it changes', (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'intersect');
+  const p = {
+    ...part([channel(), lying({ group: 'magazine' }), { id: 'knob', type: 'sphere', at: [0, 0, 60], d: 5 }]),
+    joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-40, 0, 0], min: 0, max: 90, now: 0 }],
+  };
+  const warnings = () => {
+    mock.resetCalls();
+    return kernel.build(p).problems.filter((x) => x.id === 'coil').length;
+  };
+  assert.equal(warnings(), 1);
+  assert.ok(mock.callCount() > 0);
+  p.joints[0].now = 30;
+  assert.equal(warnings(), 1);
+  assert.equal(mock.callCount(), 0);
+  p.features[2].d = 8; // in the same body as the channel
+  p.features.push({ id: 'far', type: 'sphere', group: 'far', at: [0, 0, 200], d: 5 });
+  assert.equal(warnings(), 1);
+  assert.equal(mock.callCount(), 0);
+  p.features[0].hollow = { t: 1, open: ['+Z'] };
+  assert.equal(warnings(), 0);
+  assert.ok(mock.callCount() > 0);
 });
 
 test('bent tube follows its path', () => {

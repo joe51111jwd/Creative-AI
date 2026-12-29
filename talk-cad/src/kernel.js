@@ -113,9 +113,10 @@ function checkCrossing(sides) {
 export function createKernel(r) {
   // group -> [{ key, made, problems, tools, solid }] after each of its steps in the last build.
   // `made` is the group's body and springs, `tools` the step's own shapes to light up,
-  // `solid` what the step itself is, to find parts that stick out.
+  // `solid` what the step itself is, to find parts that stick out and springs without room.
   let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
+  let sunk = new Map(); // the step whose solid each spring of the last build lies in, or null
   let shown = null; // every body of the last build, moved on its joint
   let bodies = []; // the same, one entry for each group: [{ group, made, stand, solids, springs }]
   let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
@@ -953,6 +954,7 @@ export function createKernel(r) {
     keepTool(list, {
       solids: f.type === 'spring' ? once(() => place(sleeves(f, num), f, num)) : () => list,
       bodies: hollowed ? once(() => hollowBodies(whole, thinned, f, num)) : null,
+      core: op === 'add' && f.type === 'spring' ? once(() => place(sleeves(f, num, true), f, num)) : null,
     });
     if (op === 'add' && f.type === 'spring') {
       keepSprings(list);
@@ -1111,11 +1113,18 @@ export function createKernel(r) {
 
   // ---------- parts that stick out ----------
 
-  // Stands in for a spring, whose coil is slow to cut.
-  function sleeves(f, num) {
+  // Stands in for a spring, whose coil is slow to cut. `short` leaves off one wire
+  // at each end, which may be sunk into the face that holds it.
+  function sleeves(f, num, short = false) {
     const { dir } = axisOf(f.axis);
     const [d, wire, h] = [f.d, f.wire, f.h].map(num);
-    return points(f.at, num).map((at) => r.makeCylinder(d / 2, h, at, dir).cut(r.makeCylinder(d / 2 - wire, h, at, dir)));
+    const off = short ? wire : 0;
+    const long = h - 2 * off;
+    if (long < TOL) return [];
+    return points(f.at, num).map((p) => {
+      const at = add(p, dir, off);
+      return r.makeCylinder(d / 2, long, at, dir).cut(r.makeCylinder(d / 2 - wire, long, at, dir));
+    });
   }
 
   // The walls next to an open side, one wall thickness deep. A part that leaves
@@ -1162,6 +1171,14 @@ export function createKernel(r) {
     return within.some((w) => [outside, inside].every((list) => list.some((s) => r.measureDistanceBetween(w, s) < TOL)));
   }
 
+  // The steps that cut the solids of step `m` after it was made.
+  const laterCuts = (m, made) => made.slice(made.indexOf(m) + 1).filter((x) => x.group === m.group && x.op !== 'add');
+
+  const boxesOf = (m) => m.boxes ??= m.solids().map((s) => s.boundingBox.bounds);
+
+  // Where a hole starts and how long it is depend on the body it is drilled in.
+  const mark = (m) => (m.op === 'add' ? m.key : m.mark ??= m.key + JSON.stringify(boxesOf(m)));
+
   // Compares every hollow step with every other step that adds a solid, before
   // the joints turn them. `made` has the solids of each step, in order.
   function findSticking(made) {
@@ -1169,15 +1186,12 @@ export function createKernel(r) {
     compared = new Map();
     const hollows = made.filter((m) => m.bodies);
     if (!hollows.length) return [];
-    const later = (m) => made.slice(made.indexOf(m) + 1).filter((x) => x.group === m.group && x.op !== 'add');
-    // Where a hole starts and how long it is depend on the body it is drilled in.
-    const mark = (m) => (m.op === 'add' ? m.key : m.mark ??= m.key + JSON.stringify(m.solids().map((s) => s.boundingBox.bounds)));
     const bulk = (m) => m.bodies().reduce((sum, b) => sum + r.measureVolume(b.outer), 0);
     const found = [];
     for (const h of hollows) {
       for (const m of made) {
         if (m === h || m.op !== 'add') continue;
-        const [mine, its] = [later(m), later(h)];
+        const [mine, its] = [laterCuts(m, made), laterCuts(h, made)];
         const pair = JSON.stringify([[m, ...mine], [h, ...its]].map((list) => list.map(mark)));
         let out = known.get(pair);
         if (out === undefined) {
@@ -1191,6 +1205,64 @@ export function createKernel(r) {
         compared.set(pair, out);
         if (out) found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
       }
+    }
+    return found;
+  }
+
+  // ---------- springs inside solid material ----------
+
+  // A spring lying on a face may be sunk into it by about its wire, which for a
+  // thin wire is up to this share of its sleeve.
+  const SUNK = 0.15;
+
+  // The id of the step whose solid the sleeve lies in, or null when it has room.
+  function solidAround(sleeve, groups, made) {
+    const bulk = (list) => list.reduce((sum, s) => sum + r.measureVolume(s), 0);
+    const held = [...groups].flatMap(([group, { body }]) => (
+      body && !apart([body, sleeve]) ? pieces(sleeve.intersect(body)).map((solid) => ({ group, solid })) : []
+    ));
+    if (bulk(held.map((h) => h.solid)) <= SUNK * r.measureVolume(sleeve)) return null;
+    let most = { id: null, share: 0 };
+    for (const m of made) {
+      if (m.op !== 'add' || m.core) continue;
+      const mine = held.filter((h) => h.group === m.group).map((h) => h.solid);
+      const share = bulk(m.solids().filter((s) => mine.some((h) => !apart([h, s]))).flatMap((s) => {
+        const left = trim(s, laterCuts(m, made));
+        return mine.flatMap((h) => pieces(h.intersect(left)));
+      }));
+      if (share > most.share) most = { id: m.id, share };
+    }
+    return most.id;
+  }
+
+  // Compares every spring with the bodies as they stand at the end, before the
+  // joints turn them.
+  function findSunkSprings(chains, groups, made) {
+    const known = sunk;
+    sunk = new Map();
+    const found = [];
+    for (const m of made) {
+      if (!m.core) continue;
+      let id = null;
+      try {
+        const room = m.core().map((s) => s.boundingBox.bounds);
+        const near = (x) => x.op === 'intersect' || boxesOf(x).some((a) => room.some((b) => overlap(a, b)));
+        // Only the steps next to the spring count, unless the group has one that
+        // works on the whole body, such as a shell.
+        const around = [...chains.values()].flatMap((chain) => {
+          const steps = chain.filter((e) => !e.solid?.core);
+          return steps.every((e) => e.solid) ? steps.filter((e) => near(e.solid)) : steps;
+        });
+        const key = JSON.stringify([m.key, ...around.map((e) => (e.solid ? mark(e.solid) : e.key))]);
+        if (known.has(key)) id = known.get(key);
+        else {
+          for (const sleeve of m.core()) id ??= solidAround(sleeve, groups, made);
+        }
+        sunk.set(key, id);
+      } catch {
+        // the shapes cannot be compared, and the part itself is fine
+      }
+      if (id) found.push({ id: m.id, level: 'warning', text: `"${m.id}" lies inside the solid of "${id}": make that body hollow, or move the spring into its space` });
     }
     return found;
   }
@@ -1247,7 +1319,7 @@ export function createKernel(r) {
       if (entry.solid) stepSolids.push(entry.solid);
     });
     cache = chains;
-    problems.push(...findSticking(stepSolids));
+    problems.push(...findSticking(stepSolids), ...findSunkSprings(chains, groups, stepSolids));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.move(s) ?? s;
     bodies = [...groups].map(([group, made]) => ({

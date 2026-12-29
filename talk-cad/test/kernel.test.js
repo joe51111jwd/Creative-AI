@@ -1421,6 +1421,24 @@ test('a wall is trimmed once for all the parts next to it, and not at all for on
   assert.deepEqual(looks(post('a', -30), post('b', 0), post('c', 30)), [['a', 'b', 'c'].map(text), 1]); // the arm is kept, and its wall drilled
 });
 
+test('the exact box of a wall and a part is not worked out again for every later cut', async (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'boundingBox')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'boundingBox', { getter: true });
+  const k = await loadKernel();
+  const slot = (x) => ({ id: `slot${x}`, type: 'extrude', op: 'cut', at: [x, 0, 45], depth: 20, shape: { kind: 'rect', w: 6, h: 4 } });
+  const boxes = (...xs) => {
+    k.build(part([openArm, blade(58), ...xs.map(slot)]), { later: true });
+    mock.resetCalls();
+    assert.deepEqual(look(k).map((p) => p.id), ['blade']);
+    return mock.callCount();
+  };
+  boxes(); // the first look also finds the rim of the arm, which is kept
+  const one = boxes(-50);
+  assert.ok(one > 0);
+  assert.equal(boxes(-50, -25, 0, 25, 50), one);
+});
+
 test('parts that may poke out are compared again only after a cut that touches one of them', async () => {
   let looks = 0;
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));

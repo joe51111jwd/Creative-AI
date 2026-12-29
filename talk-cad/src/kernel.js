@@ -2509,12 +2509,16 @@ export function createKernel(r) {
     }] : []));
   }
 
-  // The solid as the later steps of its group leave it.
-  const trim = (solid, later) => later.reduce((s, { op, solids }) => {
-    if (op === 'intersect') return solids().reduce((a, t) => a.intersect(t), s);
-    const near = solids().filter((t) => !apart([solid, t]));
-    return near.length ? combine(s, near, 'cut') : s;
-  }, solid);
+  // The solid as the later steps of its group leave it. Cuts only make it smaller, so its
+  // first box holds for all of them, and a loose box at worst lets in a cut that misses.
+  const trim = (solid, later) => {
+    const box = once(() => looseBox(solid));
+    return later.reduce((s, m) => {
+      if (m.op === 'intersect') return m.solids().reduce((a, t) => a.intersect(t), s);
+      const near = m.solids().filter((_, i) => overlap(box(), boxesOf(m)[i]));
+      return near.length ? combine(s, near, 'cut') : s;
+    }, solid);
+  };
 
   const pieces = (shape) => shape.solids.filter((s) => r.measureVolume(s) > 1e-3);
 

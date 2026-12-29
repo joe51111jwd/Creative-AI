@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3871,6 +3871,20 @@ test('how many steps a sentence asks to redo is read from the whole of it', () =
   };
   for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToRedo(plainWords(said)), steps, said);
   for (const said of ['Redo the hole', 'Redo the lid', 'Redo that last hole', 'Redo the change to the lid', 'Redo all the holes', 'Redo the two holes on the left', 'Redo the last two holes', 'Redo step 2', 'Redo everything on the left', 'Redo the last zero changes', 'Redo one and a half steps', 'Redo it 5 mm', 'Put the lid back', 'Undo twice', 'Two changes']) assert.equal(stepsToRedo(plainWords(said)), null, said);
+});
+test('saving the part as something that is no kind of file gives it that name', () => {
+  const cases = {
+    'save it as phone stand': 'Phone stand', 'Save this as lamp base.': 'Lamp base', 'save the part as Coat Hook': 'Coat Hook', 'save my model as bracket': 'Bracket',
+    'Okay, can you save it as my phone stand, please?': 'Phone stand', 'save it as box 2': 'Box 2', 'save it as picture frame': 'Picture frame', 'save it as project box': 'Project box',
+    'save it as step stool': 'Step stool', 'save it as video camera holder': 'Video camera holder', 'save it as stand for my phone': 'Stand for my phone',
+  };
+  for (const [said, name] of Object.entries(cases)) assert.equal(nameToSave(said), name, said);
+  for (const said of [
+    'save it as an STL', 'save it as STL', 'Save it as STL, please', 'save this as S.T.L.', 'save it as step', 'save it as my project', 'save it as a 3MF', 'save it as 3MF', 'save it as PDF', 'save it as a CAD file', 'save it as gcode file',
+    'save it as STL for printing', 'save it as phone stand in STL format', 'save it as phone stand as an STL', 'save it as phone stand on my computer',
+    'save it as something smaller', 'save it as it is', 'save it as is', 'save this as well', 'save it as before', 'save it as soon as you can', 'save it as two pieces', 'save it as a phone stand', 'save it as', 'save it as my', 'save it',
+    'save it as phone stand and make it wider', 'save it as bracket 5 mm thicker', 'save the lid as cover', "don't save it as phone stand", 'rename it to phone stand',
+  ]) assert.equal(nameToSave(said), null, said);
 });
 
 test('the kind of file a sentence asks for is read from the whole of it', () => {

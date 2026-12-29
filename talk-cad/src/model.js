@@ -4597,9 +4597,25 @@ const NAME_GOES_ON = /[,.;:!?](?!\d)|\s(?:and|then|but|so|or|because|which|if|wh
 
 // The new name in a whole sentence that only names the part, as it was said: "Phone stand" for "rename it to phone stand".
 // Null for anything else, such as "rename the lid to cover", or when the sentence goes on or gives a size.
-export function nameGiven(text) {
+export const nameGiven = (text) => nameIn(text, NAMES_PART);
+
+const SAVES_AS_NAME = /^save (?:it|this|that|(?:the|this|my) (?:model|part|file)) as (?:my )?(\S+(?: \S+){0,5})$/i;
+// "Save it as is", "save this as well", "save it as soon as you can", "save it as two files", "save it as phone stand on my computer".
+const NOT_SAVED_AS = /^(?:my|is|well|before|usual|normal|always|planned|shown|(?:one|two|three|separate|single) (?:pieces?|parts?))$|(?:^| )(?:files?|formats?)$| as | (?:to|on) (?:my|the|this) (?:computer|laptop|desktop|mac|pc)$/i;
+
+// The same for a whole sentence that saves the part under a name: "Phone stand" for "save it as phone stand".
+// Null when it says a kind of file, also behind the name, as in "save it as phone stand in STL format".
+export function nameToSave(text) {
+  const name = nameIn(text, SAVES_AS_NAME);
+  if (!name || NOT_SAVED_AS.test(name)) return null;
+  const words = plainWords(name).split(' ');
+  const ends = [`as ${words.join(' ')}`, ...words.map((_, i) => words.slice(i).join(' '))];
+  return ends.some((end) => fileAsked(`save it ${end}`) || fileRefused(`save it ${end}`)) ? null : name;
+}
+
+function nameIn(text, pattern) {
   const said = text.trim().replace(/\s+/g, ' ').replace(NAME_LEAD, '').replace(NAME_TAIL, '');
-  const [, name] = NAMES_PART.exec(said) ?? [];
+  const [, name] = pattern.exec(said) ?? [];
   if (!name || !/[\p{L}\p{N}]/u.test(name) || NO_NAME.test(name) || NAME_GOES_ON.test(name)) return null;
   if (readSizes(name).sizes.some((size) => size.unit)) return null;
   return name[0].toUpperCase() + name.slice(1);

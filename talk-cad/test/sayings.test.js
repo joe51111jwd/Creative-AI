@@ -233,6 +233,14 @@ test('naming the part is listed once it has steps, and counts only as the whole 
   for (const words of ['call it phone stand', 'rename the lid to cover', 'name it bracket and make it 5 mm thicker']) assert.equal(runs(words), false, words);
 });
 
+test('saving under a name counts only as the whole sentence, and a kind of file is no name', () => {
+  const runs = commandsWith(STATES[0]);
+  assert.equal(runs('Okay, save it as Phone Stand.'), 'saveNamed');
+  assert.equal(runs('save it as an STL'), 'saveAloud');
+  assert.equal(runs('save it as a 3MF'), 'refuseFile');
+  for (const words of ['save it as something smaller', 'save it as phone stand and make it wider']) assert.equal(runs(words), false, words);
+});
+
 test('checking is listed, and asks Claude, only with a model of their own', () => {
   const example = { ...STATES[0], example: true };
   for (const state of [...STATES, example]) {

@@ -311,3 +311,26 @@ test('"rename it to phone stand" names the part at once, so the file saved right
   await wait(2700); // longer than the page waits before it sends words
   assert.ok(!bench.asked.some((a) => a.prompt.includes('rename it to phone stand'))); // the sketch itself is still followed by a request without words
 });
+
+test('"save it as phone stand" names the part and asks which file, and the answer saves it under that name', async () => {
+  const { page } = bench;
+  assert.equal(await page.inputValue('#part-name'), 'Block');
+  await type('save it as phone stand');
+  assert.equal(await page.inputValue('#part-name'), 'Phone stand');
+  await said('Named it Phone stand. Say which file: STEP, STL, GLB or project.');
+  const saved = page.waitForEvent('download');
+  await type('STL');
+  assert.equal((await saved).suggestedFilename(), 'phone-stand.stl');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.ok(!sentAsNew('save it as phone stand'));
+});
+
+test('without a part of their own, "save it as phone stand" names nothing', async () => {
+  const { page } = bench;
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await until(() => document.querySelector('#part-name').value === 'Shelf bracket' && document.querySelectorAll('#steps li').length > 0);
+  await type('save it as phone stand');
+  await said('There is nothing to save yet.');
+  assert.notEqual(await page.inputValue('#part-name'), 'Phone stand');
+});

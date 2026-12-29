@@ -4691,15 +4691,27 @@ const HOW_BIG_WHOLE = [
   /^what(?:'?s| is| are) the (?:size|measurements|dimensions) of (?<piece>.+)$/,
   /^what(?:'re| are) (?:the|its) (?:measurements|dimensions)$/,
 ];
+// These are only about the whole part, so pieceSizeAsked() leaves them out.
+const TELL_ME = '(?:tell|give|show) me';
+const WHAT_ARE = "what(?:'?s|'?re| is| are)";
+const OUTSIDE = '(?:overall|outside|total)';
+const ALL_SIDES = '(?:size|measurements|dimensions)';
+const OF_PIECE = '(?: of (?<piece>.+))?';
+const ONLY_WHOLE = [
+  new RegExp(`^${TELL_ME} (?:the|its) (?:${OUTSIDE} )?${ALL_SIDES}${OF_PIECE}$`),
+  new RegExp(`^${WHAT_ARE} (?:the|its) ${OUTSIDE} ${ALL_SIDES}${OF_PIECE}$`),
+  new RegExp(`^(?:${WHAT_ARE}|${TELL_ME}) (?:the|its) ${OUTSIDE} (?<kind>length|width|height)${OF_PIECE}$`),
+  /^tell me how (?<word>big|large|long|wide|tall|high|deep) (?<piece>.+) (?:is|are)$/,
+];
 
-// What a whole sentence in plain words asks about the outside of the whole part: 'length' for "how long is it", 'all' for
-// "how big is the model" and "what are the measurements". Null for anything else, such as "how big is this", which may be a hole.
+// What a whole sentence in plain words asks about the outside of the whole part: 'length' for "how long is it" and
+// "what is the total length", 'all' for "how big is the model" and "tell me the dimensions". Null for anything else, such as "how big is this", which may be a hole.
 export function wholeSizeAsked(plain, part) {
-  const asked = HOW_BIG_WHOLE.map((pattern) => pattern.exec(plain)).find(Boolean);
+  const asked = [...HOW_BIG_WHOLE, ...ONLY_WHOLE].map((pattern) => pattern.exec(plain)).find(Boolean);
   if (!asked) return null;
-  const { word, piece = 'it' } = asked.groups ?? {};
+  const { word, kind, piece = 'it' } = asked.groups ?? {};
   if (['this', 'everything', 'its size'].includes(piece) || !isWhole(piece, part)) return null;
-  return DESCRIBES[word] ?? 'all';
+  return kind ?? DESCRIBES[word] ?? 'all';
 }
 
 const PIECE_MEASURES = new RegExp(`^what (?:does|do) (?<piece>${THE}.+) measure$`);

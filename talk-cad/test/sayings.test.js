@@ -779,7 +779,7 @@ test('asking for units switches them, or says which there are, unless the words 
 test('a question about the size of the whole model is answered on the page, also for the example and before there is a model', () => {
   const [state] = STATES;
   for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }, { ...state, asks: 'How wide is the slot?' }]) {
-    for (const words of ['How big is it?', 'how long is it', 'what are the measurements']) assert.equal(commandsWith(now)(words), 'sayWholeSize', words);
+    for (const words of ['How big is it?', 'how long is it', 'what are the measurements', 'tell me the dimensions', 'show me the size', 'what is the total length']) assert.equal(commandsWith(now)(words), 'sayWholeSize', words);
     assert.equal(commandsWith(now)('how big is the lid'), false);
   }
 });

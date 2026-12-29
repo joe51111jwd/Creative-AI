@@ -6179,6 +6179,22 @@ test('a question about the outside size of the whole part is told from one about
     'how long does it take', 'what are the measurements of the lid', 'what is it', 'make it 10 mm longer', 'it is 10 mm long', '',
   ]) assert.equal(asks(words), null, words);
   assert.equal(asks('how big is the lid', { ...part, name: 'Lid' }), null, 'a step has that name too');
+
+  const all = ['Tell me how big it is.', 'tell me how big the model is', 'what is the overall size', "what's the total size?", 'Give me the dimensions of the phone stand', 'show me its measurements', 'tell me the overall dimensions'];
+  for (const ask of ['tell me', 'give me', 'can you show me']) for (const what of ['dimensions', 'measurements', 'size']) all.push(`${ask} the ${what}`);
+  for (const which of ['overall', 'outside', 'total']) all.push(`what are the ${which} dimensions`);
+  for (const words of all) assert.equal(asks(words), 'all', words);
+  for (const [word, kind] of Object.entries({ long: 'length', wide: 'width', tall: 'height' })) {
+    for (const words of [`tell me how ${word} it is`, `what is the total ${kind}`, `what's the overall ${kind}?`, `tell me the total ${kind}`]) assert.equal(asks(words), kind, words);
+  }
+  for (const words of [
+    'give me the dimensions of the lid', 'show me the size of the hole', 'tell me how big the lid is', 'tell me how long this is', 'tell me how thick it is', 'tell me how big it is going to be', 'what is the total length of the lid',
+    'what is the length', 'what is the total', 'what are the overall dimensions of this', 'show me the sizes', 'show me the lid', 'give me the dimensions and make it longer', 'tell me the hole size', 'the overall length is 50 mm',
+  ]) assert.equal(asks(words), null, words);
+
+  const known = withParams({ l: { label: 'Overall length', value: 50, unit: 'mm', source: 'said' } });
+  assert.equal(sizeAsked('what is the overall length', known), 'l', 'a size with that very label is found first');
+  for (const words of ['what is the overall size', 'what is the overall width', 'tell me the dimensions']) assert.equal(sizeAsked(words, known), null, words);
 });
 
 test('the outside size is said in the unit on screen, with what is still a guess', () => {

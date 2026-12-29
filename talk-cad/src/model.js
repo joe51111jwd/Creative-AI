@@ -1300,14 +1300,27 @@ const BY_AMOUNT = [
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
-const VERB = `(?:make|set|change|bring|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const VERB = `(?:round(?= the )|make|set|change|bring|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
 const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
 const SUPPOSED = /(?: is| are|'s|'re) supposed to be(?= |$)/g;
 // "The hole has a radius of 4 mm" is "the hole radius is 4 mm". "Make a knob that has a radius of 4 mm" asks for a new one.
-const HAS_KIND = new RegExp(`^((?:(?:okay|ok|so|um|uh|and|now|actually|no) )*(?:the|it|this|that)(?: .+)?) has an? (${[...KINDS].join('|')}) of `);
+// So is "the hole has a 4 mm radius".
+const HAS = '^((?:(?:okay|ok|so|um|uh|and|now|actually|no) )*(?:the|it|this|that)(?: .+?)?) (?:has|have)';
+const HAS_KIND = new RegExp(`${HAS} an? (${[...KINDS].join('|')}) of `);
+const HAS_SIZE = new RegExp(`${HAS} (an? .+?) (${[...KINDS].join('|')})(?= |$)`);
+
+// "The hole has an 8 mm diameter" as "the hole diameter is 8 mm", when only a size stands before the kind.
+// In "an 8 in diameter" the "in" may not be inches.
+function kindFirst(sentence) {
+  return sentence.replace(HAS_KIND, '$1 $2 is ').replace(HAS_SIZE, (all, thing, before, kind) => {
+    const { words: w, sizes } = readSizes(before);
+    if (sizes.length !== 1 || sizes[0].from > 1 || sizes[0].to < w.length || w.at(-1) === 'in') return all;
+    return `${thing} ${kind} is ${w.slice(sizes[0].from).join(' ')}`;
+  });
+}
 
 // "Make a 5 mm hole" or "the 5 mm hole": the size comes before the name, so it may be about another hole.
 function sizeFirst(said) {
@@ -1318,7 +1331,7 @@ function sizeFirst(said) {
 // The sentence without the words of a request or a correction, or as it was when it may mean something else.
 function asStatement(text) {
   const heard = words(text).join(' ').replace(SUPPOSED, ' should be').replace(SHOULD_BE, 'should be');
-  const said = text.includes('?') ? heard : heard.replace(HAS_KIND, '$1 $2 is ');
+  const said = text.includes('?') ? heard : kindFirst(heard);
   const start = said.replace(LEAD, '');
   const yes = start.replace(/^(?:no )+/, '').replace(LEAD, '');
   const bare = yes.replace(REQUEST, '');
@@ -1406,6 +1419,14 @@ function corrected(text, w, [first, second], part, fallbackUnit, asked) {
   if (behind.split(' ').some((t) => FILLER.has(t)) || (behind && after && behind !== after)) return null;
   const pageUnits = [fallbackUnit, ...UNITS.filter((unit) => Object.hasOwn(MM, unit) && unit !== fallbackUnit)];
   return inPlaceOf(w, wrongFirst ? [first, second] : [second, first], [before, behind || after], part, pageUnits, asked);
+}
+
+// "Round the corners to 5 mm" gives the radius of the corners. Without one, Claude adds the rounding.
+const ROUND_TO = /^round the (?<piece>.+) (?:to|by) #$/;
+function roundedMeant(piece, part) {
+  const named = [...pieceWords(piece), 'radius'];
+  const fits = labelled(part).filter(([, p, label]) => Object.hasOwn(MM, p.unit) && named.every((t) => label.some((other) => sameButPlural(other, t))));
+  return fits.length === 1 ? fits[0][0] : null;
 }
 
 // The sentences that multiply a size by the # in them. "The arm is twice as long" may only describe it.
@@ -1764,6 +1785,11 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   if (recounted) return recounted;
   const spacings = spacingsMeant(w, sizes[0], part);
   if (spacings) return spacings.length === 1 && !text.includes('?') ? saidLine(spacings[0], sizes[0], w, part, fallbackUnit) : null;
+  const rounds = ROUND_TO.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]))?.groups;
+  if (rounds) {
+    const radius = text.includes('?') ? null : roundedMeant(rounds.piece, part);
+    return radius && saidLine(radius, sizes[0], w, part, fallbackUnit);
+  }
   const changed = changedBy(text, w, sizes[0], part, fallbackUnit, asked);
   if (changed) return changed;
   const whole = wholeSize(w, from, to, part);
@@ -1780,8 +1806,10 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   if (!hits.length) {
     const kind = kindSaid(w, to);
     const said = kind ? [...w.slice(0, from).filter((t) => !FILLER.has(t)), kind] : rest;
-    const near = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !kind);
+    const near = sizesNamed(labels, said, (t) => GENERAL.has(t), !unit && !said.some((t) => KINDS.has(t)));
     if (near.length !== 1) return null;
+    // "The corners radius" leaves no word of the label out, so any size will do.
+    if (!kind && near[0][2].length === said.length) return saidLine(near[0][0], sizes[0], w, part, fallbackUnit);
     // "It is 8 mm wide" may answer Claude's question about another width.
     if (kind && said.length === 1 && asked.length && !asked.includes(near[0][0])) return null;
     return answer(near[0][0], sizes[0], w, part, fallbackUnit);
@@ -1791,9 +1819,10 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
 }
 
 const COMMA = /(?<!\d),|,(?!\d)|\.(?=\s+[A-Z])/; // or the end of a sentence, but not the comma in "1,200"
-const CHANGES = new Set(['add', 'take', 'remove', 'bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+const CHANGES = new Set(['round', 'add', 'take', 'remove', 'bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
-const firstVerb = (w) => w.find((t) => STARTS.has(t) || !FILLER.has(t));
+// "Round the corners" has a verb, "the round hole" has none.
+const firstVerb = (w) => w.find((t, i) => (t === 'round' ? w[i + 1] === 'the' : STARTS.has(t) || !FILLER.has(t)));
 
 // "It's 160 mm long, 60 wide and 30 tall" as pieces with one size each, or null when it does not come apart
 // like that. A piece also ends after a word such as "long" behind its number: "160 long 60 wide".

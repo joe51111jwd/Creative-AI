@@ -963,6 +963,48 @@ test('a radius said for a diameter is worked out, and a diameter said for a radi
   for (const said of ['the radius is 4 mm', 'the radius of the hole is 4 mm', 'make the hole radius 1 mm bigger']) assert.equal(quickEdits(said, two), null, said);
 });
 
+test('a size is changed at once by what a thing has, and a radius by rounding', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ c: size('Corner radius', 2), d: size('Hole diameter', 6), s: size('Slot depth', 6), t: size('Wall thickness', 3), b: size('Round boss height', 9) });
+  const edit = (...args) => quickEdits(...args)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  const cases = [
+    ['the corners have a radius of 5 mm', ['c', 5, 'mm']],
+    ['The corners have a 5 mm radius.', ['c', 5, 'mm']],
+    ['round the corners to 5 mm', ['c', 5, 'mm']],
+    ['round the corners by 5 mm', ['c', 5, 'mm']],
+    ['can you round the corners to 5 mm please', ['c', 5, 'mm']],
+    ['no, round the corner to 5', ['c', 5, 'mm']],
+    ['the corners have a radius of 5', ['c', 5, 'mm']],
+    ['no, the corners should have a 20 mm radius', ['c', 20, 'mm']],
+    ['the corners have a quarter inch radius', ['c', 0.25, 'in']],
+    ['the hole has an 8 mm diameter', ['d', 8, 'mm']],
+    ['the holes have an 8 mm diameter', ['d', 8, 'mm']],
+    ['the holes have a 4 mm radius', ['d', 8, 'mm']],
+    ['the hole has an inch diameter', ['d', 1, 'in']],
+    ['the slots have an 8 mm depth', ['s', 8, 'mm']],
+    ['the walls have a 4 mm thickness', ['t', 4, 'mm']],
+    ['round the corners to 5 mm and make the wall 4 mm', ['c', 5, 'mm'], ['t', 4, 'mm']],
+    ['the round boss height is 8 mm and the wall is 4 mm', ['b', 8, 'mm'], ['t', 4, 'mm']],
+  ];
+  for (const [said, ...wanted] of cases) assert.deepEqual(edit(said, p), wanted, said);
+
+  const toClaude = [
+    'make a knob that has a 5 mm radius', 'the corners have a 5 mm radius?', 'round the corners to 5 mm?', "the corners don't have a 5 mm radius",
+    'the hole has an 8 in diameter', 'the hole has an 8 mm diameter at the top', 'the plate has a hole with an 8 mm diameter', 'the holes have an 8 mm width',
+    'round the hole to 5 mm', 'round the wall to 4 mm', 'round the corners to 5 mm at the top', 'round the corners to 5 degrees', 'round the corners by 10 percent',
+    'round the corners to 5 mm and the wall to 4 mm', // the wall is to be rounded too
+  ];
+  for (const said of toClaude) assert.equal(edit(said, p), null, said);
+
+  const without = withParams({ d: size('Hole diameter', 6), k: size('Knob radius', 12), w: size('Corner width', 5) });
+  const two = withParams({ a: size('Top corner radius', 2), b: size('Bottom corner radius', 3) });
+  const same = withParams({ a: size('Corner radius', 2), b: size('Corner radius', 3) });
+  for (const said of ['the corners have a radius of 5 mm', 'the corners have a 5 mm radius', 'round the corners to 5 mm']) {
+    for (const part of [without, two, same]) assert.equal(edit(said, part), null, said);
+  }
+  assert.deepEqual(edit('round the corners to 5 mm and the edges to 3 mm', withParams({ c: size('Corner radius', 2), e: size('Edge radius', 2) })), [['c', 5, 'mm'], ['e', 3, 'mm']]);
+});
+
 test('a size is changed at once by an amount', () => {
   const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 50), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in'), a: size('Tilt angle', 30, 'deg'), d: size('Hole depth', 6) });

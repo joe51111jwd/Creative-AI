@@ -66,6 +66,8 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 
 `node scripts/summary.mjs recordings/<id>` writes the summary again.
 
+`node scripts/delay.mjs recordings/<id> [recordings/<another>]` prints how long a sentence took to change the model, in the middle and at worst, how many changed nothing, and how much of the time went to each kind of request and to the rebuild; two recordings stand side by side.
+
 `node scripts/replay.mjs recordings/<id> [--runs 3] [--truth file.json]` sends the pictures in `views/` to Claude again without any words, with the same notes on time and the last known side as the app, and prints which side it named in each, how many are right, and the pieces each run modelled. The truth file says what each picture shows, such as `{"014":"front","001":"none"}`, with `none` for a picture without the part. The answers go to `.eval/replay` (or `--out`), never into the recording; keep truth files there too, since they are not to be committed either.
 `node scripts/replay.mjs recordings/<id> [--runs 3] [--truth file.json] [--pieces]` sends the pictures in `views/` to Claude again without any words, and prints which side it named in each, how many are right, and the pieces each run modelled. The truth file says what each picture shows, such as `{"014":"front","001":"none"}`, with `none` for a picture without the part. The answers go to `.eval/replay` (or `--out`), never into the recording; keep truth files there too, since they are not to be committed either.
 

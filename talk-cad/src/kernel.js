@@ -46,7 +46,11 @@ export function finish(steps) {
   }
 }
 
-// The groups in the order to build them: what a group is copied from comes before it, wherever its steps stand.
+const isCut = (f) => f.type === 'hole' || f.type === 'pocket';
+// The group that a step is made from.
+const sourceOf = (f) => ({ copy: f.of, pocket: f.for })[f.type];
+
+// The groups in the order to build them: what a group is copied from, or has a pocket for, comes before it, wherever its steps stand.
 export function groupOrder(features) {
   const groups = Map.groupBy(features, (f) => f.group ?? '');
   const order = new Set();
@@ -54,7 +58,7 @@ export function groupOrder(features) {
   const visit = (group) => {
     if (met.has(group) || !groups.has(group)) return;
     met.add(group);
-    for (const f of groups.get(group)) if (f.type === 'copy') visit(f.of);
+    for (const f of groups.get(group)) if (sourceOf(f)) visit(sourceOf(f));
     order.add(group);
   };
   for (const group of groups.keys()) visit(group);
@@ -1689,6 +1693,41 @@ export function createKernel(r) {
     }
   }
 
+  // ---------- a pocket for another piece ----------
+
+  // The solid within a shell. makeSolid sews the faces together first, which takes the shell
+  // off a single one, such as the face of a whole ball.
+  function closed(shell) {
+    if (shell.faces.length > 1) return r.makeSolid([shell]);
+    const fixer = new (r.getOC().ShapeFix_Solid)();
+    const solid = r.cast(fixer.SolidFromShell(shell.wrapped));
+    fixer.delete();
+    return solid;
+  }
+
+  // The solids of a finished body, larger all round by the gap. Only the outside of each is
+  // grown, so that a closed space inside the piece is not left standing in the pocket.
+  function grown(source, f, num) {
+    if (source.wrong) throw new Error(source.wrong);
+    const { body } = source.made;
+    if (!body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
+    const gap = num(f.gap);
+    if (!(gap > 0)) throw new Error('gap must be more than 0');
+    return body.solids.map((solid) => {
+      try {
+        const shells = [...r.iterTopo(solid.wrapped, 'shell')].map((s) => r.cast(s));
+        const across = new Map(shells.map((s) => [s, dist(...looseBox(s))]));
+        const outside = shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
+        // The offset of a joined or rounded body is only a shell, and cutting with that fails.
+        const out = closed(r.makeOffset(outside, gap));
+        if (sound(out) && volumeOf(out) > volumeOf(solid)) return out;
+      } catch {
+        // reported below
+      }
+      throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
+    });
+  }
+
   // ---------- copies of a group ----------
 
   // Adds what another group is made of: mirrored first, then turned, then moved. `source` is
@@ -1728,7 +1767,7 @@ export function createKernel(r) {
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
   // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
-  // `source` is what a copy is made from.
+  // `source` is what a copy or a pocket is made from.
   function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier, source) {
     if (f.type === 'copy') return copyGroup(body, f, num, source, keepTool, keepSprings);
     if (f.type === 'fillet' || f.type === 'chamfer') {
@@ -1739,11 +1778,11 @@ export function createKernel(r) {
       if (!body) throw new Error('there is no solid yet');
       return shell(body, f, num, warn, earlier);
     }
-    const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
+    const op = isCut(f) ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
     const box = once(() => body.boundingBox.bounds); // slow, and few steps need it
     if (f.within && !trimmedWithin(f)) warn('"within" was left out: it only works when adding an extrude');
-    const sharp = tools(f, num, box, warn);
+    const sharp = f.type === 'pocket' ? grown(source, f, num) : tools(f, num, box, warn);
     const soft = soften(sharp, f, num, warn);
     const thinned = thin(soft, sharp, f, num, warn);
     const walls = thinned.map(({ made }) => made);
@@ -1801,7 +1840,7 @@ export function createKernel(r) {
       warn('it pointed away from the part, so it was turned round');
     }
     if (volumeOf(out) < 1e-6) throw new Error('it removes the whole part');
-    keepCopies(body, box, list);
+    if (f.type !== 'pocket') keepCopies(body, box, list);
     return out;
   }
 
@@ -2393,6 +2432,17 @@ export function createKernel(r) {
   // A compound takes over the shapes it is given, so the cached ones go in as copies.
   const together = (list) => (list.length > 1 ? r.makeCompound(list.map((s) => s.clone())) : list[0] ?? null);
 
+  // Why a pocket cannot be made for the group it names, or null when it can. `chains` has what is built so far.
+  function noPocket(f, part, chains) {
+    if (typeof f.for !== 'string' || !f.for) return 'it needs "for" with the name of the group that sits in it';
+    if (f.for === f.group) return `"${f.for}" is its own group: "for" names another piece, the one that sits in the pocket`;
+    const steps = part.features.filter((x) => x.group === f.for);
+    if (!steps.length) return `there is no group "${f.for}" to make a pocket for`;
+    if (steps.every((x) => x.off)) return `all steps of "${f.for}" are hidden, so there is nothing to make a pocket for`;
+    if (chains.get(f.for)?.length !== steps.filter((x) => !x.off).length) return `the pockets go round in a circle: "${f.for}" itself has a pocket that waits for this piece, so take one of them out`;
+    return null;
+  }
+
   // Keeps the chains of this build. One that is the start of another needs no place of its own.
   function keep(chains, changed) {
     const startsWith = (long, short) => long[short.length - 1] === short.at(-1);
@@ -2429,18 +2479,20 @@ export function createKernel(r) {
     // The body and springs of each, in step order; steps without a group share the fixed one.
     const groups = new Map(steps.map((f) => [f.group ?? '', { body: null, springs: [] }]));
     const built = new Map(); // step -> its entry
-    // Groups that are copied go first, and the other steps keep their order.
-    const copied = new Set(steps.filter((f) => f.type === 'copy').map((f) => f.of));
-    const turnOf = new Map(groupOrder(steps).map((group, i) => [group, copied.has(group) ? i : Infinity]));
+    // Groups that are copied or sit in a pocket go first, and the other steps keep their order.
+    const sources = new Set(steps.map(sourceOf).filter(Boolean));
+    const turnOf = new Map(groupOrder(steps).map((group, i) => [group, sources.has(group) ? i : Infinity]));
     const first = (f) => turnOf.get(f.group ?? '');
     for (const f of steps.toSorted((a, b) => (first(a) === first(b) ? 0 : first(a) - first(b)))) {
       const group = f.group ?? '';
       if (!chains.has(group)) chains.set(group, []);
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
-      // A copy is made again when any step of the group it copies changes.
-      const source = f.type === 'copy' ? { wrong: copyRefused(f, part.features), made: groups.get(f.of) } : null;
-      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(f.of)?.map((e) => e.key)]]);
+      // A copy or a pocket is made again when any step of the group it is made from changes.
+      const from = sourceOf(f);
+      const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
+      const source = refused ? { wrong: refused(), made: groups.get(from) } : null;
+      const key = JSON.stringify([f, uses, source && [source.wrong, chains.get(from)?.map((e) => e.key)]]);
       // Only good while every earlier step of the group came from the same chain. An entry is
       // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;
@@ -2454,7 +2506,7 @@ export function createKernel(r) {
           let { springs } = entry.made;
           const body = step(entry.made.body, f, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
             entry.tools = list;
-            entry.solid = { id: f.id, key, group, op: f.type === 'hole' ? 'cut' : (f.op ?? 'add'), ...more };
+            entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), ...more };
           }, (list) => {
             springs = [...springs, ...list];
           }, (before, box, list) => {

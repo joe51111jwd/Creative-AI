@@ -9,7 +9,7 @@ const LARGE = 0.15;
 
 export const plain = (text) => String(text ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim();
 const wordsOf = (text) => plain(text).match(/[a-z]{3,}/g) ?? [];
-const adds = (f) => !['hole', 'fillet', 'chamfer', 'shell'].includes(f.type) && (f.op ?? 'add') === 'add';
+const adds = (f) => !['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f.type) && (f.op ?? 'add') === 'add';
 
 // ---------- how large a step is ----------
 

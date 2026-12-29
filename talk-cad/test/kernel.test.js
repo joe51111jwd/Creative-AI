@@ -3170,6 +3170,89 @@ test('a part with plain numbers, a spring and a hinge halves when its length doe
   near(after.volume, before.volume / 8, 0.01);
 });
 
+// ---------- a pocket for another piece ----------
+
+const stemmedBud = (more = {}) => [
+  { id: 'ball', type: 'sphere', group: 'bud', at: [0, 0, 15], d: 'ball_d', ...more },
+  { id: 'stem', type: 'cylinder', group: 'bud', at: [0, 0, 15], d: 4, h: 25 },
+];
+const pocketFor = (name, more = {}) => ({ id: `${name}_pocket`, type: 'pocket', for: name, gap: 'gap', ...more });
+const budSizes = (ball_d = 12) => ({ ball_d: { value: ball_d, unit: 'mm' }, gap: { value: 0.3, unit: 'mm' } });
+const caseWithBud = (ball_d, ...steps) => part([block(30, 30, 30), ...steps], budSizes(ball_d));
+
+test('a pocket leaves the gap all round the piece in it, wherever that piece stands in the list', () => {
+  for (const steps of [[...stemmedBud(), pocketFor('bud')], [pocketFor('bud'), ...stemmedBud()]]) {
+    const out = kernel.build(caseWithBud(12, ...steps));
+    clean(out);
+    const solids = kernel.body().solids;
+    assert.equal(solids.length, 2);
+    near(measureVolume(solids[0].intersect(solids[1])), 0);
+    near(measureDistanceBetween(solids[0], solids[1]), 0.3, 1e-3);
+  }
+});
+
+test('a pocket changes with the piece in it, and is left alone otherwise', () => {
+  const caseVolume = (p) => {
+    const ids = [];
+    clean(kernel.build(p, { onStep: (id) => ids.push(id) }));
+    return { ids, volume: Math.max(...kernel.body().solids.map((s) => measureVolume(s))) };
+  };
+  const steps = [pocketFor('bud'), ...stemmedBud()];
+  const small = caseVolume(caseWithBud(12, ...steps));
+  assert.deepEqual(caseVolume(caseWithBud(12, ...steps)).ids, []);
+  const large = caseVolume(caseWithBud(16, ...steps));
+  assert.deepEqual(large.ids, ['ball', 'stem', 'bud_pocket']);
+  assert.ok(large.volume < small.volume - 1000, `${large.volume} is not much less than ${small.volume}`);
+});
+
+test('a pocket follows loose balls too, and is made for the closed position', () => {
+  const p = caseWithBud(8, { ...stemmedBud()[0], at: [[-6, 0, 15], [6, 0, 15]] }, pocketFor('bud'));
+  p.joints = [{ id: 'out', type: 'slide', group: 'bud', axis: '+Z', min: 0, max: 50, now: 50 }];
+  const out = kernel.build(p);
+  assert.deepEqual(out.problems.filter((x) => x.level === 'error'), []);
+  near(out.volume, 27000 - 2 * (4 / 3) * PI * (4.3 ** 3 - 4 ** 3));
+});
+
+test('a pocket for a piece with a closed space inside leaves nothing standing in it', () => {
+  const cube = (id, w, more) => ({ id, type: 'extrude', axis: '+Z', both: true, group: 'bud', at: [0, 0, 15], depth: w, shape: { kind: 'rect', w, h: w }, ...more });
+  const out = kernel.build(caseWithBud(12, cube('box', 10), cube('space', 6, { op: 'cut' }), pocketFor('bud')));
+  clean(out);
+  assert.equal(out.pieces, 2);
+});
+
+test('a pocket that cannot be made says why', () => {
+  const problem = (...steps) => {
+    const { problems } = kernel.build(caseWithBud(12, ...steps));
+    const errors = problems.filter((p) => p.level === 'error');
+    assert.equal(errors.length, 1, JSON.stringify(problems));
+    return `${errors[0].id}: ${errors[0].text}`;
+  };
+  assert.equal(problem(pocketFor('bud')), 'bud_pocket: there is no group "bud" to make a pocket for');
+  assert.match(problem(...stemmedBud(), pocketFor('bud', { group: 'bud' })), /^bud_pocket: "bud" is its own group/);
+  assert.match(problem(...stemmedBud(), pocketFor('bud', { for: undefined })), /^bud_pocket: it needs "for"/);
+  assert.match(problem(...stemmedBud().map((f) => ({ ...f, off: true })), pocketFor('bud')), /^bud_pocket: all steps of "bud" are hidden/);
+  assert.equal(problem(...stemmedBud(), pocketFor('bud', { gap: 0 })), 'bud_pocket: gap must be more than 0');
+  const lid = { ...block(20, 20, 20), id: 'lid', group: 'lid' };
+  const circle = problem(...stemmedBud(), lid, pocketFor('bud', { group: 'lid' }), pocketFor('lid', { group: 'bud' }));
+  assert.match(circle, /^bud_pocket|^lid_pocket/);
+  assert.match(circle, /the pockets go round in a circle/);
+});
+
+test('a piece that cannot be grown is reported on the pocket', async () => {
+  const k = await loadKernel(() => ({ makeOffset: () => { throw new Error('no'); } }));
+  const { problems } = k.build(caseWithBud(12, ...stemmedBud(), pocketFor('bud')));
+  assert.deepEqual(problems.map((p) => [p.id, p.level]), [['bud_pocket', 'error'], [null, 'warning']]); // without the pocket the two run through each other
+  assert.match(problems[0].text, /^"bud" could not be made 0.3 mm larger all round/);
+});
+
+test('groups are built after the pieces they have a pocket for', () => {
+  const step = (group, inner) => ({ group, type: inner ? 'pocket' : 'sphere', for: inner });
+  assert.deepEqual(groupOrder([step('b'), step(), step('a')]), ['b', '', 'a']);
+  assert.deepEqual(groupOrder([step(undefined, 'a'), step('a', 'b'), step('c'), step('b')]), ['b', 'a', '', 'c']);
+  assert.deepEqual(groupOrder([step('a', 'b'), step('b', 'a')]), ['b', 'a']);
+  assert.deepEqual(groupOrder([step('a', 'a'), step('b', 'gone')]), ['a', 'b']);
+});
+
 // A bud of 10 x 8 x 6 on the left, and the right one made from it. The copy comes first in the list.
 const buds = (copy = {}, more = []) => part([
   { id: 'right_bud', type: 'copy', group: 'right', of: 'left', mirror: 'X', ...copy },

@@ -1043,6 +1043,16 @@ test('a renamed size leaves words that are no sizes alone', () => {
   assert.equal(step('slit').depth, 'cut_2 + 1');
 });
 
+test('the group a pocket is for is not read as a size', () => {
+  const part = emptyPart();
+  for (const [param, value] of [['bud', 9], ['room', 0.3]]) applyLine(part, { param, value });
+  const pocket = { id: 'bud_pocket', type: 'pocket', for: 'bud', gap: 'room' };
+  assert.equal(applyLine(part, { feature: pocket }).changed, true);
+  assert.deepEqual([...paramsUsed(pocket, part)], ['room']);
+  const names = { sizes: new Map([['bud', 'bud_2'], ['room', 'room_2']]) };
+  assert.deepEqual(lineForPiece({ feature: pocket }, { steps: ['bud_pocket'], shared: [] }, part, names).line.feature, { ...pocket, gap: 'room_2' });
+});
+
 test('lines that change no shape pass for one piece, and broken ones reach applyLine as they are', () => {
   const { part, piece } = twoPieces();
   for (const line of [{ say: 'Spring' }, { note: 'Steel' }, { seen: [] }, { empty: [1] }, { ask: 'Turn it.' }, { stop: 'No.' }, { param: 'cos', value: 1 }, { feature: { id: 'x', type: 'blob' } }]) {

@@ -191,6 +191,15 @@ test('a sentence names pieces by step, label, group or what was seen', () => {
   assert.deepEqual(piecesNamed('the channel', emptyPart()), []);
 });
 
+test('a pocket goes with the body it cuts, and is no piece of its own', () => {
+  const part = build({ gap: 0.3 }, [
+    { id: 'pocket', type: 'pocket', for: 'bud', gap: 'gap' },
+    { id: 'case', type: 'extrude', depth: 20, shape: rect(30, 30) },
+    { id: 'ball', type: 'sphere', group: 'bud', d: 12 },
+  ]);
+  assert.deepEqual(piecesOf(part).map((p) => [p.id, p.steps]), [['case', ['pocket', 'case']], ['ball', ['ball']]]);
+});
+
 test('a named piece gets its best picture and its box there', () => {
   const boxed = (view, boxes) => (Object.assign(view.seen, { boxes }), view);
   const base = boxed(shot('bottom', ['base']), { base: [0, 0, 0.5, 0.5] });

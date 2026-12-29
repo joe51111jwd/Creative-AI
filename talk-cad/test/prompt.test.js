@@ -21,6 +21,12 @@ const stepsText = () => {
   return prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
 };
 
+test('Claude is told to make room for a piece with a pocket step', () => {
+  const pocket = stepsText().split('\n').find((l) => l.startsWith('pocket '));
+  assert.match(pocket, /\{"id":"bud_pocket","type":"pocket","for":"bud","gap":0\.3\}/);
+  assert.match(pocket, /whenever one piece sits in another, instead of a pocket built by hand/);
+});
+
 test('Claude is told to draw a gradual bend as one curve', () => {
   const path = stepsText().split('\n').find((l) => l.startsWith('{"kind":"path"'));
   assert.match(path, /\{"curve":\[\[u,v\],\[u,v\],\.\.\.\]\}/);

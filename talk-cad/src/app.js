@@ -144,7 +144,7 @@ const engine = createEngine({
     viewer.show(out, still || Boolean(document.querySelector('#joints input:active')), part.joints);
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
-      viewer.flash(meshes, ['hole', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
+      viewer.flash(meshes, ['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
     }
     const before = report?.problems ?? [];
     report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, problems: out.problems };
@@ -269,7 +269,7 @@ const panel = createPanel({
 const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => engine.build(s.part, ghosts, cause, still, theirs);
 
 const isError = (p) => p.level === 'error';
-const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
+const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 
 // A step's name as it reads inside a sentence, after "the".
 const nameInside = (f) => stepName(f).replace(/^(the|an?) /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());

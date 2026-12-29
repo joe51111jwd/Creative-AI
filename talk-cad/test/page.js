@@ -78,7 +78,8 @@ export function openPage(setUp, { build = true } = {}) {
     const clip = path.join(mkdtempSync(path.join(tmpdir(), 'talk-cad-')), 'camera.mjpeg');
     writeFileSync(clip, Buffer.concat([1, 2, 3, 4].flatMap((i) => Array(90).fill(readFileSync(`example/${i}.jpg`)))));
     // Drawn in software, one page keeps up to four cores busy, and beside other agents' tests it then misses its time limits.
-    const chip = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
+    // Films stay in software: the chip plays only a few at once, and a film that waits for it never starts.
+    const chip = process.platform === 'darwin' ? ['--use-angle=metal', '--disable-accelerated-video-decode', '--disable-accelerated-video-encode'] : [];
     // Without its GPU buffers off, the fake camera freezes on a Mac once it is also being filmed.
     browser = await chromium.launch({ args: [...chip, '--auto-accept-this-tab-capture', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-video-capture-use-gpu-memory-buffer', `--use-file-for-fake-video-capture=${clip}`] });
     const context = await browser.newContext({ viewport: { width: 1360, height: 850 } });

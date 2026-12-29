@@ -156,6 +156,6 @@ test('a piece they name goes along as a close cut of the picture that shows it',
   assert.deepEqual(size, [666, 374], 'its box in 1280 x 960, with some room around it');
   const other = await sentWith('this part is made of steel');
   assert.ok(!other.prompt.includes('as they showed it earlier'));
-  assert.equal(other.images, pictures.length - 1);
+  assert.equal(other.images, pictures.length - 2, 'neither the channel nor the model, which went along when they named it');
   assert.deepEqual(bench.errors, []);
 });

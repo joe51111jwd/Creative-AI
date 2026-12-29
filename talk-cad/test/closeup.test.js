@@ -182,3 +182,25 @@ test('a side without a close-up is sent once', async () => {
   assert.deepEqual(labels(look), ['A photo they just added.', MODEL, NEW]);
   assert.equal(look.images, 3);
 });
+
+test('the model goes along with words that say it is wrong or name one of its pieces, and with no others', async () => {
+  await idle();
+  bench.answers = [[{ say: 'Added a lid.' }, { feature: { id: 'lid', type: 'extrude', at: [0, 0, 10], depth: 4, shape: { kind: 'rect', w: 'w', h: 20 } } }]];
+  const sentWith = async (words) => {
+    const find = () => bench.asked.find((a) => a.prompt.split('NEW words:\n')[1]?.includes(words));
+    await speak(words);
+    await soon(find, `"${words}" is sent`);
+    await idle();
+    return find();
+  };
+  await sentWith('put a cover on top');
+  await soon(async () => (await steps()) === 2, 'the lid is there');
+  for (const words of ["that's wrong", 'the lid is too flat']) {
+    const request = await sentWith(words);
+    assert.equal(labels(request).filter((l) => l === MODEL).length, 1, words);
+    assert.match(labels(request)[0], /^The camera as they finished saying/);
+    assert.equal(request.images, labels(request).length);
+  }
+  assert.ok(!labels(await sentWith('add a hole here')).includes(MODEL));
+  assert.deepEqual(bench.errors, []);
+});

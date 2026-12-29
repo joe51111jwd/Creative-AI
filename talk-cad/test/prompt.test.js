@@ -277,6 +277,7 @@ test('Claude is told to stop repeating itself, and that words need no question',
 test('Claude is told what to do when they only say that something is wrong', () => {
   const prompt = buildPrompt({ part: emptyPart(), task: 'words' });
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /only say that something is wrong, compare what was changed last, .* correct the clearest difference, and if none can be seen \{"ask"\} which piece they mean/);
+  assert.match(prompt.slice(prompt.indexOf('---- NOW')), /When there is a MODEL picture, compare it with the photo/);
 });
 
 test('Claude is told to model a detail the person points out, and to leave chat alone', () => {

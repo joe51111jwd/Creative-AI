@@ -825,6 +825,12 @@ export function withoutStart(plain) {
   return plainWords(plain.replace(/^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so) )+/, ''));
 }
 
+// Whether a sentence says that something came out wrong: "the top is wrong", "that doesn't look right".
+// "Not right at the edge" and "not the right side" are about a place.
+export function saysWrong(text) {
+  return /\b(?:wrong|incorrect)\b|(?:\bnot|n't)(?: (?:look|looks|looking|seem|quite|really|at all|exactly|all))* (?:right|correct)\b(?! (?:side|hand|here|there|now|at|in|on|by|next|under|above|below|behind|beside)\b)/.test(plainWords(text));
+}
+
 // The working joints that "open it" means: the hinges, or the slides on a part that has nothing else, such as a drawer.
 export function jointsOpened(part) {
   const joints = workingJoints(part);

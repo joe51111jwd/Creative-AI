@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -761,7 +761,15 @@ async function pictures(task, said, shots) {
       break;
     }
   }
-  if (enough) return out;
+  if (enough) {
+    // To answer a complaint, or words about a piece it has made, Claude has to see its own model.
+    const about = task === 'words' && s.part.features.length && said.some((t) => saysWrong(t.text) || piecesNamed(t.text, s.part).length);
+    if (about && out.length < room && !engine.busy()) {
+      const model = await viewer.sheet(hasInside(s.part)).catch(() => null);
+      if (model) out.push({ blob: model, text: modelText(s.part), model: true });
+    }
+    return out;
+  }
   const quick = task === 'rough' || task === 'words';
   await (quick ? Promise.race([engine.settled(), wait(GLIMPSE)]) : engine.settled());
   const model = s.part.features.length && !engine.busy() ? await viewer.sheet(hasInside(s.part)) : null;

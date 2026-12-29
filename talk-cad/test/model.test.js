@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -696,6 +696,11 @@ test('the polite words around a command are taken off', () => {
     'No holes on this side': 'no holes on this side',
   };
   for (const [said, plain] of Object.entries(cases)) assert.equal(plainWords(said), plain, said);
+});
+
+test('a sentence that says something is wrong is told from one about a place', () => {
+  for (const said of ["That's wrong.", 'No, this is not right', 'That doesn’t look right.', 'The top is wrong', "It isn't quite right yet", 'the lid does not look correct']) assert.ok(saysWrong(said), said);
+  for (const said of ['Add a hole here', 'All right', 'The right side is flat', "It's not on the right side", "The hole is not right at the edge", 'That looks right']) assert.ok(!saysWrong(said), said);
 });
 
 test('a "no" or "wait" before a command is taken off', () => {

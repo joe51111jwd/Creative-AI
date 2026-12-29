@@ -3275,6 +3275,48 @@ export function takeOut(part, ids, groups = []) {
   return new Set(before.filter((v) => !left.has(v)).flatMap((v) => [...paramsUsed(v, part)]));
 }
 
+// Puts `v` from the list `old` into `list`, right after the nearest one before it that is still there.
+function intoPlace(list, old, v) {
+  const at = (id) => list.findIndex((x) => x.id === id);
+  const earlier = old.slice(0, old.indexOf(v)).findLast((x) => at(x.id) >= 0);
+  list.splice(earlier ? at(earlier.id) + 1 : 0, 0, clone(v));
+}
+
+// The part with what was taken out of it since it was `was`: { steps, groups } as removalNamed() finds them there, with the
+// sizes, joints, ties and moves that went along. A size that is still there keeps its value, and a tie to a piece that is gone stays out.
+// Null when a step or joint needs something that is gone, or when an id or group is in use again.
+export function putBackIn(part, was, { steps, groups }) {
+  const next = clone(part);
+  const without = clone(was);
+  takeOut(without, steps, groups);
+  const lists = ['features', 'joints', 'ties'];
+  const back = Object.fromEntries(lists.map((key) => [key, (was[key] ?? []).filter((v) => !without[key]?.some((w) => w.id === v.id))]));
+  if (lists.some((key) => back[key].some((v) => next[key]?.some((w) => w.id === v.id)))) return null;
+  if ([...next.features, ...(next.joints ?? [])].some((v) => groups.includes(v.group))) return null;
+
+  for (const f of back.features) intoPlace(next.features, was.features, f);
+  const before = (list, f) => list.slice(0, list.findIndex((x) => x.id === f.id));
+  const holds = (list, group) => list.some((f) => (f.group ?? '') === group);
+  const loses = (v, old, now) => [v.group ?? '', ...groupsIn(v)].some((group) => holds(old, group) && !holds(now, group));
+  if ([...back.features, ...back.joints].some((v) => loses(v, was.features, next.features))) return null;
+  if (back.features.some((f) => loses(f, before(was.features, f), before(next.features, f)))) return null; // a hole with no body left to cut
+  if (back.features.some((f) => f.outside && !next.features.some((x) => x.id === f.outside))) return null;
+  for (const f of next.features) if (steps.includes(f.id)) delete f.off;
+
+  if (back.joints.length) next.joints ??= [];
+  for (const j of back.joints) intoPlace(next.joints, was.joints, j);
+  const ties = back.ties.filter((t) => (t.joints ? t.joints.every((id) => next.joints?.some((j) => j.id === id)) : t.groups.every((group) => holds(next.features, group))));
+  if (ties.length) next.ties ??= [];
+  for (const t of ties) intoPlace(next.ties, was.ties, t);
+  for (const name of [...back.features, ...back.joints, ...ties].flatMap((v) => [...paramsUsed(v, was)])) {
+    if (!Object.hasOwn(next.params, name)) next.params[name] = clone(was.params[name]);
+  }
+  if (was.motion && same(without.motion, next.motion)) next.motion = clone(was.motion); // else it was changed since
+  fitLimits(next);
+  if (next.joints) fitMotion(next);
+  return next;
+}
+
 const WAY = '(?:to the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to the (?:front|back)';
 const MOVE = new RegExp(`^(?:move|shift|slide) the (?<name>.+?) (?:(?:by )?# (?<after>${WAY})|(?<before>${WAY}) (?:by )?#)$`);
 const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], down: [2, -1] }; // the axis, and which way along it

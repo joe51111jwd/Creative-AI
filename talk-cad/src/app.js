@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1186,6 +1186,31 @@ function removeNamed(names) {
   removeSteps(steps, `I removed ${theNames(names)} myself, which is these steps: ${list}. Do not add ${them} again unless I ask.`, groups);
 }
 
+// What "bring back the lid" returns when no step has that name now: { steps, groups, part: the one with them }, out of the
+// latest version of this part that they could be removed from. Null when there is none, or when they don't fit in any more.
+function removedBefore(names) {
+  if (!eachGone(names)) return null;
+  const was = past.slice(past.length - changesHere(past)).findLast((version) => removalNamed(names, version));
+  if (!was) return null;
+  const found = removalNamed(names, was);
+  const part = putBackIn(s.part, was, found);
+  return part && { ...found, part };
+}
+
+function returnNamed(names) {
+  const { steps, groups, part } = removedBefore(names);
+  const list = steps.map((id) => `"${stepName(part.features.find((f) => f.id === id))}"`).join(', ');
+  edit(() => {
+    s.part = part;
+    byHand(`I put ${theNames(names)} back myself, which is these steps: ${list}. Keep ${names.length > 1 ? 'them' : 'it'} unless I ask.`);
+    for (const r of inFlight()) {
+      steps.forEach((id) => r.removed.delete(id));
+      groups.forEach((group) => r.emptied.delete(group));
+    }
+  });
+  say(`T${theNames(names).slice(1)} ${names.length > 1 ? 'are' : 'is'} back.`);
+}
+
 function removeClicked() {
   const id = clickedStep();
   const { steps, groups } = removalOf([id], s.part);
@@ -1262,6 +1287,7 @@ const asList = (names) => names.join(' and the ');
 const allMove = (names) => jointsNamed(asList(names), s.part).length > 0;
 const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
 const eachNamed = (names) => names.every((name) => stepsNamed(name, s.part).length > 0);
+const eachGone = (names) => names.every((name) => !stepsNamed(name, s.part).length);
 const liftedNamed = (names) => names.flatMap((name) => outNamed(name, s.part, viewer.out));
 const canReturn = (names) => eachNamed(names) && (allNamed(names).some((f) => f.off) || names.every((name) => liftedNamed([name]).length > 0));
 // A pattern for the table of commands that finds the pieces listed after `start`.
@@ -1305,6 +1331,7 @@ const COMMANDS = [
   [pieces(/^(?:show|unhide) the /, (names) => eachNamed(names) && allNamed(names).some((f) => f.off)), onScreen((names) => hideSteps(allNamed(names), false, names))], // else "show the back" turns the view
   [/^bring (?:everything back|back everything)$/, onScreen(() => returnPieces(s.part.features, viewer.out)), () => viewer.out.length > 0 || s.part.features.some((f) => f.off)],
   [{ exec: (words, text) => piecesBrought(words, text, canReturn) }, onScreen((names) => returnPieces(allNamed(names), liftedNamed(names), names))],
+  [{ exec: (words, text) => piecesBrought(words, text, (names) => removedBefore(names) !== null) }, onScreen(returnNamed)],
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
   [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],

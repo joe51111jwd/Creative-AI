@@ -36,6 +36,41 @@ test('"remove the lid" takes the lid and its hinge out at once, and one Undo bri
   assert.equal(wordsSent(), sent, 'none of it went to Claude');
 });
 
+test('"bring back the lid" returns it with its hinge and keeps the changes since, and one Undo takes only the lid away', async () => {
+  bench.answers = [[{ param: 'wall', value: 3, unit: 'mm', source: 'user', label: 'Wall' }, block('body', 'wall + 27')]];
+  await speak('The wall is part of its height.');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.wall);
+  await idle();
+  const [before, sent] = [await part(), wordsSent()];
+  await speak('Remove the lid.');
+  await dimsAre(...WITHOUT);
+  await speak('Make the wall 4 mm');
+  await dimsAre('60 mm', '40 mm', '31 mm');
+  const without = await part();
+  await speak('Bring back the lid.');
+  await saidIs('The lid is back.');
+  await dimsAre(...WITH);
+  const now = await part();
+  assert.deepEqual([now.features, now.joints, now.motion, now.params.lid_h], [before.features, before.joints, before.motion, before.params.lid_h]);
+  assert.equal(now.params.wall.value, 4);
+  await speak('Undo.');
+  await dimsAre('60 mm', '40 mm', '31 mm');
+  assert.deepEqual(await part(), without);
+  await speak('Bring the lid back');
+  await dimsAre(...WITH);
+  assert.equal(wordsSent(), sent, 'none of it went to Claude');
+
+  bench.answers = [[{ wait: 2500 }, block('cover', 6, { group: 'lid', at: [0, 0, 30] })]];
+  await speak('The lid is thicker than that.');
+  for (let i = 0; i < 300 && wordsSent() === sent; i++) await new Promise((ok) => setTimeout(ok, 50));
+  await speak('Remove the lid');
+  await dimsAre('60 mm', '40 mm', '31 mm');
+  await speak('Bring back the lid');
+  await dimsAre('60 mm', '40 mm', '36 mm');
+  await idle();
+  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I put the lid back myself, which is these steps: "cover"/);
+});
+
 test('an answer on its way does not bring the lid back', async () => {
   const from = wordsSent();
   bench.answers = [[{ wait: 1500 }, cover, block('rim', 6, { group: 'lid', at: [0, 0, 30] }), hinge, motion, block('body', 25)]];

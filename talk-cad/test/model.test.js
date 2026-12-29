@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3920,6 +3920,72 @@ test('a group is taken out with its joint, and the ties and moves that need them
   assert.deepEqual(p.joints.map((j) => j.id), ['arm_hinge', 'leg_hinge']);
   assert.deepEqual(p.ties.map((t) => t.id), ['legs']);
   assert.deepEqual(p.motion.moves, [{ joint: 'arm_hinge', to: 40, s: 1 }]);
+});
+
+// A case with a lid and an arm that are geared together. `out` is the part without the pieces named, and `back` puts them in again.
+function caseWithLid() {
+  const step = (id, group, h, more) => ({ id, ...(group && { group }), type: 'cylinder', d: 5, h, ...more });
+  const joint = (id, group, max) => ({ id, group, axis: '+X', at: [0, 0, 0], min: 0, max, now: 0 });
+  const p = emptyPart();
+  for (const [param, value, unit] of [['wall', 3, 'mm'], ['lid_h', 4, 'mm'], ['lid_max', 80, 'deg']]) applyLine(p, { param, value, unit });
+  for (const feature of [step('body', '', 'wall'), step('cover', 'lid', 'lid_h + wall'), step('knob', 'lid', 6), { id: 'hole', type: 'hole', d: 'wall' }, step('arm', 'arm', 9)]) applyLine(p, { feature });
+  for (const j of [joint('lid_hinge', 'lid', 'lid_max'), joint('arm_hinge', 'arm', 90)]) applyLine(p, { joint: j });
+  applyLine(p, { tie: { id: 'gears', joints: ['lid_hinge', 'arm_hinge'], ratio: 1 } });
+  applyLine(p, { motion: { id: 'round', moves: [{ joint: 'lid_hinge', to: 80 }, { joint: 'arm_hinge', to: 40 }] } });
+  const out = (part, ...names) => {
+    const [left, { steps, groups }] = [clone(part), removalNamed(names, part)];
+    dropGuesses(left, takeOut(left, steps, groups));
+    return left;
+  };
+  const back = (part, was, ...names) => putBackIn(part, was, removalNamed(names, was));
+  return { p, out, back };
+}
+
+test('a piece that was removed comes back as it was, and what was changed since stays', () => {
+  const { p, out, back } = caseWithLid();
+  const now = out(p, 'lid');
+  assert.deepEqual([now.features.map((f) => f.id), Object.keys(now.params), now.joints.length, now.ties], [['body', 'hole', 'arm'], ['wall'], 1, undefined]);
+  assert.deepEqual(back(now, p, 'lid'), { ...p, params: { wall: p.params.wall, lid_h: p.params.lid_h, lid_max: p.params.lid_max } });
+
+  applyLine(now, { param: 'wall', value: 4, source: 'user' });
+  applyLine(now, { feature: { id: 'foot', type: 'cylinder', d: 8, h: 2 } });
+  const untouched = clone(now);
+  const both = back(now, p, 'lid');
+  assert.deepEqual(now, untouched, 'the part given is not changed itself');
+  assert.equal(both.params.wall.value, 4);
+  assert.deepEqual(both.features.map((f) => f.id), ['body', 'cover', 'knob', 'hole', 'arm', 'foot']);
+  assert.deepEqual([both.joints, both.ties, both.motion], [p.joints, p.ties, p.motion]);
+
+  const hidden = clone(p);
+  hidden.features[1].off = true;
+  assert.equal(back(out(hidden, 'lid'), hidden, 'lid').features[1].off, undefined, 'it is to be seen again');
+  assert.deepEqual(back(out(p, 'knob'), p, 'knob'), p, 'one step of a piece');
+  assert.deepEqual(back(out(p, 'lid', 'arm'), p, 'lid', 'arm').features, p.features, 'two pieces');
+});
+
+test('a piece goes behind the nearest earlier step that is left, and without a tie to one that is gone', () => {
+  const { p, out, back } = caseWithLid();
+  const now = out(out(p, 'lid'), 'arm');
+  const armOnly = back(now, p, 'arm');
+  assert.deepEqual(armOnly.features.map((f) => f.id), ['body', 'hole', 'arm']);
+  assert.deepEqual([armOnly.joints.map((j) => j.id), armOnly.ties], [['arm_hinge'], undefined]);
+  const noBody = { ...now, features: now.features.filter((f) => f.id === 'foot') };
+  assert.deepEqual(back(noBody, p, 'lid').features.map((f) => f.id), ['cover', 'knob']);
+});
+
+test('a piece does not come back when it needs what is gone, or when its name is in use again', () => {
+  const { p, out, back } = caseWithLid();
+  const now = out(p, 'lid');
+  const add = (part, ...lines) => lines.reduce((all, line) => (applyLine(all, line), all), clone(part));
+  assert.equal(back(add(now, { feature: { id: 'knob', type: 'sphere', d: 4 } }), p, 'lid'), null, 'a step with that id');
+  assert.equal(back(add(now, { feature: { id: 'flap', group: 'lid', type: 'sphere', d: 4 } }), p, 'lid'), null, 'a group with that name');
+  assert.equal(back(add(now, { joint: { id: 'lid_hinge', group: 'door', axis: '+X', at: [0, 0, 0], max: 90 } }), p, 'lid'), null, 'a joint with that id');
+  assert.equal(back(now, p, 'knob'), null, 'the piece it is on is gone');
+  assert.equal(back(add(out(p, 'hole'), { remove: 'body' }), p, 'hole'), null, 'nothing is left to cut the hole in');
+  const carried = add(p, { joint: { ...p.joints[0], on: 'arm' } });
+  assert.equal(back(out(out(carried, 'lid'), 'arm'), carried, 'lid'), null, 'what carries it is gone');
+  const copied = add(p, { feature: { id: 'twin', group: 'twin', type: 'copy', of: 'arm' } });
+  assert.equal(back(out(out(copied, 'twin'), 'arm'), copied, 'twin'), null, 'what it is a copy of is gone');
 });
 
 test('"open it" means the hinges, or the slides when there is no hinge, and a named slide always moves', () => {

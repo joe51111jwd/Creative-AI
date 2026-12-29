@@ -380,6 +380,39 @@ test('a size is changed at once when only general words of its label are left ou
   assert.equal(quickEdit('the width is 60', full).param, 'a', 'a label that matches in full wins');
 });
 
+test('a fraction word without a unit is not read as a size', () => {
+  const p = withParams({ w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' }, t: { label: 'Slot', value: 0.5, unit: 'in', source: 'guess' } });
+  for (const said of ['half', 'a half', 'a third', 'a quarter', 'two thirds', 'three quarters']) {
+    for (const unit of ['mm', 'in']) {
+      assert.equal(quickEdit(`make the overall width ${said}`, p, unit), null, said);
+      assert.equal(quickEdit(`make the width ${said}`, p, unit), null, said);
+      assert.equal(quickEdit(`make it ${said}`, p, unit, ['t']), null, `${said} as an answer`);
+    }
+  }
+  const edit = (...args) => {
+    const line = quickEdit(...args);
+    return line && [line.param, line.value, line.unit];
+  };
+  assert.deepEqual(edit('make the overall width half an inch', p), ['w', 0.5, 'in']);
+  assert.deepEqual(edit('make it three quarters of an inch', p, 'mm', ['t']), ['t', 0.75, 'in']);
+  assert.deepEqual(edit('make the slot 3/8', p, 'in'), ['t', 0.375, 'in']);
+  assert.deepEqual(edit('3/8', p, 'in', ['t']), ['t', 0.375, 'in']);
+  assert.deepEqual(edit('the width is forty and a half', p), ['w', 40.5, 'mm']);
+});
+
+test('a question about a size does not change it', () => {
+  const p = withParams({ w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' }, t: { label: 'Wall thickness', value: 4, unit: 'mm', source: 'guess' } });
+  for (const said of ['is the width 40', 'is the wall 5 millimetres', 'Is the overall width 40?', 'are the wall thickness 5', 'does the width measure 40', 'what if the width is 40', 'should the width be 45', 'okay, is the width 45', 'Okay. So, should the wall be 5 mm']) {
+    assert.equal(quickEdit(said, p), null, said);
+  }
+  assert.equal(quickEdit('is it 12.5', p, 'mm', ['w']), null);
+  assert.equal(quickEdit('so is it 45 mm', p, 'mm', ['w']), null);
+  assert.equal(quickEdit('the width is 45', p).value, 45);
+  assert.equal(quickEdit('okay so the width should be 45', p).value, 45);
+  assert.equal(quickEdit('should be 45', p, 'mm', ['w']).value, 45);
+  assert.equal(quickEdit('it is 42.5', p, 'mm', ['w']).value, 42.5);
+});
+
 // Gives one size of a guessed plate, 170 mm long, and returns the part and the sizes that were scaled along.
 function give(name, value, unit = 'mm', change = {}) {
   const guess = (value, unit = 'mm') => ({ label: 'x', value, unit, source: 'guess' });

@@ -636,18 +636,27 @@ export function typedSize(text, { decimalComma = false } = {}) {
 
 const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));
 
+// "Is the width 40", "okay, so should the wall be 5". Other question words are no filler, so they go to Claude anyway.
+// "Should be 40" is no question.
+const QUESTION = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )*(?:is|are|should(?! be)) /;
+
+// "Half", "two thirds", but not "two and a half" or "3/8".
+const onlyFraction = (said) => said.some((t) => Object.hasOwn(DENOM, t)) && !said.includes('and');
+
 // Label words that people leave out when they speak.
 const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
 
 // "make the wall thickness 4 mm" can be applied on the spot when it names
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
-// that is near the present size. Anything richer goes to Claude.
+// that is near the present size. Anything richer goes to Claude, and so do a
+// question and a "half" without a unit, which may mean half of the present size.
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
+  if (QUESTION.test(w.join(' ')) || (!unit && onlyFraction(w.slice(from, to)))) return null;
   const rest = w.filter((t, i) => (i < from || i >= to) && !FILLER.has(t));
   if (!rest.length) return asked.length === 1 ? answer(asked[0], value, unit, part, fallbackUnit) : null;
   const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);

@@ -2695,7 +2695,7 @@ test('a size is set at once from another one of the same kind', () => {
 
   const toClaude = [
     'make the lid as thick as the wall?', 'is the lid as thick as the wall', 'should the lid be the same thickness as the wall', 'why is the lid as thick as the wall', // questions
-    'make the wall twice as thick as the lid', 'make the wall half as thick as the lid', 'make the lid 2 mm as thick as the wall', 'make the lid as thick as the wall plus 1 mm', 'make the lid as thick as 2 walls', // a number
+    'make the lid 2 mm as thick as the wall', 'make the lid as thick as the wall plus 1 mm', 'make the lid as thick as 2 walls', // a number
     'make the lid almost as thick as the wall', 'make the lid nearly the same thickness as the wall', 'make the lid about as thick as the wall', 'make the lid at least as thick as the wall', 'the lid is not as thick as the wall', "don't make the lid as thick as the wall",
     'make the post as thick as the wall', 'make the lid as thick as the post', 'make the wall as wide as the length', 'make the lid as thick as possible', 'make it as thick as the wall', 'make the lid as thick as it is now', // no known size
     'make the lid width as thick as the wall', 'make the lid as wide as the tilt angle', 'make the lid as thick as the wall is wide', // another kind
@@ -2720,12 +2720,14 @@ test('one overall size is set at once from another on "make it as wide as it is 
     ['make it as tall as it is wide', 'h', 80],
     ['the part should be as high as it is long', 'h', 150],
     ['make the whole thing as long as it is tall', 'l', 40],
+    ['make it twice as wide as it is long', 'w', 300],
+    ['make it 20 mm wider than it is long', 'w', 170],
   ];
   for (const [said, param, value] of cases) {
     const { label } = p.params[param];
     for (const shown of ['mm', 'in']) assert.deepEqual(quickEdits(said, p, shown), [{ param, value, unit: 'mm', source: 'said', label }], said);
   }
-  const toClaude = ['make it as wide as it is long?', 'is it as wide as it is long', 'it is not as wide as it is long', "don't make it as wide as it is long", 'make it twice as wide as it is long', 'make it almost as wide as it is long',
+  const toClaude = ['make it as wide as it is long?', 'is it as wide as it is long', 'it is not as wide as it is long', "don't make it as wide as it is long", 'make it almost as wide as it is long',
     'make it as wide as it is wide', 'make it as wide as it is now', 'make it as wide as it is deep', 'make it as big as it is long', 'make it as wide as it is heavy', 'make it as wide as it is long and tall',
     'make it as wide as the lid is long', 'make the lid as wide as it is long', 'make it as wide as it is long plus 5 mm'];
   for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
@@ -8835,7 +8837,7 @@ test('a size of an arm changes at once by the name of its piece when its label s
     assert.deepEqual(quickEdits(said, arm), [{ param: 'fore_len', value: 120, unit: 'mm', source: 'guess', label: 'Elbow to wrist pivot' }], said);
   }
   assert.deepEqual(edit('make the upper arm as long as the forearm'), [['upper_len', 100]]);
-  for (const said of ['make the forearm as long as the base', 'make the forearm as wide as the upper arm', 'make the forearm as long as the forearm', 'make the forearm as long as the upper arm?', 'make the forearm twice as long as the upper arm', 'make a forearm as long as the upper arm', 'make the forearm as big as the upper arm']) assert.equal(edit(said), null, said);
+  for (const said of ['make the forearm as long as the base', 'make the forearm as wide as the upper arm', 'make the forearm as long as the forearm', 'make the forearm as long as the upper arm?', 'make a forearm as long as the upper arm', 'make the forearm as big as the upper arm']) assert.equal(edit(said), null, said);
   for (const said of ['make the arm longer', 'make the upper arm bigger', 'make the upper arm wider', 'make the upper arm bracket longer', 'make the upper horn longer', 'is the upper arm 150 mm long?', 'make the upper arm 10 mm higher']) assert.equal(edit(said), null, said);
 
   const follows = { ...arm, features: [...arm.features, block('cover', [0, 80, 0], 20, 5, 'upper_len')] };
@@ -8844,6 +8846,50 @@ test('a size of an arm changes at once by the name of its piece when its label s
   const twoSizes = { ...arm, params: { ...arm.params, end: guess('Elbow margin', 36) }, features: arm.features.map((f) => (f.group === 'upper' ? { ...f, shape: { ...f.shape, len: 'upper_len+end' } } : f)) };
   assert.equal(editsOf(twoSizes)('make the upper arm longer'), null, 'either size makes it longer');
   assert.equal(editsOf(twoSizes)('make the forearm as long as the upper arm'), null, 'which size is its length?');
+});
+
+test('a piece gets a length from another one at once by a difference or a share', () => {
+  const link = (group, z, len, w) => block(`${group}_link`, [0, 0, z], len, w, 'plate_t', { group });
+  const arm = {
+    ...emptyPart(),
+    name: 'Robot arm',
+    params: { upper_len: guess('Shoulder to elbow', 120), fore_len: guess('Elbow to wrist', 90), plate_t: guess('Arm plate thickness', 4) },
+    features: [link('upper', 0, 'upper_len+30', 30), link('fore', 50, 'fore_len', 30)],
+  };
+  const named = withParams({ upper_len: guess('Upper arm length', 120), fore_len: guess('Forearm length', 90) });
+  const cases = [
+    ['20 mm shorter than', 100], ['2 cm shorter than', 100], ['20 shorter than', 100], ['20 mm longer than', 140], ['an inch longer than', 145.4],
+    ['half as long as', 60], ['twice as long as', 240], ['two thirds as long as', 80], ['80 percent as long as', 96],
+    ['80 percent of', 96], ['80% of', 96], ['half', 60], ['10 percent longer than', 132], ['10% shorter than', 108], ['a quarter longer than', 150],
+  ];
+  for (const part of [arm, named]) {
+    for (const [said, value] of cases) assert.deepEqual(editsOf(part)(`make the forearm ${said} the upper arm`), [['fore_len', value]], said);
+    assert.deepEqual(editsOf(part)('Okay, the forearm should be 20 mm shorter than the upper arm please.'), [['fore_len', 100]]);
+    for (const said of ['130 mm shorter than', '120 mm shorter than', '100 percent shorter than', 'shorter than', '20 degrees shorter than', 'two times longer than', 'half longer than', '3 as long as', '20 mm as long as', '20 mm of', '20 mm bigger than', '20 mm higher than', '20 mm wider than', 'twice as big as', 'half as wide as']) {
+      assert.equal(editsOf(part)(`make the forearm ${said} the upper arm`), null, said);
+    }
+    for (const said of ['make the forearm 20 mm shorter than the tail', 'make the tail half as long as the upper arm', 'make the forearm 80 percent of the tail', 'make the forearm 20 mm shorter than the forearm', 'make the forearm 20 mm shorter than it is now', 'make the forearm 20 mm shorter than the upper arm?', 'is the forearm 20 mm shorter than the upper arm', 'make the forearm 20 mm shorter than the upper arm and the base']) {
+      assert.equal(editsOf(part)(said), null, said);
+    }
+  }
+  const [line] = quickEdits('make the forearm 1 shorter than the upper arm', arm, 'in');
+  assert.deepEqual(line, { param: 'fore_len', value: 94.6, unit: 'mm', source: 'guess', label: 'Elbow to wrist' }, 'a bare number is in the unit on screen');
+
+  const wide = { ...arm, params: { ...arm.params, upper_w: guess('Side to side', 30) }, features: [link('upper', 0, 'upper_len+30', 'upper_w'), arm.features[1]] };
+  assert.equal(editsOf(wide)('make the forearm 80 percent of the upper arm'), null, 'its length or its width');
+  assert.deepEqual(editsOf(wide)('make the forearm half as long as the upper arm'), [['fore_len', 60]]);
+
+  const box = withParams({ a: guess('Lid width', 40), b: guess('Slot width', 20), t: guess('Lid thickness', 3), u: guess('Wall thickness', 2), h: guess('Post height', 50), i: guess('Base height', 30), l: guess('Base length', 200), k: guess('Rail length', 80) });
+  for (const [said, line] of [
+    ['make the lid 5 mm wider than the slot', ['a', 25]],
+    ['make the slot 5 mm narrower than the lid', ['b', 35]],
+    ['make the lid 1 mm thicker than the wall', ['t', 3]],
+    ['make the wall half as thick as the lid', ['u', 1.5]],
+    ['make the post 20 mm taller than the base', ['h', 50]],
+    ['make the post 5 mm shorter than the base', ['h', 25]],
+    ['make the rail 5 mm shorter than the base', ['k', 195]],
+  ]) assert.deepEqual(editsOf(box)(said), [line], said);
+  for (const said of ['make the base 5 mm shorter than the post', 'make the rail 5 mm shorter than the post', 'make the lid 80 percent of the slot']) assert.equal(editsOf(box)(said), null, said);
 });
 
 test('increase, reduce, decrease and extend change the one size of a piece at once', () => {

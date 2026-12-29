@@ -3644,8 +3644,9 @@ function sizesOfThing(spoken, part, fallbackUnit) {
 
 // The sentences that give a size by another one, with # for a number: "make the width the same as the height",
 // "the width equals the height", "make the width half the length", "set the length to two times the width",
-// "make the lid as thick as the wall", "make the lid the same thickness as the wall".
-const AS_OTHER = /^(?:(?:(?:make|set|change) (?<made>.+?)(?: to| should be)?|(?<told>.+?) (?:is|are|should be))(?: (?:now|also|just|exactly))* (?:(?:the )?same as|equal to|as (?<word>\w+) as|(?:the )?same (?<kind>\w+) as|# (?:(?<times>times) |(?<percent>percent) of |of )?(?=the |its ))|(?<equal>.+?) (?:equals|should equal)) ?(?<other>.+)$/;
+// "make the lid as thick as the wall", "make the lid the same thickness as the wall", "make the arm half as long as the post",
+// "make the arm 20 mm shorter than the post", "make the arm 80 percent of the post".
+const AS_OTHER = /^(?:(?:(?:make|set|change) (?<made>.+?)(?: to| should be)?|(?<told>.+?) (?:is|are|should be))(?: (?:now|also|just|exactly))* (?:(?:the )?same as|equal to|(?:the )?same (?<kind>\w+) as|(?:# (?:(?<times>times) |(?<percent>percent) )?)?(?:as (?<word>\w+) as|(?<than>(?:less )?\w+) than|(?<=# (?:times |percent )?)(?:of )?(?=the |its )))|(?<equal>.+?) (?:equals|should equal)) ?(?<other>.+)$/;
 const NOT_ONE = /(?:^| )(?:and|about|should)(?: |$)/; // more than one size, or not just that size
 
 // The one size with this name, of which only "overall" may be left out, or null.
@@ -3661,8 +3662,9 @@ function sizeCalled(labels, piece, kinds = null) {
   return fits.length === 1 ? { named, meant: fits[0] } : null;
 }
 
-// The kinds of size that "as thick as" or "the same thickness as" is about. None for "as big as" or "the same colour as".
-function kindsCompared({ word, kind }) {
+// The kinds of size that "as thick as", "thicker than" or "the same thickness as" is about. None for "as big as" or "the same colour as".
+function kindsCompared({ word, than, kind }) {
+  if (than) return [GROWS, SHRINKS].find((table) => Object.hasOwn(table, than))?.[than] ?? [];
   if (word) return Object.hasOwn(TOO_MUCH, word) ? TOO_MUCH[word] : [];
   return KINDS.has(kind) ? [kind] : [];
 }
@@ -3671,10 +3673,10 @@ function kindsCompared({ word, kind }) {
 const IT_IS = /^(?<whole>.+?)(?: is|'s) (?<word>\w+)$/;
 
 // The two overall sizes in "make it as wide as it is long", or null when it is about anything but the whole part.
-function overallCompared(labels, { made, told, other, word }, asked) {
-  const than = IT_IS.exec(other)?.groups;
-  if (!word || !than || !WHOLE_PART.has(made ?? told) || !WHOLE_PART.has(than.whole)) return null;
-  const [first, second] = [[word, asked], [than.word, []]].map(([w, of]) => overallMeant(labels, kindsCompared({ word: w }), of));
+function overallCompared(labels, { made, told, other, word, than }, asked) {
+  const it = IT_IS.exec(other)?.groups;
+  if (!(word || than) || !it || !WHOLE_PART.has(made ?? told) || !WHOLE_PART.has(it.whole)) return null;
+  const [first, second] = [[{ word, than }, asked], [{ word: it.word }, []]].map(([said, of]) => overallMeant(labels, kindsCompared(said), of));
   return first && second && [{ named: [], meant: first }, { named: [], meant: second }];
 }
 
@@ -3711,33 +3713,70 @@ function withSizeOfPiece(piece, kinds, part) {
   return (steps.length && withDrawnSize(name, steps, drawn, part)) || part;
 }
 
+// The sizes of these kinds that the names of two pieces mean, with the labels they were found in. "The forearm" may have its
+// length under another name, such as "Elbow to wrist". Without `otherKinds` the second name says itself which size it is.
+function sizesCompared(piece, other, kinds, otherKinds, part) {
+  const find = (known, name, of) => sizeCalled(labelled(known), name, of);
+  let known = !kinds || find(part, piece, kinds) ? part : withSizeOfPiece(piece, kinds, part);
+  const ofFirst = find(known, piece, kinds)?.meant[2] ?? [];
+  // "Shorter" is about the length of both or the height of both.
+  const lying = ['length', 'height'].filter((kind) => otherKinds?.includes(kind) && ofFirst.includes(kind));
+  const secondKinds = lying.length ? lying : otherKinds;
+  if (secondKinds && !find(known, other, secondKinds)) known = withSizeOfPiece(other, secondKinds, known);
+  const labels = labelled(known);
+  return { labels, first: sizeCalled(labels, piece, kinds), second: sizeCalled(labels, other, secondKinds) };
+}
+
+// The same part with the length of "the forearm" called just "forearm", or as it is when another size of it may be meant.
+function withLengthOfPiece(piece, part) {
+  const name = piece.startsWith('the ') ? pieceWords(piece) : [];
+  if (!name.length) return part;
+  const steps = stepsOfPiece(name, part);
+  if (steps.length) return withOnlySize(name, steps, part) ?? part;
+  const [param, p, label] = onlySizeOf(labelled(part), name) ?? [];
+  return label?.includes('length') ? { ...part, params: { ...part.params, [param]: { ...p, label: name.join(' ') } } } : part;
+}
+
+// What "20 mm shorter than", "10 percent longer than" or "half as long as" makes of a length or other size `now`, in its base
+// unit, or null when the amount is not clear. `w` holds the words of the sentence.
+function comparedValue(now, size, { times, percent, than }, w, fallbackUnit) {
+  if (!size) return than ? null : now; // "shorter than the upper arm"
+  const { value, unit, from, to } = size;
+  const said = w.slice(from, to);
+  if (!than) return unit || (!times && !percent && value >= 1) ? null : now * (percent ? value / 100 : value); // "10 the length"
+  if (times) return null; // "two times longer" may be twice or three times as long
+  const way = Object.hasOwn(GROWS, than) ? 1 : -1;
+  if (percent) return now * (1 + (way * value) / 100);
+  if (!unit && isShare(said, fallbackUnit)) return value === 0.5 ? null : now * (1 + way * value); // "half longer" as in changedBy()
+  if (unit ? !Object.hasOwn(MM, unit) : (fallbackUnit === 'mm' && workshopFraction(said)) || (saysHundreds(w, from) && !HUNDREDS_IN.has(fallbackUnit))) return null;
+  return now + way * toBase(value, unit ?? fallbackUnit);
+}
+
 // "Make the width half the length" as the line for the width, worked out once from the length as it is now, or null when
 // either name does not fit exactly one size or they are not of the same kind.
-function sizeByOther(text, part, asked) {
+function sizeByOther(text, part, fallbackUnit, asked) {
   if (text.includes('?')) return null;
   const { words: w, sizes } = readSizes(asStatement(text).replace(/\btwice\b/g, 'two times').replace(/\b(double|triple)(?= (?:the|its) )/g, (verb) => `${TIMES[verb]} times`));
   const [size] = sizes;
-  if (sizes.length > 1 || size?.unit || QUESTION.test(w.join(' '))) return null;
+  if (sizes.length > 1 || QUESTION.test(w.join(' '))) return null;
   const found = AS_OTHER.exec(bareSentence(size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w))?.groups;
-  if (!found || (size && !found.times && !found.percent && size.value >= 1)) return null; // "10 the length"
-  const kinds = found.word || found.kind ? kindsCompared(found) : null;
-  if (kinds && (size || !kinds.length)) return null; // "twice as thick as the base"
+  if (!found) return null;
+  const kinds = found.word || found.than || found.kind ? kindsCompared(found) : null;
+  if (kinds && !kinds.length) return null;
   const piece = found.made ?? found.told ?? found.equal;
+  if (MAY_MOVE.has(found.than) && !piece.split(' ').includes('height')) return null; // "20 mm higher than the shelf"
   // "As wide as the length" says itself which size of the other thing it is.
   const otherKinds = found.other.split(' ').some((t) => SIZE_KINDS.has(t)) ? null : kinds;
   let labels = labelled(part);
-  let [first, second] = overallCompared(labels, found, asked) ?? [sizeCalled(labels, piece, kinds), sizeCalled(labels, found.other, otherKinds)];
-  if (kinds && !(first && second)) {
-    // "The forearm" may have its length under another name, such as "Elbow to wrist".
-    const named = first ? part : withSizeOfPiece(piece, kinds, part);
-    labels = labelled(second || !otherKinds ? named : withSizeOfPiece(found.other, otherKinds, named));
-    [first, second] = [sizeCalled(labels, piece, kinds), sizeCalled(labels, found.other, otherKinds)];
-  }
+  let [first, second] = overallCompared(labels, found, asked) ?? [];
+  if (!first) ({ labels, first, second } = sizesCompared(piece, found.other, kinds, otherKinds, part));
+  // "80 percent of the upper arm" is about the lengths when the two have no other size.
+  if (size && !kinds && !first && !second) ({ labels, first, second } = sizesCompared(piece, found.other, null, null, withLengthOfPiece(found.other, withLengthOfPiece(piece, part))));
   if (!first || !second || first.meant === second.meant) return null;
   const [[, p], [, other]] = [first.meant, second.meant];
   if (!sameKind(p, other) || mayShareThing(labels, first, second)) return null;
-  const factor = size ? size.value / (found.percent ? 100 : 1) : 1;
-  const changed = changedLine(first.meant, (toBase(other.value, other.unit) * factor) / toBase(1, p.unit));
+  const value = comparedValue(toBase(other.value, other.unit), size, found, w, fallbackUnit);
+  const changed = value === null ? null : changedLine(first.meant, value / toBase(1, p.unit));
   const line = changed && { ...changed, label: withoutScrew(part.params[changed.param].label) };
   // Worked out from a guess it is no measurement, and as one it would scale the other guesses, also the one it came from.
   return line && other.source !== 'guess' ? { ...line, source: 'said' } : line;
@@ -4029,7 +4068,8 @@ function editByValue(spoken, part, shownIn) {
 
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes(), and "the slot is 6 by 40" by sizesOfThing().
-// "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
+// "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther(),
+// and so are "20 mm shorter than the post" and "half as long as the post".
 // "Swap the length and the width" is read by swappedSizes().
 // "The inside wall height" is the "Wall height (inside)", see readWithNotes().
 // "The width and height are both 50" is read by sameForEach().
@@ -4070,7 +4110,7 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   if (overall) return overall;
   const ofThing = sizesOfThing(text, part, fallbackUnit);
   if (ofThing) return ofThing;
-  const byOther = sizeByOther(said, part, asked); // a typed "length = width" may be meant to hold from then on
+  const byOther = sizeByOther(said, part, fallbackUnit, asked); // a typed "length = width" may be meant to hold from then on
   if (byOther) return [byOther];
   const swapped = swappedSizes(said, part);
   if (swapped) return swapped;

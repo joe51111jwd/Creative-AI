@@ -4,7 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resend } from '../scripts/resend.mjs';
-import { GUIDE } from '../src/prompt.js';
+import { loadKernel } from './load-kernel.js';
+import { movementText } from '../src/movement.js';
+import { GUIDE, buildPrompt } from '../src/prompt.js';
+import { modelText } from '../src/model.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-resend-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -98,6 +101,71 @@ test('at most four runs go at a time', async () => {
   const { runs } = await resend({ folder, numbers: ['004'], runs: 6, out: path.join(dir, 'many'), ask, openSheet });
   assert.equal(runs.length, 6);
   assert.ok(most <= 4, `${most} at once`);
+});
+
+const movement = path.join(dir, 'movement-00-12.0.jpg');
+writeFileSync(movement, 'six frames');
+
+const HINGE = { id: 'arm_turn', group: 'arm', axis: '+Y', at: [-30, 0, 0], min: 0, max: 40, now: 10 };
+const SLIDE = { id: 'tray_slide', type: 'slide', group: 'tray', axis: '-X', min: 0, max: 25, now: 0 };
+const moving = { ...part, features: [box('arm', { group: 'arm' }), box('tray', { group: 'tray', at: [0, 0, -30] })], joints: [HINGE] };
+const [CAMERA, MODEL] = request.pictures;
+save('007', { ...request, part: moving, pictures: [CAMERA, { ...CAMERA, text: 'A closer cut of that same picture, around the part, for small details.' }, { ...CAMERA, text: 'The arm, as they showed it earlier.' }, MODEL] });
+save('008', { ...request, pictures: [CAMERA, ...Array(5).fill({ ...CAMERA, text: 'Another side of the part.' })] });
+
+test('without a movement exactly the saved request goes out, and no joints are told', async () => {
+  const { ask, asked } = standIn([{ say: 'Fine.' }]);
+  const { text, runs } = await resend({ folder, numbers: ['004'], runs: 1, out: path.join(dir, 'plain'), ask, openSheet });
+  const report = (await loadKernel()).build(part, { fine: true });
+  const { talk, unfinished, task, lastAsk, asks, units } = request;
+  assert.equal(asked[0].prompt, buildPrompt({ part, talk, unfinished, pictures: [CAMERA.text, modelText(part)], report, task, lastAsk, asks, units }));
+  assert.deepEqual(asked[0].images, [base64('camera'), base64('drawn arm')]);
+  assert.doesNotMatch(text, /joints/);
+  assert.equal('moves' in runs[0], false);
+});
+
+test('a movement goes out once, as in the app, and the joints before and after are told', async () => {
+  const before = files();
+  const answer = [{ joint: { ...HINGE, max: 70, now: 60 } }, { joint: SLIDE }, { tie: { id: 'push', joints: ['arm_turn', 'tray_slide'], ratio: 0.25 } }, { feature: box('lid', { depth: 'nowhere' }) }];
+  const { ask, asked } = standIn(answer, [{ say: 'Mended.' }]);
+  const { text, runs } = await resend({ folder, numbers: ['007'], runs: 1, out: path.join(dir, 'moved'), movement, ask, openSheet });
+
+  assert.equal(asked.length, 2, 'the answer and its repair');
+  const [{ prompt, images }, repair] = asked;
+  assert.deepEqual(images, ['camera', 'camera', 'six frames', 'camera', 'drawn arm, tray'].map(base64));
+  assert.equal(prompt.split(`3. ${movementText('it goes like this')}`).length, 2);
+  assert.match(prompt, /NEW words:\nThe arm is hollow\nit goes like this\n/);
+  assert.match(prompt, /WHEN ONE PIECE MOVES ANOTHER/);
+  assert.deepEqual(repair.images, []);
+  assert.doesNotMatch(repair.prompt, /NEW words:|A MOVEMENT picture, for/);
+
+  assert.ok(text.includes('  joints before:\n    arm_turn: hinge, group arm, axis +Y, point [-30, 0, 0], min 0, max 40, now 10\n  joints after:\n    arm_turn: hinge, group arm, axis +Y, point [-30, 0, 0], min 0, max 70, now 60\n    tray_slide: slide, group tray, axis -X, min 0, max 25, now 15\n    tie push: joints arm_turn and tray_slide, ratio 0.25'), text);
+  assert.deepEqual(runs[0].moves.before, { joints: [HINGE], ties: [] });
+  assert.deepEqual(files(), before, 'the recording is as it was');
+});
+
+test('a movement takes the place of the last picture when there are six', async () => {
+  const { ask, asked } = standIn([{ say: 'Fine.' }]);
+  const { text } = await resend({ folder, numbers: ['008'], runs: 1, out: path.join(dir, 'full'), movement, ask, openSheet });
+  assert.deepEqual(asked[0].images, ['camera', 'six frames', ...Array(4).fill('camera')].map(base64));
+  assert.match(text, /joints before: none\n  joints after: none/);
+});
+
+test('requests that never carry a movement are refused', async () => {
+  const { ask, asked } = standIn([]);
+  const out = path.join(dir, 'refused');
+  const go = (more) => resend({ folder, numbers: ['009'], out, movement, ask, openSheet, ...more });
+  for (const task of ['rough', 'repair', 'judge']) {
+    save('009', { ...request, task });
+    await assert.rejects(go(), new RegExp(`009 has the task "${task}", which never carries a movement`));
+  }
+  await assert.rejects(go({ numbers: ['005'] }), /one piece only/);
+  save('009', { ...request, pictures: [CAMERA, { ...CAMERA, text: 'A closer cut of picture 1, for small details and for reading a ruler.' }] });
+  await assert.rejects(go(), /without the camera/);
+  await assert.rejects(go({ numbers: ['004'], movement: path.join(dir, 'gone.jpg') }), /no movement picture .*gone\.jpg/);
+  await assert.rejects(go({ numbers: ['004'], out: path.join(folder, 'resend') }), /inside the recording/);
+  assert.equal(existsSync(out), false);
+  assert.equal(asked.length, 0);
 });
 
 test('it refuses to write in the recording, and requests it cannot send', async () => {

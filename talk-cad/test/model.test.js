@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1130,6 +1130,33 @@ test('a part with a hollow body or a spring has an inside to show, and a hidden 
     assert.match(modelText(part(step)), /six sides, and twice cut open/);
     assert.equal(hasInside(part({ ...step, off: true })), false);
   }
+});
+
+test('a joint is placed in mm, and moves along with what carries it', () => {
+  const part = withParams({ deep: { label: 'Depth', value: 4, unit: 'cm', source: 'said' } });
+  const add = (group, joint) => {
+    applyLine(part, { feature: { id: group, type: 'extrude', group, depth: 5, shape: { kind: 'rect', w: 5, h: 5 } } });
+    assert.equal(applyLine(part, { joint: { id: `${group}_joint`, group, ...joint } }).kind, 'joint');
+  };
+  add('lid', { axis: '-X', at: [0, 'deep/2', 10], max: 90, now: 90 });
+  add('latch', { on: 'lid', type: 'slide', axis: '-Y', max: 10, now: 5 });
+  add('flap', { on: 'latch', axis: 'X', at: [1, 0, 10], now: 30 });
+  add('lost', { axis: 'X', at: ['nope', 0, 0] });
+  const near = (got, want) => got.forEach((v, k) => assert.ok(Math.abs(v - want[k]) < 1e-9, `got ${got}, wanted ${want}`));
+  const [lid, latch, flap, ...rest] = placedJoints(part);
+  assert.deepEqual(rest, []);
+  near(lid.axis, [-1, 0, 0]);
+  near(lid.at, [0, 20, 10]);
+  near(latch.axis, [0, 0, 1]); // the lid stands up, so what slid forwards now slides up
+  near(flap.axis, [1, 0, 0]);
+  near(flap.at, [1, 20, 35]); // 5 along with the latch, and then up with the lid
+});
+
+test('a dragged joint stops on the steps of its slider and at its ends', () => {
+  const hinge = { min: 0, max: 67.5 };
+  const slide = { type: 'slide', min: 0, max: 30 };
+  assert.deepEqual([-8, 12.4, 90].map((v) => jointStop(hinge, v)), [0, 12, 67.5]);
+  assert.deepEqual([-1, 10, 31].map((v) => jointStop(slide, v)), [0, 9.9, 30]);
 });
 
 test('a copy keeps the group it names when sizes are renamed or scaled, and does not use a size of that name', () => {

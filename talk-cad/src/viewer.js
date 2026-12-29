@@ -1,7 +1,7 @@
 // The live 3D view, its overall sizes and the steel rule along its top edge.
 import * as T from '../vendor/three.js';
 import { boxAround, shiftBox, spreadOut } from './apart.js';
-import { inUnit } from './model.js';
+import { inUnit, jointStop } from './model.js';
 import { SHADES } from './shades.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -9,7 +9,7 @@ const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], r
 const GLIDE = 450;
 const HOLD = 20000; // how long the view stays the way the person turned it
 
-export function createViewer({ canvas, ruler, labels }) {
+export function createViewer({ canvas, ruler, labels, onTurn }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
@@ -54,6 +54,9 @@ export function createViewer({ canvas, ruler, labels }) {
   let heldUntil = 0;
   let unframed = null; // the size last framed, while rebuilds since were left alone
   let queued = false;
+  let placed = []; // the joints that can move, as placedJoints() gives them
+  let pull = null; // the piece being dragged along its joint
+  let hover = null; // where the mouse was last, until the next frame looks what is there
   const tags = [0, 1, 2].map(() => {
     const el = document.createElement('span');
     el.className = 'dim';
@@ -62,7 +65,7 @@ export function createViewer({ canvas, ruler, labels }) {
   });
 
   const hold = () => (heldUntil = Date.now() + HOLD);
-  const held = () => dragging || Date.now() < heldUntil;
+  const held = () => dragging || Boolean(pull) || Date.now() < heldUntil;
 
   const draw = () => {
     if (!queued) {
@@ -145,6 +148,105 @@ export function createViewer({ canvas, ruler, labels }) {
     faceCut();
     if (moved && box) hold();
   });
+
+  // ---------- dragging a piece ----------
+
+  const ray = new T.Raycaster();
+  const mmPerPixel = () => (camera.right - camera.left) / (canvas.clientWidth * camera.zoom);
+
+  // The joint of the piece under the pointer, and the point on it.
+  function pieceAt(e) {
+    if (!box || !placed.length) return null;
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new T.Vector2(((e.clientX - left) / width) * 2 - 1, 1 - ((e.clientY - top) / height) * 2), camera);
+    ray.ray.origin.addScaledVector(ray.ray.direction, camera.near); // a large part is also drawn behind the camera
+    const loose = (apart || spread > 0) && pieces;
+    const shown = loose ? pieces.map((p) => p.object.children[0]) : inside ? [body, lining] : [body];
+    const hit = ray.intersectObjects(shown).find(({ point }) => !inside || half.distanceToPoint(point) >= 0);
+    const group = hit && groups.find(({ triangles: [start, count] }) => hit.faceIndex >= start && hit.faceIndex < start + count);
+    const joint = group && placed.find((j) => j.group === group.name && j.max > j.min);
+    return joint ? { joint, point: loose ? hit.point.sub(placeOf(group.name)) : hit.point } : null; // the joint is where the piece belongs
+  }
+
+  // Gives how far the joint goes, in mm or degrees, when the pointer has moved x to the right
+  // and y up, in mm on the screen, since it took the piece at `point`.
+  function follower({ type, axis, at, min, max, now }, point) {
+    const dir = new T.Vector3(...axis);
+    const [right, up, eye] = [0, 1, 2].map((k) => new T.Vector3().setFromMatrixColumn(camera.matrixWorld, k));
+    const seen = new T.Vector2(dir.dot(right), dir.dot(up)); // the axis on the screen
+    const facing = dir.dot(eye);
+    if (type === 'slide') {
+      // An axis that points at the eye has no way on the screen: there, down brings the piece nearer.
+      const way = seen.length() > 0.1 ? seen.clone().normalize() : new T.Vector2(0, -Math.sign(facing));
+      return (x, y) => (x * way.x + y * way.y) / Math.max(seen.length(), 0.25);
+    }
+    const arm = point.clone().sub(new T.Vector3(...at));
+    arm.addScaledVector(dir, -arm.dot(dir)); // from the hinge line to the point
+    const side = dir.clone().cross(arm); // the way the point goes when the hinge turns
+    const deg = 180 / Math.PI;
+    if (Math.abs(facing) > 0.35) {
+      let angle = 0;
+      return (x, y) => {
+        // The pointer stays in the plane that the point turns in.
+        const to = arm.clone().addScaledVector(right, x).addScaledVector(up, y).addScaledVector(eye, -(x * seen.x + y * seen.y) / facing);
+        const step = Math.atan2(to.dot(side), to.dot(arm)) - angle;
+        angle += step - 2 * Math.PI * Math.round(step / (2 * Math.PI)); // past half a turn it counts on
+        return angle * deg;
+      };
+    }
+    // The hinge line lies nearly flat across the screen, so what counts is the movement square to it.
+    const square = new T.Vector2(-seen.y, seen.x).normalize();
+    const rise = (v) => v.dot(right) * square.x + v.dot(up) * square.y;
+    let sign = rise(side);
+    if (Math.abs(sign) < arm.length() * 0.2) {
+      // The point goes to or from the eye at first: the farther end of its way tells which way is which.
+      const left = ((max - now > now - min ? max : min) - now) / deg;
+      sign = (rise(arm) * (Math.cos(left) - 1) + rise(side) * Math.sin(left)) * Math.sign(left);
+    }
+    const reach = Math.max(arm.length(), 40 * mmPerPixel()); // taken close to the hinge it would spin
+    return (x, y) => ((sign < 0 ? -1 : 1) * (x * square.x + y * square.y) * deg) / reach;
+  }
+
+  // Before OrbitControls hears of the press. A second finger beside the first is for zooming.
+  canvas.addEventListener('pointerdown', (e) => {
+    if (pull || dragging || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const piece = pieceAt(e);
+    if (!piece) return;
+    const { joint, point } = piece;
+    controls.enabled = false;
+    glide = null;
+    moved = false;
+    canvas.setPointerCapture(e.pointerId);
+    pull = { pointer: e.pointerId, id: joint.id, x: e.clientX, y: e.clientY, scale: mmPerPixel(), from: joint.now, last: jointStop(joint, joint.now), follow: follower(joint, point), begun: false };
+  }, { capture: true });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pull) {
+      if (e.buttons || e.pointerType === 'touch') return;
+      if (!hover) requestAnimationFrame(() => {
+        canvas.classList.toggle('movable', Boolean(pieceAt(hover)));
+        hover = null;
+      });
+      hover = e;
+      return;
+    }
+    const joint = e.pointerId === pull.pointer && placed.find((j) => j.id === pull.id); // an answer may have changed its ends
+    if (!joint) return;
+    const to = jointStop(joint, pull.from + pull.follow((e.clientX - pull.x) * pull.scale, (pull.y - e.clientY) * pull.scale));
+    if (to === pull.last) return;
+    onTurn(pull.id, to, !pull.begun);
+    pull.begun = true;
+    pull.last = to;
+  });
+
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(end, (e) => {
+      if (e.pointerId !== pull?.pointer) return;
+      pull = null;
+      controls.enabled = true;
+    });
+  }
 
   const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new T.Vector3(b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]));
 
@@ -288,11 +390,12 @@ export function createViewer({ canvas, ruler, labels }) {
     }
   }
 
-  function show(out, still = false, moving = []) {
+  function show(out, still = false, moving = [], standing = []) {
     const had = box && seen();
     dropPieces();
     groups = out.groups ?? [];
     joints = moving;
+    placed = standing;
     if (groups.length < 2) {
       apart = false;
       parting = null;
@@ -508,7 +611,10 @@ export function createViewer({ canvas, ruler, labels }) {
       return held();
     },
     get dragging() {
-      return dragging;
+      return dragging || Boolean(pull);
+    },
+    get pulling() {
+      return Boolean(pull);
     },
     setUnits(u) {
       units = u;

@@ -496,6 +496,54 @@ export const modelText = (part) => `MODEL: the current CAD model from six sides$
 // The joints that have something to turn: a step in their group that is not hidden.
 export const workingJoints = (part) => (part.joints ?? []).filter((j) => part.features.some((f) => f.group === j.group && !f.off));
 
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
+
+// The direction `v` turned by `deg` about the unit vector `axis`.
+function spin(v, axis, deg) {
+  const [sin, cos] = [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)];
+  const side = cross(axis, v);
+  return v.map((x, k) => x * cos + side[k] * sin + axis[k] * dot(axis, v) * (1 - cos));
+}
+
+// The working joints as they stand in space: `axis` as a unit vector and `at`, a point on the
+// hinge line, in mm, both moved along with the groups that carry them. One whose pivot cannot
+// be worked out is left out; the engine reports it.
+export function placedJoints(part) {
+  const scope = scopeOf(part);
+  const all = new Map((part.joints ?? []).map((j) => {
+    const axis = ['X', 'Y', 'Z'].map((l) => (j.axis.slice(-1).toUpperCase() !== l ? 0 : j.axis[0] === '-' ? -1 : 1));
+    try {
+      return [j.group, { ...j, axis, at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)) }];
+    } catch {
+      return [j.group, { ...j, axis, at: null }];
+    }
+  }));
+  return workingJoints(part).map((j) => all.get(j.group)).filter((j) => j.at).map((j) => {
+    let { axis, at } = j;
+    const met = new Set([j.group]); // so that a circle does no harm
+    for (let c = all.get(j.on); c && !met.has(c.group); c = all.get(c.on)) {
+      met.add(c.group);
+      if (c.type === 'slide') at = at.map((v, k) => v + c.axis[k] * c.now);
+      else if (c.at) {
+        at = spin(at.map((v, k) => v - c.at[k]), c.axis, c.now).map((v, k) => v + c.at[k]);
+        axis = spin(axis, c.axis, c.now);
+      }
+    }
+    return { ...j, axis, at };
+  });
+}
+
+// How far one step of a joint goes: a degree, or a hundredth of the way of a slide.
+export const jointStep = (j) => (j.type === 'slide' ? (j.max - j.min) / 100 : 1);
+
+// The step nearest to `value`, between the ends of the joint.
+export function jointStop(j, value) {
+  const step = jointStep(j) || 1;
+  const near = +(j.min + Math.round((value - j.min) / step) * step).toFixed(4);
+  return Math.min(Math.max(near, j.min), j.max);
+}
+
 // Which of the lines held back since the part was `was` still go onto the part as
 // it is `now`: none that would undo what has been changed in between.
 export function stillWanted(lines, was, now) {

@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { MM, formatSize, inUnit, isLength, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
+import { MM, formatSize, inUnit, isLength, jointStep, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
 import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
@@ -185,7 +185,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
       drawSwatch(swatch, j.group, shades);
       const slides = j.type === 'slide';
       list.children[i].className = slides ? 'slide' : '';
-      Object.assign(input, { min: j.min, max: j.max, step: slides ? (j.max - j.min) / 100 : 1, value: j.now });
+      Object.assign(input, { min: j.min, max: j.max, step: jointStep(j), value: j.now });
       out.textContent = slides ? inUnit(j.now, units) : `${Math.round(j.now)}°`;
       input.setAttribute('aria-valuetext', slides ? out.textContent : `${Math.round(j.now)} degrees`);
     });

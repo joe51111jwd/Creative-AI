@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -136,12 +136,12 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 
 // ---------- pieces ----------
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims') });
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onTurn: turnJoint });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
   onBuilt(out, part, still, theirs) {
-    viewer.show(out, still || Boolean(document.querySelector('#joints input:active')), part.joints);
+    viewer.show(out, still || viewer.pulling || Boolean(document.querySelector('#joints input:active')), part.joints, placedJoints(part));
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
       viewer.flash(meshes, ['hole', 'pocket', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut', f?.group);
@@ -254,18 +254,23 @@ const panel = createPanel({
     // Cancelling or undoing the answer goes back to these.
     for (const r of inFlight()) if (r.notes) r.notes = r.notes.filter((n) => n !== text);
   }),
-  onTurn(id, angle, first) {
-    edits++;
-    if (first) remember(clone(s.part));
-    s.part.joints.find((j) => j.id === id).now = angle;
-    inFlight().forEach((r) => r.turned.add(id));
-    rebuild([], why, true, null);
-    draw();
-    save();
-  },
+  onTurn: turnJoint,
 });
 
 // ---------- the part ----------
+
+// A joint moved by hand, with its slider or by the piece itself. `first` begins a new undo step.
+function turnJoint(id, angle, first) {
+  const joint = s.part.joints?.find((j) => j.id === id);
+  if (!joint) return; // an answer took it away during the drag
+  edits++;
+  if (first) remember(clone(s.part));
+  joint.now = Math.min(Math.max(angle, joint.min), joint.max);
+  inFlight().forEach((r) => r.turned.add(id));
+  rebuild([], why, true, null);
+  draw();
+  save();
+}
 
 const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => engine.build(s.part, ghosts, cause, still, theirs);
 

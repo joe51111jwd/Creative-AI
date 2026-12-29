@@ -1509,7 +1509,7 @@ test('a spring that has room is not reported', () => {
 
 // A case of 60 x 40 x 20 mm, and a ball of 16 mm in a group of its own.
 const solidCase = (more = {}) => block(60, 40, 20, { id: 'case', ...more });
-const ball = (at, more = {}) => ({ id: 'orb', type: 'sphere', group: 'ball', at, d: 16, ...more });
+const looseBall = (at, more = {}) => ({ id: 'orb', type: 'sphere', group: 'ball', at, d: 16, ...more });
 const crossings = (steps, joints = []) => finish((kernel.build({ ...part(steps), joints }, { later: true }), kernel.check()))
   .map((p) => p.text).filter((text) => text.includes('run through each other'));
 const crossed = (got, names, deep) => {
@@ -1518,10 +1518,10 @@ const crossed = (got, names, deep) => {
 };
 
 test('two groups are compared in any order, with or without a fixed body, and through a thin wall', () => {
-  crossed(crossings([solidCase(), ball([0, 0, 18])]), '"ball" and the fixed body', 10);
-  crossed(crossings([ball([0, 0, 18]), solidCase()]), '"ball" and the fixed body', 10);
-  crossed(crossings([solidCase({ group: 'box' }), ball([0, 0, 18])]), '"box" and "ball"', 10);
-  crossed(crossings([solidCase(), { id: 's', type: 'shell', t: 2, open: ['+Z'] }, ball([30, 0, 10])]), '"ball" and the fixed body', 2);
+  crossed(crossings([solidCase(), looseBall([0, 0, 18])]), '"ball" and the fixed body', 10);
+  crossed(crossings([looseBall([0, 0, 18]), solidCase()]), '"ball" and the fixed body', 10);
+  crossed(crossings([solidCase({ group: 'box' }), looseBall([0, 0, 18])]), '"box" and "ball"', 10);
+  crossed(crossings([solidCase(), { id: 's', type: 'shell', t: 2, open: ['+Z'] }, looseBall([30, 0, 10])]), '"ball" and the fixed body', 2);
 });
 
 test('groups that only touch, or have room for each other, are not reported', () => {
@@ -1534,7 +1534,7 @@ test('groups that only touch, or have room for each other, are not reported', ()
   none(solidCase(), hole, peg(6));
   none(solidCase(), hole, peg(6.02));
   none(solidCase(), hole, peg(5.6));
-  none(solidCase(), ball([0, 0, 18], { id: 'pocket', group: undefined, op: 'cut', d: 16.6 }), ball([0, 0, 18]));
+  none(solidCase(), looseBall([0, 0, 18], { id: 'pocket', group: undefined, op: 'cut', d: 16.6 }), looseBall([0, 0, 18]));
   none(solidCase(), { id: 'coil', type: 'spring', group: 'spring', at: [0, 0, 5], d: 8, wire: 1, h: 30, turns: 6 });
 });
 
@@ -1549,7 +1549,7 @@ test('two groups are intersected again only when one of their bodies changes', (
   let proto = Solid.prototype;
   while (!Object.hasOwn(proto, 'intersect')) proto = Object.getPrototypeOf(proto);
   const { mock } = t.mock.method(proto, 'intersect');
-  const steps = [solidCase(), ball([0, 0, 18])];
+  const steps = [solidCase(), looseBall([0, 0, 18])];
   const cuts = () => {
     mock.resetCalls();
     assert.equal(crossings(steps).length, 1);
@@ -1557,9 +1557,9 @@ test('two groups are intersected again only when one of their bodies changes', (
   };
   assert.equal(cuts(), 1);
   assert.equal(cuts(), 0);
-  steps.push(ball([0, 0, 200], { id: 'far', group: 'far' }));
+  steps.push(looseBall([0, 0, 200], { id: 'far', group: 'far' }));
   assert.equal(cuts(), 0);
-  steps[1] = ball([0, 0, 19]);
+  steps[1] = looseBall([0, 0, 19]);
   assert.equal(cuts(), 1);
 });
 

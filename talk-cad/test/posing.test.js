@@ -1,6 +1,6 @@
 // Pieces moved by their joints without the engine lie where the engine would put them.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from './part.js';
 import { jointsOf, wayBetween } from '../src/linkage.js';
 import { applyLine, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';

@@ -1,5 +1,5 @@
 // The score for pieces that move each other, on parts built here instead of by Claude.
-import test from 'node:test';
+import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { pieceScore, shapeScore } from '../scripts/shape-score.mjs';
 import { tieScore } from '../scripts/tie-score.mjs';
@@ -58,7 +58,7 @@ const gears = (ratio, small = {}) => built({
   ties: ratio ? [{ id: 'mesh', joints: ['a', 'b'], ratio }] : [],
 });
 
-test('a crank and its piston: as they are, and without the tie', () => {
+test.slow('a crank and its piston: as they are, and without the tie', () => {
   const truth = engine();
   const poses = posesOf(truth);
   assert.equal(score(truth, truth, poses), 1);
@@ -68,7 +68,7 @@ test('a crank and its piston: as they are, and without the tie', () => {
   assert.equal(score(truth, built({ features: [{ id: 'base', type: 'extrude', depth: 6, shape: rect(180, 60) }] })), 0);
 });
 
-test('a model that is turned, larger, standing elsewhere or written the other way round moves the same', () => {
+test.slow('a model that is turned, larger, standing elsewhere or written the other way round moves the same', () => {
   const truth = engine();
   assert.equal(score(truth, engine({ k: 1.5, turned: true })), 1);
   const poses = posesOf(truth);

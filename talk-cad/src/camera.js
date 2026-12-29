@@ -655,14 +655,15 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       onViews(views);
     },
     // Pictures kept before a reload or before forget(), oldest first. Any added since then come after them.
-    putBack(shots) {
+    // One that was removed goes to the place `at` that it had.
+    putBack(shots, at = 0) {
       if (!shots.length) return;
       // Those from before a reload have no address yet, and their numbers may be taken. The others got theirs here.
       const highest = shots.some((v) => !v.url) ? Math.max(...shots.map((v) => v.id)) : 0;
       views.forEach((v) => (v.id += highest));
       serial += highest;
       shots.forEach((v) => (v.url = URL.createObjectURL(v.blob)));
-      views = [...shots, ...views];
+      views = views.toSpliced(at, 0, ...shots);
       onViews(views, true);
     },
     // Only this picture goes: others that look like it stay, and its scene may be kept again.

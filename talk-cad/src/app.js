@@ -61,6 +61,7 @@ const TOGETHER = 4; // most pieces that are worked out at the same time
 const READ = 60; // to read one character of what was said
 const READ_LEAST = 2500; // shortest that a sentence stays before 'Looking' takes its place
 const READ_MOST = 5000;
+const BRING_BACK = 20000; // how long a picture they took out can be brought back
 
 const store = {
   get: (k) => {
@@ -135,6 +136,7 @@ let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
+let removed = null; // the last of those, while it can be brought back, and what was known of it
 let adding = 0; // photos still being opened, which are asked about together
 let shown = new Map(); // the last pictures of each side, and whether they named it or Claude did
 let named = []; // what each picture they named a side for looks like, with that side
@@ -551,9 +553,14 @@ const conversation = () => ({
 
 // Puts pictures back before those there are now, and what was seen in them.
 function returnPictures(pictures, of) {
+  keepOut();
   picturesOf = of;
   for (const { shot, seen } of pictures) if (seen) shot.seen = seen;
   camera.putBack(pictures.map((p) => p.shot));
+  showNewest();
+}
+
+function showNewest() {
   if (mode !== 'photo') return;
   const newest = camera.views.at(-1);
   if (newest) $('still').src = newest.url;
@@ -632,6 +639,7 @@ function startPart(opened = false) {
   rec?.newPart();
   owed = null;
   auto = noLooks();
+  keepOut();
   picturesOf = newMark();
   camera.forget();
   $('still').hidden = true;
@@ -979,6 +987,9 @@ function forgetSides() {
   shown = new Map();
   named = [];
   for (const v of camera.views) delete v.seen;
+  if (!removed) return;
+  delete removed.shot.seen;
+  removed.sides = [];
 }
 
 // The pictures for the one check against the best sides together, while that is still to come and enough are known.
@@ -1363,7 +1374,7 @@ async function ask(task, unprompted = false, beside = false) {
       // The rest of the photos get their look, whatever this one changed or found empty.
       if (!camera.stream && pics.some((p) => p.shot?.added && !p.shot.sent)) auto.idle = 0;
       // A check that went before the waiting sides leaves them their look.
-      if (!early) for (const v of camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
+      if (!early) for (const v of removed ? [...camera.views, removed.shot] : camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
       keptPictures.changed();
     }
     if (task === 'rough') auto.begun = true;
@@ -2398,6 +2409,7 @@ function keepSides() {
   camera.keepAgain();
   // One that is no longer kept has its event in the recording before this one.
   for (const { shot } of [...shown.keys()].flatMap(shownOf)) if (!camera.views.includes(shot)) shot.event = null;
+  if (removed) removed.shot.event = null;
 }
 
 function tickSides() {
@@ -2442,6 +2454,7 @@ async function startRecording(carryOn) {
     });
     if (s.part.features.length) keepSides();
     else {
+      keepOut();
       camera.forget();
       forgetSides();
     }
@@ -2573,17 +2586,43 @@ function offerRemove() {
 function removePicture() {
   const shot = frozen;
   closeMeasure();
+  keepOut();
+  const sides = [...shown].flatMap(([side, old]) => old.filter((o) => current(o.shot) === shot).map((o) => ({ side, said: o.said })));
+  removed = { shot, sides, at: camera.views.indexOf(shot), last: false, timer: setTimeout(keepOut, BRING_BACK) };
+  $('bring-back').hidden = false;
   takenOut.add(shot);
   camera.remove(shot);
   shots = shots.filter((p) => current(p.shot) !== shot);
   lately = lately.filter((p) => current(p.shot) !== shot);
   for (const [side, old] of shown) shown.set(side, old.filter((o) => current(o.shot) !== shot));
   if (current(latest) === shot) latest = null;
+  say('Picture removed.');
   if (mode === 'photo' && $('still').src === shot.url) {
     const left = camera.views.at(-1);
-    if (!left) return leavePhoto();
+    if (!left) {
+      removed.last = true;
+      return leavePhoto();
+    }
     $('still').src = left.url;
   }
+  draw();
+}
+// The picture they took out can no longer be brought back.
+function keepOut() {
+  clearTimeout(removed?.timer);
+  removed = null;
+  $('bring-back').hidden = true;
+}
+function returnRemoved() {
+  const { shot, sides, at, last } = removed;
+  keepOut();
+  takenOut.delete(shot);
+  for (const { side, said } of sides) rememberSide(side, shot, said);
+  camera.putBack([shot], at);
+  if (last && mode === 'idle') setMode('photo');
+  showNewest();
+  say('Put it back.');
+  if (!shot.sent) sawSomething(); // it went before Claude had it
   draw();
 }
 
@@ -2637,6 +2676,7 @@ function showExample() {
 
 async function playExample() {
   stopTurn();
+  keepOut();
   if (!s.example && (hasWork(s.part) || s.talk.length)) shelved = { s, past, future, cleared };
   s = { ...fresh(), example: true };
   [past, future, cleared] = [[], [], []];
@@ -2900,6 +2940,7 @@ $('measure').onsubmit = (e) => {
 };
 $('measure-close').onclick = closeMeasure;
 $('remove-picture').onclick = removePicture;
+$('bring-back').onclick = returnRemoved;
 $('type').onsubmit = (e) => {
   e.preventDefault();
   const text = $('words').value.trim();

@@ -352,6 +352,13 @@ test('pictures put back after a reload come before the ones added since, and no 
   assert.deepEqual(camera.views, [...away, since]);
   assert.deepEqual(camera.views.map((v) => v.id), [7, 3, 8, 9, 10], 'without a reload each keeps its number');
   assert.ok(away.every((v, i) => v.url !== addresses[i]), 'the old addresses were freed');
+
+  const all = camera.views;
+  const { url } = all[2];
+  camera.remove(all[2]);
+  camera.putBack([all[2]], 2);
+  assert.deepEqual(camera.views, all, 'a removed one gets its place again');
+  assert.notEqual(all[2].url, url);
 });
 
 test('of 45 pictures 40 stay, the ones Claude has seen go first, and their addresses are freed', async (t) => {

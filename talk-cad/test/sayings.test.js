@@ -1357,6 +1357,15 @@ test('a question about the weight is answered on the page, unless it is about a 
   assert.equal(commandsWith(BUYS)('how much plastic does the motor need'), false);
 });
 
+test('a question whether it fits on a printer or in a box is answered on the page, unless it is about something else', () => {
+  const state = STATES[3];
+  for (const now of [state, { ...state, example: true }, { ...state, units: 'in' }, { ...state, asks: 'How wide is the slot?' }]) {
+    for (const words of ['Will it fit on my printer?', 'is it too big for my printer', 'Okay, does the lid fit on a 220 by 220 bed?', 'does it fit in a 200 mm cube', 'will it fit in a box of 300 by 200 by 100']) assert.equal(commandsWith(now)(words), 'sayFits', words);
+  }
+  for (const words of ['does the lid fit in the body', 'does the handle fit on my printer', 'will it fit on my printer and make it smaller']) assert.equal(commandsWith(state)(words), false, words);
+  assert.equal(commandsWith(BUYS)('does the motor fit on my printer'), false);
+});
+
 test('a question about the volume is answered on the page, unless it is about the room inside', () => {
   const state = STATES[3];
   for (const now of [state, { ...state, example: true }, { ...state, part: model.emptyPart() }]) {

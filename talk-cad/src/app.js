@@ -12,6 +12,7 @@ import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { LONGEST_WAIT, createDurations } from './finish.js';
+import { fitsAsked, fitsSaid, toFit } from './fits.js';
 import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
@@ -1218,6 +1219,19 @@ async function sayPieceSize({ found: { asked, name, group }, unit }) {
   sayAloud(wholeSizeSaid(asked, built, box, unit ?? bareUnit(), s.invented, name));
 }
 
+// The answer to "will it fit on my printer" and "does it fit in a 200 mm cube".
+async function sayFits({ found: asked, unit }) {
+  const about = s;
+  await engine.caughtUp();
+  if (s !== about) return;
+  if (!report?.box) return sayAloud(NO_MODEL);
+  const whole = report.box;
+  const pieces = [];
+  for (const piece of toFit(asked, built)) pieces.push({ ...piece, box: piece.group === null ? whole : await engine.sizeOf(piece.group) });
+  if (s !== about) return;
+  sayAloud(fitsSaid(asked, pieces, unit ?? bareUnit()));
+}
+
 // The answer to "how heavy is it", "how much does the forearm weigh" and "how much filament do I need", once a change made just before is built.
 function sayWeight(asked) {
   return sayFromMasses(asked, weightSaid, bareUnit(), asked.filament ? 'measured' : 'weighed');
@@ -2393,6 +2407,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => gearingAsked(words, s.part) }, viewOnly(sayGearing)],
   [{ exec: (words) => buyAsked(words, s.part) }, viewOnly(sayToBuy), () => hasSteps(s.part)], // with no model yet Claude answers
   [sizeQuestion(wholeSizeAsked), viewOnly(sayWholeSize)],
+  [sizeQuestion((words, part) => fitsAsked(words, part, bareUnit())), viewOnly(sayFits)],
   [{ exec: (words) => weightAsked(words, s.part) }, viewOnly(sayWeight)],
   [{ exec: faultsAsked }, viewOnly(sayFaults), () => hasSteps(s.part) && !claudeAsks()], // else Claude answers
   [{ exec: (words) => liftAsked(words, s.part) || null }, viewOnly(sayLift)],

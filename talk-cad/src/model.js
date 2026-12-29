@@ -4413,7 +4413,7 @@ const WHOLE_BY_SOME = [
 ];
 
 // Whether these words mean the whole part. Its own name does too, unless a step or a piece has the same one.
-function isWhole(piece, part) {
+export function isWhole(piece, part) {
   if (WHOLE_PART.has(piece) || ['this', 'everything', 'its size'].includes(piece)) return true;
   const plainName = (text) => words(String(text ?? '').replaceAll('_', ' ')).join(' ').replace(/^(?:the|this) /, '');
   const name = plainName(piece);
@@ -7592,7 +7592,7 @@ function goesBy(name, said) {
 }
 
 // Whether "the box" means the whole of a "Tool box": the name ends in those words, and no step or piece goes by them.
-function isShortName(piece, part) {
+export function isShortName(piece, part) {
   const thing = piece.replace(new RegExp(`^${THE}`), '');
   const said = words(thing);
   if (thing === piece || !said.length || NO_NOUN.has(said.at(-1)) || !/^\p{L}{2,}$/u.test(said.at(-1))) return false;

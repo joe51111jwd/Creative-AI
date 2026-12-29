@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NO_COLOURS, colourAsked } from '../src/colours.js';
 import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
+import { fitsAsked } from '../src/fits.js';
 import { howToAsked, howToSaid } from '../src/how-to.js';
 import { liftAsked } from '../src/load.js';
 import * as model from '../src/model.js';
@@ -35,6 +36,7 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
     stage: { dataset: { mode } },
     viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy'), boxOf: () => [[10, 0, 5], [30, 20, 15]] },
     playedValues: () => ({}),
+    fitsAsked,
     fitView: () => called.push('fit'),
     rec: { mark: () => called.push('mark'), listed },
     recorder: records ? { on: recording, info: { home: '/me/recordings' } } : null,

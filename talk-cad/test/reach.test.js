@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { minus, now } from '../scripts/stopwatch.mjs';
 import { applyLine, emptyPart, plainWords } from '../src/model.js';
 import { reachAsked, reachOf, reachSaid } from '../src/reach.js';
 
@@ -17,10 +18,10 @@ function partOf(...lines) {
 const near = (a, b, off = 0.05) => assert.ok(Math.abs(a - b) < off, `${a} is not ${b}`);
 const ask = (part, words = 'how far can it reach') => reachAsked(plainWords(words), part);
 const quickly = (work) => {
-  // The best of a few, as other tests keep this Mac busy.
+  // Processor time and the best of a few, as other work keeps this Mac busy.
   const all = [1, 2, 3].map(() => {
-    const start = performance.now();
-    return { out: work(), took: performance.now() - start };
+    const start = now();
+    return { out: work(), took: minus(now(), start).processor };
   });
   const took = Math.min(...all.map((one) => one.took));
   assert.ok(took < 100, `took ${took} ms`);

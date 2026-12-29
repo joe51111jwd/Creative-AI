@@ -1425,6 +1425,8 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Brief conflicts or change requests: none
 - Next step: the verdict on both things in talk-cad/TRIED.md, a later part of #1037
 
+**Correction to Entry 045** (2026-12-29, card #1317): `eval.mjs` could score a model with the bodies of another build, which is why the lid went missing and 76.9 became 48.7; that is fixed (`modelScore()` in talk-cad/scripts/shape-score.mjs), and earlier low scores of things with joints may come from this.
+
 ### Entry 047
 - Date: 2026-12-29 13:10 PST
 - Agent: Claude Code

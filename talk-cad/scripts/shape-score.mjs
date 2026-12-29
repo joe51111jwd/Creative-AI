@@ -427,6 +427,23 @@ export function posedScore(truth, model, build) {
   return { ...(posed === model ? asLeft : shapeScore(truth.out, posed.out)), asLeft, posed };
 }
 
+/**
+ * posedScore() of a `part`, whatever `kernel` built before. A report only counts its bodies, and the kernel hands out
+ * those of its last build, so each build here takes its own along at once. `left` is the model as it was left, with its
+ * bodies, and the kernel ends with that one. A model without a body scores 0.
+ */
+export function modelScore(truth, part, kernel) {
+  const build = (one) => {
+    const out = kernel.build(one, { fine: true });
+    return out.empty ? { ...out, bodies: [] } : { ...out, body: kernel.body().clone(), bodies: kernel.bodies() };
+  };
+  const left = build(part);
+  if (left.empty) return { size: 0, shape: 0, form: 0, asLeft: { shape: 0 }, posed: { part, out: left }, left };
+  const scores = posedScore(truth, { part, out: left }, build);
+  kernel.build(part, { fine: true });
+  return { ...scores, left };
+}
+
 // How far each moving piece goes in the true part and in Claude's: degrees, or mm at the size of its own
 // part. `moves` are those of pieceScore().
 export function limitsText(truth, part, moves) {

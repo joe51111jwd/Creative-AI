@@ -82,7 +82,7 @@ import { minus, now, plus } from './stopwatch.mjs';
 import { TRUE_POSE, WORDS_ALONE } from './verdict.mjs';
 import { findPart, movementPicture, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
-import { axisText, limitsText, pieceScore, posedScore, throughHoles, turnMesh } from './shape-score.mjs';
+import { axisText, limitsText, modelScore, pieceScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { tieScore } from './tie-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
@@ -324,15 +324,10 @@ async function runCase(c, run) {
     };
     const pct = (x) => +(x * 100).toFixed(1);
     const truth = { part: c.truth, out: truthOut };
-    const withBodies = (out) => ({ ...out, body: kernel.body().clone(), bodies: kernel.bodies() });
-    const shape = () => {
-      if (report.empty) return { size: 0, shape: 0, form: 0, asLeft: { shape: 0 }, posed: { part, out: { ...report, bodies: [] } } };
-      return posedScore(truth, { part, out: withBodies(report) }, (copy) => withBodies(build(copy, { fine: true })));
-    };
     const score = async () => {
       writeFileSync(`${base}${tag}.json`, JSON.stringify(part, null, 1));
       await enter('scoring');
-      const scores = shape();
+      const scores = modelScore(truth, part, { ...kernel, build }); // not counted as a rebuild
       await enter('modelling');
       return scores;
     };
@@ -458,7 +453,7 @@ async function runCase(c, run) {
         size: scored('size', after, 'size'),
         'scored from mesh': [...meshed].join(', ') || '-',
         openings: `${report.empty ? 0 : throughHoles(posed)}/${throughHoles(truthOut)}`,
-        faces: `${report.empty ? 0 : kernel.body().faces.length}/${truthOut.body.faces.length}`,
+        faces: `${report.empty ? 0 : after.left.body.faces.length}/${truthOut.body.faces.length}`,
         truth: dims(truthOut.box),
         model: report.empty ? '-' : dims(posed.box),
         guesses: Object.values(part.params).filter((p) => p.source === 'guess').length,

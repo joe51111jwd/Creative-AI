@@ -2,7 +2,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { measureVolume } from 'replicad';
-import { axisText, limitsText, pieceScore, posedScore, shapeScore } from '../scripts/shape-score.mjs';
+import { axisText, limitsText, modelScore, pieceScore, posedScore, shapeScore } from '../scripts/shape-score.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { applyLine, clone, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
@@ -317,6 +317,29 @@ test('a true part without joints is scored as before, whatever the model has', (
   const { poses: _, ...before } = shapeScore(build(real), build(model));
   assert.deepEqual(whole, before);
   assert.equal(posed.part, model);
+});
+
+test('a model that did not change gets the same score each time, whatever was built before', () => {
+  const real = { part: hingedBox({ now: 75 }), out: build(hingedBox({ now: 75 })) };
+  const model = hingedBox({ now: 75, t: 3 }); // in the pose of the true part, so it needs no other
+  let laid; // found once, as that is slow
+  const again = () => {
+    const { poses, posed, left, asLeft: { poses: _, ...asLeft }, ...whole } = modelScore(real, model, kernel);
+    const { pieces, moves } = pieceScore(real.out, posed.out, (laid ??= poses()));
+    assert.ok(pieces.find((p) => p.group === 'lid').score > 0.5, `the lid is found: ${JSON.stringify(pieces)}`);
+    assert.deepEqual(kernel.body().boundingBox.bounds, left.body.boundingBox.bounds, 'the kernel is left with the model');
+    return { ...whole, asLeft, pieces, moves, faces: left.body.faces.length };
+  };
+  const first = again();
+  assert.deepEqual(again(), first, 'twice in a row');
+  build(partOf(box));
+  assert.deepEqual(again(), first, 'after another part was built');
+});
+
+test('an empty model scores nothing, also after another part was built', () => {
+  const real = { part: hingedBox(), out: build(hingedBox()) };
+  const { size, shape, form, asLeft, posed } = modelScore(real, emptyPart(), kernel);
+  assert.deepEqual([size, shape, form, asLeft.shape, posed.out.bodies], [0, 0, 0, 0, []]);
 });
 
 // Scored as eval.mjs does: the model is built once, and each score takes the bodies that the kernel holds then.

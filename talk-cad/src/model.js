@@ -1995,13 +1995,31 @@ export function typedSize(text, { decimalComma = false, size = null, shownIn = n
 // Where what was typed beside the slider of joint `j` puts it, between its ends, or null unless all of it was understood.
 // An angle for a hinge. For a slide a length, in `unit` when none was typed.
 export function typedPlace(text, j, unit) {
+  const to = typedAnywhere(text, j, unit);
+  return to === null ? null : between(to, j);
+}
+
+// The same before its ends hold it.
+function typedAnywhere(text, j, unit) {
   const [, minus, rest] = /^\s*([-−]?)\s*(.*)$/.exec(text);
   const read = /^[-−]/.test(rest) ? null : typedSize(rest, { decimalComma: true });
   if (!read) return null;
   const given = read.unit ?? (j.type === 'slide' ? unit : 'deg');
   if (isLength({ unit: given }) !== (j.type === 'slide')) return null;
-  const to = +toBase(minus ? -read.value : read.value, given).toFixed(4);
-  return Math.min(Math.max(to, j.min), j.max);
+  return +toBase(minus ? -read.value : read.value, given).toFixed(4);
+}
+
+// What to say about what was typed beside the slider of joint `j` when it was not taken as it is, or '' when it was, or when nothing was typed.
+// `j` is the joint where it stands since. When something else stopped it before its end, that is told elsewhere. `canFollow` is as in stoppedShort().
+export function typedPlaceHint(text, j, part, unit, canFollow = () => true) {
+  if (!text.trim()) return '';
+  const slides = j.type === 'slide';
+  const to = typedAnywhere(text, j, unit);
+  if (to === null) return slides ? `Type a distance, such as ${formatSize(unit === 'mm' ? 20 : 2, unit)}.` : 'Type an angle, such as 45.';
+  const end = between(to, j);
+  if (Math.abs(to - end) <= SAME_END || Math.abs(j.now - end) > SAME_END) return '';
+  const words = canFollow(j, to) ? sayToRaise(j, to, { lets: true }, part, unit) : null;
+  return `It stops at ${slides ? inUnit(end, unit) : `${+end.toFixed(1)}°`}.${words ? ` To let it go further, say "${words}".` : ''}`;
 }
 
 const FILLER = new Set('the a an is are its it it\'s this that make set change to at be should now so ok okay um uh and of actually about exactly equals equal measures measure measured measuring reads just please let\'s'.split(' '));
@@ -6817,12 +6835,14 @@ const SAME_END = 0.01; // as near as anyone can tell, in degrees or mm
 const SAME_PLACE = 0.1; // degrees or mm that a place may be off once it is rounded to say it
 
 // The sentence that lets a joint go as far as `to`, past one of its ends, or null when limitSaid() would not take one for it.
-// `name` is what the piece was just called, if anything.
-function sayToRaise(joint, to, { name, opens }, part, unit) {
+// `name` is what the piece was just called, if anything. With `lets` a hinge gets the shorter "let the lid open to 120 degrees".
+function sayToRaise(joint, to, { name, opens, lets }, part, unit) {
   const slides = joint.type === 'slide';
   const [low, high] = [Math.min(joint.min, to), Math.max(joint.max, to)];
   const size = (at) => (slides ? inUnit(at, unit) : `${+at.toFixed(1)} degrees`);
-  const further = slides ? (it) => `let the ${it} slide out ${size(high)}` : (it) => `the ${it} should be able to ${opens ? 'open' : 'turn'} to ${size(high)}`;
+  const further = slides ? (it) => `let the ${it} slide out ${size(high)}`
+    : lets ? (it) => `let the ${it} open to ${size(high)}`
+    : (it) => `the ${it} should be able to ${opens ? 'open' : 'turn'} to ${size(high)}`;
   const bothEnds = (it) => `the ${it} should go from ${slides ? size(low) : +low.toFixed(1)} to ${size(high)}`;
   const same = (a, b) => Math.abs(a - b) < SAME_PLACE;
   const names = [...(name ? [name] : []), movedName(joint, part), joint.id.replaceAll('_', ' ')];

@@ -453,6 +453,7 @@ const panel = createPanel({
   onStop: (id) => stopThere([id]),
   onFix: () => ask('check'),
   onRest: settleTurn,
+  canFollow,
 });
 
 // ---------- the part ----------

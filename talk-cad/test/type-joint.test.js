@@ -42,15 +42,31 @@ test('an angle typed beside a slider turns the joint there, as one undo step', a
   await stands(['37.5°', '0 mm'], 37.5, 0);
 });
 
+const line = (id) => bench.page.locator(`#joints li[data-joint="${id}"] [role=alert]`);
+const says = async (id, into, text) => {
+  assert.deepEqual(await line(id).allTextContents(), text ? [text] : []);
+  assert.equal(await into.getAttribute('aria-describedby'), text ? await line(id).getAttribute('id') : null);
+};
+const ANGLE = 'Type an angle, such as 45.';
+const LID_ENDS = 'It stops at 110°. To let it go further, say "let the lid open to 200 degrees".';
+
 test('past an end it goes to that end, and what is no angle leaves it alone', async () => {
   await type(lid(), '200');
   await stands(['110°', '0 mm'], 110, 0);
-  for (const [text, key] of [['abc', 'Enter'], ['5 mm', 'Tab'], ['20', 'Escape'], ['300', 'Enter']]) {
+  await says('lid', lid(), LID_ENDS);
+  for (const [text, key, said] of [['abc', 'Enter', ANGLE], ['2 in', 'Tab', ANGLE], ['20', 'Escape'], ['abc', 'Enter', ANGLE], ['', 'Enter'], ['200', 'Enter', LID_ENDS]]) {
     await type(lid(), text, key);
     await stands(['110°', '0 mm'], 110, 0);
+    await says('lid', lid(), said);
   }
+  await lid().fill('4');
+  await says('lid', lid());
+  await lid().press('Escape');
+  await type(lid(), 'abc');
+  await says('lid', lid(), ANGLE);
   await undo();
   await stands(['37.5°', '0 mm'], 37.5, 0); // none of those was an undo step
+  await says('lid', lid()); // the lid moved on
 });
 
 test('a slide takes a length in the unit typed, or else the one on screen', async () => {
@@ -59,6 +75,32 @@ test('a slide takes a length in the unit typed, or else the one on screen', asyn
   await bench.page.click('#units');
   await type(drawer(), '2');
   await stands(['37.5°', '2 in'], 37.5, 50.8);
+  await says('drawer', drawer());
+  await type(drawer(), '20°');
+  await stands(['37.5°', '2 in'], 37.5, 50.8);
+  await says('drawer', drawer(), 'Type a distance, such as 2 in.');
+  await bench.page.click('#units');
+  await says('drawer', drawer());
+});
+
+test('the sentence that the line offers lets the joint go there', async () => {
+  const max = (id) => bench.page.locator(`#joint-${id}`).getAttribute('max');
+  const asked = bench.asked.length;
+  for (const [id, into, typed, said, raised] of [
+    ['lid', lid(), '200', LID_ENDS, '200'],
+    ['drawer', drawer(), '80', 'It stops at 60 mm. To let it go further, say "let the drawer slide out 80 mm".', '80'],
+  ]) {
+    await type(into, typed);
+    await says(id, into, said);
+    await bench.page.fill('#words', /"(.+)"/.exec(said)[1]);
+    await bench.page.press('#words', 'Enter');
+    await until(([at, to]) => document.querySelector(`#joint-${at}`).max === to, [id, raised]).catch(async () => assert.equal(await max(id), raised));
+    await says(id, into);
+    await undo();
+    await undo();
+  }
+  await stands(['37.5°', '50.8 mm'], 37.5, 50.8);
+  assert.equal(bench.asked.length, asked);
 });
 
 test('while the model plays, the box they type in is left alone', async () => {

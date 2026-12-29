@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedPlace, typedSize } from './model.js';
+import { faultPieces, faultsShown, formatSize, inUnit, isBody, isLength, jointStep, paramsUsed, shownSize, typedPlace, typedPlaceHint, typedSize } from './model.js';
 import { jointsByHand } from './linkage.js';
 import { shadesOf } from './shades.js';
 
@@ -37,7 +37,7 @@ export function faultText({ overlap, loose, floating }, units) {
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onPickStep, onPointPieces, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest }) {
+export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onPickStep, onPointPieces, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest, canFollow }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -242,7 +242,9 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     const joints = jointsByHand(last.part);
     for (const row of $('joints').children) {
       const joint = joints.find((j) => j.id === row.dataset.joint); // an answer may have taken it away since the last draw()
-      if (joint && Object.hasOwn(values, joint.id)) standJoint(row, joint, values[joint.id], last.units);
+      if (!joint || !Object.hasOwn(values, joint.id)) continue;
+      standJoint(row, joint, values[joint.id], last.units);
+      dropOldHint(row, joint, last.units);
     }
   }
 
@@ -258,21 +260,39 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
       Object.assign(input, { min: j.min, max: j.max, step: jointStep(j) });
       box.setAttribute('aria-label', `${j.type === 'slide' ? 'Distance' : 'Angle'} of the ${j.id.replaceAll('_', ' ')}`);
       standJoint(list.children[i], j, j.now, units, true);
-      drawJointProblems(list.children[i], box, problems.filter((p) => p.id === j.id));
+      dropOldHint(list.children[i], j, units);
+      drawJointProblems(list.children[i], problems.filter((p) => p.id === j.id));
     });
   }
 
   // Left alone while they stay the same, so a press on the button outlasts a change to the part.
-  function drawJointProblems(row, box, problems) {
+  function drawJointProblems(row, problems) {
     const told = JSON.stringify(problems.map((p) => [p.text, p.stop]));
     if (row.dataset.told === told) return;
     row.dataset.told = told;
-    while (box.nextSibling) box.nextSibling.remove();
+    for (const line of row.querySelectorAll('.told')) line.remove();
     row.append(...problems.map((p) => {
       const line = el('div', { className: 'told' }, el('em', { textContent: p.text }));
       if (p.stop) line.append(el('button', { textContent: 'Stop it there', onclick: () => onStop(p.id) }));
       return line;
     }));
+  }
+
+  // Why what was typed in the box of a joint was not taken. It stays until they type there again or the joint, its ends or the unit change.
+  const standing = ({ type, min, max, now }, units) => [type, min, max, now, units].join();
+  function showHint(box, text, j) {
+    const hint = el('em', { id: `joint-${j.id}-hint`, className: 'hint', role: 'alert', textContent: text });
+    hint.dataset.at = standing(j, last.units);
+    box.after(hint);
+    box.setAttribute('aria-describedby', hint.id);
+  }
+  function dropHint(row) {
+    row.querySelector('.hint')?.remove();
+    row.children[3].removeAttribute('aria-describedby');
+  }
+  function dropOldHint(row, j, units) {
+    const hint = row.querySelector('.hint');
+    if (hint && hint.dataset.at !== standing(j, units)) dropHint(row);
   }
 
   function jointRow({ id }) {
@@ -305,7 +325,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     return row;
   }
 
-  // Where the joint stands, to type over. What is no angle or length leaves the joint alone.
+  // Where the joint stands, to type over. What is no angle or length leaves the joint alone, and a line says so.
   function placeBox(id) {
     const box = el('input', { type: 'text', autocomplete: 'off', spellcheck: false });
     let before; // its text when they went into it
@@ -317,14 +337,22 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
       if (e.key === 'Escape') box.value = before;
       if (e.key === 'Enter' || e.key === 'Escape') box.blur();
     };
+    box.oninput = () => dropHint(box.parentElement);
+    const joint = () => jointsByHand(last.part).find((j) => j.id === id); // an answer may have taken it away
     box.onchange = () => {
-      const joint = () => jointsByHand(last.part).find((j) => j.id === id); // an answer may have taken it away
-      const to = box.value === before || !joint() ? null : typedPlace(box.value, joint(), last.units);
-      if (to === null) return;
-      onGrab(); // stops the playing, which may move the joint
-      if (joint()?.now === to) return;
-      onTurn(id, to, true);
-      onRest();
+      const typed = box.value;
+      if (typed === before || !joint()) return;
+      const to = typedPlace(typed, joint(), last.units);
+      if (to !== null) {
+        onGrab(); // stops the playing, which may move the joint
+        if (joint() && joint().now !== to) {
+          onTurn(id, to, true);
+          onRest();
+        }
+      }
+      const j = joint();
+      const hint = j && typedPlaceHint(typed, j, last.part, last.units, canFollow);
+      if (hint && box.isConnected) showHint(box, hint, j);
     };
     box.onblur = () => (box.value = box.defaultValue);
     return box;

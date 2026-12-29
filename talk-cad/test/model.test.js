@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { lastChangeAsked, lastChangeSaid, typedPlace, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, spanOf, splitBefore, splitSentence, standsAt, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { lastChangeAsked, lastChangeSaid, typedPlace, typedPlaceHint, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, volumeAsked, volumeSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizeAsked, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizesAsked, sizesListed, sizeBefore, slidTo, sortLate, spanOf, splitBefore, splitSentence, standsAt, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1214,6 +1214,36 @@ test('what is typed beside a slider is an angle or a length, and stays between t
   const drawer = { type: 'slide', min: -10, max: 60 };
   for (const [t, unit, to] of [['12', 'mm', 12], ['1', 'in', 25.4], ['1 in', 'mm', 25.4], ['1 1/2 in', 'cm', 38.1], ['2', 'cm', 20], ['-5 mm', 'in', -5], ['9 in', 'mm', 60]]) assert.equal(typedPlace(t, drawer, unit), to, t);
   for (const t of ['', 'abc', '20 degrees', '20°']) assert.equal(typedPlace(t, drawer, 'mm'), null, t);
+});
+
+test('what is typed beside a slider and not taken as it is gets a line that says why, with a sentence that limitSaid() takes', () => {
+  const joint = (group, more) => ({ id: `${group}_joint`, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 90, now: 0, ...more });
+  const joints = [joint('forearm'), joint('elbow', { min: -60, max: 60 }), joint('flap', { min: -90, max: 0 }), joint('drawer', { type: 'slide', max: 60 }), joint('tray', { type: 'slide', min: 10, max: 60 }), joint('sled', { type: 'slide', min: -50, max: 50 })];
+  const part = { ...emptyPart(), name: 'Arm', features: joints.map(({ group }) => ({ id: `${group}_body`, group })), joints };
+  const hint = (group, typed, { unit = 'mm', now, on = part, canFollow } = {}) => {
+    const j = joints.find((x) => x.group === group);
+    return typedPlaceHint(typed, { ...j, now: now ?? typedPlace(typed, j, unit) ?? j.now }, on, unit, canFollow);
+  };
+  for (const [group, typed, end, words, from, at, unit] of [
+    ['forearm', '120', '90°', 'let the forearm open to 120 degrees', undefined, 120],
+    ['forearm', '-20', '0°', 'the forearm should go from -20 to 90 degrees', -20, 90],
+    ['elbow', '80°', '60°', 'the elbow should go from -60 to 80 degrees', -60, 80],
+    ['elbow', '-80', '-60°', 'the elbow should go from -80 to 60 degrees', -80, 60],
+    ['flap', '-120', '-90°', 'the flap should go from -120 to 0 degrees', -120, 0],
+    ['drawer', '80', '60 mm', 'let the drawer slide out 80 mm', undefined, 80],
+    ['drawer', '10', '6 cm', 'let the drawer slide out 10 cm', undefined, 100, 'cm'],
+    ['tray', '80', '60 mm', 'the tray should go from 10 mm to 80 mm', 10, 80],
+    ['sled', '-70', '-50 mm', 'the sled should go from -70 mm to 50 mm', -70, 50],
+  ]) {
+    assert.equal(hint(group, typed, { unit }), `It stops at ${end}. To let it go further, say "${words}".`);
+    const found = limitSaid(plainWords(words), part);
+    assert.deepEqual([found.joint.group, found.from, found.at], [group, from, at], words);
+  }
+  for (const typed of ['abc', '2 in', '-']) assert.equal(hint('forearm', typed), 'Type an angle, such as 45.', typed);
+  for (const [unit, size] of [['mm', '20 mm'], ['cm', '2 cm'], ['in', '2 in']]) assert.equal(hint('drawer', '45°', { unit }), `Type a distance, such as ${size}.`);
+  for (const [group, typed] of [['forearm', ''], ['forearm', ' '], ['forearm', '45'], ['forearm', '90'], ['drawer', '20'], ['drawer', '60 mm']]) assert.equal(hint(group, typed), '', typed);
+  assert.equal(hint('forearm', '120', { now: 40 }), '', 'something else stopped it');
+  assert.equal(hint('forearm', '120', { canFollow: () => false }), 'It stops at 90°.', 'what is tied to it holds it too');
 });
 
 test('a ruler distance may have a decimal comma', () => {

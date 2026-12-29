@@ -433,6 +433,14 @@ test('Claude is told to keep small guessed sizes in proportion while the scale i
   assert.match(sizes, /wall's thickness at its open rim against the outside width in the same picture, and a post's height against the wall beside it/);
 });
 
+test('Claude is told that a size given for one piece is without the pieces on it', () => {
+  for (const real of [true, false]) {
+    const prompt = buildPrompt({ part: emptyPart(), real });
+    const sizes = prompt.slice(prompt.indexOf('\nSIZES'), prompt.indexOf('\nAXES'));
+    assert.match(sizes, /given for one piece is that piece's own, without the lid, cap .* unless the words say "closed", "overall", "in total" or "with the lid"\./);
+  }
+});
+
 const conversation = (input) => {
   const prompt = buildPrompt({ part: emptyPart(), ...input });
   return prompt.slice(prompt.indexOf('---- THE CONVERSATION'), prompt.indexOf('---- PICTURES'));

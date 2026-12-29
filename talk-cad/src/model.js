@@ -273,6 +273,17 @@ function applyParam(part, line) {
   return { kind: 'param', name, changed: true, isNew: !old };
 }
 
+// The line of an answer that nobody said anything new for. A size that was measured or given, and keeps its value, also
+// keeps its label: under another one, such as "Height, lid closed", the same number would come to mean something else.
+export function withOwnLabel(line, part) {
+  const old = typeof line?.param === 'string' && Object.hasOwn(part.params, line.param) ? part.params[line.param] : null;
+  if (!old || old.source === 'guess' || line.label === undefined) return line;
+  const unit = UNITS.includes(line.unit) ? line.unit : old.unit;
+  const same = Math.abs(toBase(Number(line.value ?? old.value), unit) - toBase(old.value, old.unit)) < 1e-6;
+  const stands = same || (RANK[line.source] ?? RANK.guess) < RANK[old.source]; // applyParam() keeps the better value
+  return stands ? { ...line, label: old.label } : line;
+}
+
 // The longest outside length of what was built, in mm: 0 while there is nothing.
 export const longestSide = (report) => (report?.box ? Math.max(...report.box[1].map((v, k) => v - report.box[0][k])) : 0);
 

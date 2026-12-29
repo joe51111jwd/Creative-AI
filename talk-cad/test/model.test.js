@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -80,6 +80,26 @@ test('a reading that the person refused is not brought up again', () => {
   assert.equal(long.w().conflict, undefined);
   long.give(22, 'in', 'ruler');
   assert.equal(long.w().conflict.value, 22);
+});
+
+test('without new words a size that was given or measured keeps its label as long as it keeps its value', () => {
+  const start = (source) => withParams({ h: { label: 'Box height', value: 25, unit: 'mm', source } });
+  const labelAfter = (part, line) => {
+    applyLine(part, withOwnLabel({ param: 'h', label: 'Box height, lid closed', ...line }, part));
+    return part.params.h.label;
+  };
+  for (const source of ['said', 'tap', 'ruler', 'typed']) {
+    for (const line of [{ value: 25, unit: 'mm', source }, { value: 2.5, unit: 'cm', source: 'said' }, { value: 25, source: 'guess' }, {}]) {
+      assert.equal(labelAfter(start(source), line), 'Box height', `${source}, ${JSON.stringify(line)}`);
+    }
+    assert.equal(labelAfter(start(source), { value: 17, unit: 'mm', source: 'guess' }), 'Box height', 'a guess does not replace it');
+    const part = start(source);
+    assert.equal(labelAfter(part, { value: 33, unit: 'mm', source: 'typed' }), 'Box height, lid closed', 'another value');
+    assert.equal(part.params.h.value, 33);
+  }
+  assert.equal(labelAfter(start('guess'), { value: 25, unit: 'mm', source: 'guess' }), 'Box height, lid closed');
+  const part = start('said');
+  for (const line of [{ param: 'lid_h', value: 8, label: 'Lid height' }, { say: 'Done.' }, { feature: { id: 'h' } }]) assert.equal(withOwnLabel(line, part), line);
 });
 
 test('an unlabelled source is treated as a guess', () => {

@@ -5,7 +5,8 @@
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const size = (a) => Math.hypot(a[0], a[1], a[2]);
+const long3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z); // many times faster than Math.hypot
+const size = (a) => long3(a[0], a[1], a[2]);
 const unit = (a) => add([0, 0, 0], a, 1 / (size(a) || 1));
 const mean = (list) => list.reduce((sum, p) => add(sum, p), [0, 0, 0]).map((v) => v / list.length);
 
@@ -24,11 +25,16 @@ export function through(points, t) {
 
 // ---------- how far a point is from a form, less than 0 inside ----------
 
-// From an egg with these half widths, true close to its skin.
-function fromEgg(p, half) {
-  const near = Math.hypot(p[0] / half[0], p[1] / half[1], p[2] / half[2]);
-  if (near < 1e-9) return -Math.min(...half);
-  return (near * (near - 1)) / Math.hypot(p[0] / half[0] ** 2, p[1] / half[1] ** 2, p[2] / half[2] ** 2);
+// These run millions of times for one body, so they make no arrays and keep none they are given.
+
+// From an egg with the half widths a, b and c, true close to its skin.
+function fromEgg(x, y, z, a, b, c) {
+  const u = x / a;
+  const v = y / b;
+  const w = z / c;
+  const near = long3(u, v, w);
+  if (near < 1e-9) return -Math.min(a, b, c);
+  return (near * (near - 1)) / long3(u / a, v / b, w / c);
 }
 
 const from3 = (row) => Math.max(row[3], row[4]);
@@ -49,13 +55,19 @@ function limb({ path, widths }) {
   });
   return (p) => {
     let least = Infinity;
-    for (const { from, to, long, along, u, v, widest } of bits) {
-      const q = [p[0] - from[0], p[1] - from[1], p[2] - from[2]];
-      const t = Math.min(1, Math.max(0, dot(q, along) / long));
-      const off = Math.hypot(q[0] - along[0] * t * long, q[1] - along[1] * t * long, q[2] - along[2] * t * long);
+    for (let i = 0; i < bits.length; i++) {
+      const { from, to, long, along, u, v, widest } = bits[i];
+      const x = p[0] - from[0];
+      const y = p[1] - from[1];
+      const z = p[2] - from[2];
+      const up = x * along[0] + y * along[1] + z * along[2];
+      const t = Math.min(1, Math.max(0, up / long));
+      const on = t * long;
+      const off = long3(x - along[0] * on, y - along[1] * on, z - along[2] * on);
       if (off - widest > least) continue; // it cannot be nearer than another one
-      const [w, h] = [from[3] + (to[3] - from[3]) * t, from[4] + (to[4] - from[4]) * t].map((d) => d / 2);
-      least = Math.min(least, fromEgg([dot(q, u), dot(q, v), dot(q, along) - t * long], [w, h, (w + h) / 2]));
+      const w = (from[3] + (to[3] - from[3]) * t) / 2;
+      const h = (from[4] + (to[4] - from[4]) * t) / 2;
+      least = Math.min(least, fromEgg(x * u[0] + y * u[1] + z * u[2], x * v[0] + y * v[1] + z * v[2], up - on, w, h, (w + h) / 2));
     }
     return least;
   };
@@ -63,28 +75,45 @@ function limb({ path, widths }) {
 
 function block({ at, half, r }) {
   return (p) => {
-    const q = p.map((v, k) => Math.abs(v - at[k]) - half[k] + r);
-    return Math.hypot(...q.map((v) => Math.max(v, 0))) + Math.min(Math.max(...q), 0) - r;
+    const x = Math.abs(p[0] - at[0]) - half[0] + r;
+    const y = Math.abs(p[1] - at[1]) - half[1] + r;
+    const z = Math.abs(p[2] - at[2]) - half[2] + r;
+    return long3(Math.max(x, 0), Math.max(y, 0), Math.max(z, 0)) + Math.min(Math.max(x, y, z), 0) - r;
   };
 }
 
 function drum({ at, along, rad, high, r }) {
   return (p) => {
-    const q = add(p, at, -1);
-    const up = dot(q, along);
-    const x = Math.sqrt(Math.max(0, dot(q, q) - up * up)) - rad + r;
+    const a = p[0] - at[0];
+    const b = p[1] - at[1];
+    const c = p[2] - at[2];
+    const up = a * along[0] + b * along[1] + c * along[2];
+    const x = Math.sqrt(Math.max(0, a * a + b * b + c * c - up * up)) - rad + r;
     const y = Math.abs(up) - high / 2 + r;
-    return Math.min(Math.max(x, y), 0) + Math.hypot(Math.max(x, 0), Math.max(y, 0)) - r;
+    return Math.min(Math.max(x, y), 0) + long3(Math.max(x, 0), Math.max(y, 0), 0) - r;
   };
 }
 
-const FORMS = { limb, block, drum, egg: ({ at, half }) => (p) => fromEgg(add(p, at, -1), half) };
+const egg = ({ at, half }) => (p) => fromEgg(p[0] - at[0], p[1] - at[1], p[2] - at[2], half[0], half[1], half[2]);
+
+const FORMS = { limb, block, drum, egg };
 
 // The two melted together: where they meet at a right angle, the hollow curve between them has the radius k.
-const melt = (a, b, k) => Math.min(a, b) - (k > 0 ? (Math.max(k - Math.abs(a - b), 0) ** 2) / k / 4 : 0);
+function melt(a, b, k) {
+  const over = k - Math.abs(a - b);
+  return Math.min(a, b) - (k > 0 && over > 0 ? (over * over) / k / 4 : 0);
+}
 
 /** The skin that lies `t` inside that of a field, as skinOf() takes it. */
-export const inside = (field, t) => [(p) => field(p) + t, (p) => field(p) / Math.max(0.2, size(slope(field, p))) + t];
+export function inside(field, t) {
+  const look = (p) => {
+    const way = slope(field, p);
+    const steep = Math.max(0.2, size(way));
+    return { way: way.map((v) => v / steep), off: field(p) / steep + t };
+  };
+  // Its own slope is nearly that of the field over its steepness, so one look at the field gives both.
+  return [(p) => field(p) + t, Object.assign((p) => look(p).off, { look })];
+}
 
 /** The box around forms, melted with this radius. */
 export function boxAround(forms, blend) {
@@ -101,12 +130,24 @@ export function fieldOf(forms, blend) {
   const all = forms.flatMap((f) => {
     const from = FORMS[f.kind](f);
     const ways = (f.mirror ?? []).reduce((list, axis) => list.flatMap((s) => [s, s.map((v, k) => ('XYZ'[k] === axis ? -v : v))]), [[1, 1, 1]]);
-    return ways.map((way) => ({ cut: f.cut, k: f.blend ?? blend, from: (p) => from([p[0] * way[0], p[1] * way[1], p[2] * way[2]]) }));
+    const q = [0, 0, 0];
+    return ways.map(([x, y, z]) => ({
+      cut: f.cut,
+      k: f.blend ?? blend,
+      from: (p) => {
+        q[0] = p[0] * x;
+        q[1] = p[1] * y;
+        q[2] = p[2] * z;
+        return from(q);
+      },
+    }));
   });
   const [adds, cuts] = [all.filter((f) => !f.cut), all.filter((f) => f.cut)];
   return (p) => {
-    const body = adds.reduce((d, f) => (d === null ? f.from(p) : melt(d, f.from(p), f.k)), null);
-    return cuts.reduce((d, f) => -melt(-d, f.from(p), f.k), body);
+    let d = adds.length ? adds[0].from(p) : null;
+    for (let i = 1; i < adds.length; i++) d = melt(d, adds[i].from(p), adds[i].k);
+    for (let i = 0; i < cuts.length; i++) d = -melt(-d, cuts[i].from(p), cuts[i].k);
+    return d;
   };
 }
 
@@ -114,20 +155,26 @@ export function fieldOf(forms, blend) {
 
 function slope(field, p) {
   const h = 1e-3;
-  return [0, 1, 2].map((k) => {
-    const [a, b] = [p.slice(), p.slice()];
-    a[k] += h;
-    b[k] -= h;
-    return (field(a) - field(b)) / (2 * h);
-  });
+  const q = [p[0], p[1], p[2]];
+  const way = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    q[k] = p[k] + h;
+    const above = field(q);
+    q[k] = p[k] - h;
+    way[k] = (above - field(q)) / (2 * h);
+    q[k] = p[k];
+  }
+  return way;
 }
+
+const lookAt = (field, p) => (field.look ? field.look(p) : { way: slope(field, p), off: field(p) });
 
 function ontoSkin(field, p, times = 2) {
   for (let i = 0; i < times; i++) {
-    const way = slope(field, p);
+    const { way, off } = lookAt(field, p);
     const steep = dot(way, way);
     if (steep < 1e-6) return p;
-    p = add(p, way, -field(p) / Math.max(steep, 0.1));
+    p = add(p, way, -off / Math.max(steep, 0.1));
   }
   return p;
 }
@@ -252,7 +299,7 @@ function relax(net, around, field, times) {
   for (let i = 0; i < times; i++) {
     net.points = net.points.map((p, a) => {
       const middle = mean(around[a].map(({ n }) => mean(net.cells[n].map((b) => net.points[b]))));
-      const way = unit(slope(field, p));
+      const way = unit(slope(field, p)); // the true one: a slant left here would add up over the rounds
       const drift = add(middle, p, -1);
       return ontoSkin(field, add(p, add(drift, way, -dot(drift, way)), 0.7), 1);
     });

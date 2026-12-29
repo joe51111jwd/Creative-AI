@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { applyLine, clone, emptyPart, scaleGuesses, scaleWhole, scopeOf, spanOf } from '../src/model.js';
-import { patchesOf, pointOf, sheetNet } from '../src/organic.js';
+import { boxAround, fieldOf, inside, patchesOf, pointOf, sheetNet, skinOf } from '../src/organic.js';
 import { refusedAfter, refusedField } from '../src/sculpted.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -13,6 +13,55 @@ const curved = { id: 'cover', type: 'sheet', t: 't', corners: 0.5, rows: [
   [[-40, 0, 'rise'], [0, 0, '2*rise'], [40, 0, 'rise']],
   [[-40, 30, 0], [0, 30, 'rise'], [40, 30, 0]],
 ] };
+
+const BODIES = {
+  link: { melt: 12, cell: 6, wall: 2, forms: [
+    { kind: 'drum', at: [-50, 0, 0], along: [0, 1, 0], rad: 20, high: 36, r: 6 },
+    { kind: 'drum', at: [50, 0, 0], along: [0, 1, 0], rad: 16, high: 30, r: 6 },
+    { kind: 'limb', path: [[-50, 0, 0], [0, 0, 14], [50, 0, 0]], widths: [[24, 24], [18, 18], [20, 20]] },
+  ] },
+  'mirrored eggs with a cut': { melt: 26, cell: 8, wall: 2.5, forms: [
+    { kind: 'block', at: [0, 14, 0], half: [59, 29, 18], r: 17 },
+    { kind: 'egg', mirror: ['X'], at: [52, 16, 4], half: [31, 32, 21] },
+    { kind: 'egg', mirror: ['X'], cut: true, blend: 8, at: [0, -46, -14], half: [28, 46, 30] },
+  ] },
+  coil: { melt: 4, cell: 5, wall: 2, forms: [
+    { kind: 'limb', path: Array.from({ length: 13 }, (_, i) => [30 * Math.cos((i * Math.PI) / 4), 30 * Math.sin((i * Math.PI) / 4), i * 4]), widths: [[14, 14]] },
+  ] },
+};
+
+test('the field of one form is the distance from its skin', () => {
+  const off = (form, p) => fieldOf([form], 0)(p);
+  near(off({ kind: 'drum', at: [1, 0, 0], along: [0, 0, 1], rad: 10, high: 8, r: 2 }, [14, 0, 0]), 3, 1e-9, 'drum');
+  near(off({ kind: 'block', at: [0, 0, 1], half: [10, 5, 4], r: 1 }, [0, 0, 7]), 2, 1e-9, 'block');
+  near(off({ kind: 'egg', mirror: ['X'], at: [20, 0, 0], half: [5, 6, 7] }, [-20, 8, 0]), 2, 1e-9, 'mirrored egg');
+  near(off({ kind: 'limb', path: [[0, 0, 0], [40, 0, 0]], widths: [[10, 6]] }, [20, 0, 5]), 2, 1e-9, 'limb');
+});
+
+test('melted forms make one closed net whose patches lie on the skin', () => {
+  const { forms, melt, cell } = BODIES.link;
+  const field = fieldOf(forms, melt);
+  const net = skinOf(field, boxAround(forms, melt), cell);
+  assert.ok(net.around.every((ring) => ring.length >= 3));
+  const off = patchesOf(net).flatMap((patch) => [[0, 0], [0.5, 0.5], [1, 0.5]].map(([u, v]) => Math.abs(field(pointOf(patch, u, v)))));
+  near(Math.max(...off), 0, 0.6, 'the spot farthest off');
+});
+
+for (const [name, { forms, melt, cell, wall }] of Object.entries(BODIES)) test(`the hollow inside a flow keeps to its wall, without many looks at the forms: ${name}`, () => {
+  let looks = 0;
+  const field = fieldOf(forms, melt);
+  const box = boxAround(forms, melt);
+  const [close, exact] = inside((p) => {
+    looks++;
+    return field(p);
+  }, wall);
+  skinOf(close, box, cell);
+  const cheap = looks;
+  const net = skinOf(close, box, cell, exact);
+  const more = (looks - 2 * cheap) / net.points.length;
+  assert.ok(more < 700, `the true distance takes ${more} more looks at the forms for each point`);
+  near(Math.max(...net.points.map((p) => Math.abs(exact(p)))), 0, 0.01, 'the point farthest off');
+});
 
 test('patches beside each other share their whole side', () => {
   const net = sheetNet([[[-20, 0, 5], [0, 0, 0], [20, 0, 5]], [[-20, 30, 5], [0, 30, 0], [20, 30, 5]]], 2, 0.5, 6, 6);

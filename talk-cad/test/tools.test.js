@@ -85,6 +85,44 @@ test('measuring on a frozen picture sets the size', async () => {
   await until(() => /^1(4\.9|5|5\.1) mm$/.test(document.querySelector('#size-bolt_edge').value));
 });
 
+test('a ruler distance that cannot be read gives no size', async () => {
+  const { page } = bench;
+  const usable = async (yes) => {
+    assert.equal(await page.isEnabled('#use-reading'), yes);
+    assert.equal(await page.isVisible('#known-problem'), !yes);
+    assert.equal(await page.getAttribute('#known', 'aria-invalid'), String(!yes));
+  };
+  await page.click('#freeze');
+  await until(() => document.querySelector('#reading').textContent === '20 mm');
+  await usable(true);
+  for (const typed of ['0 mm', 'abc', '45°', '']) {
+    await page.fill('#known', typed);
+    assert.equal(await text('#reading'), '', typed);
+    await usable(false);
+  }
+  // Dragging a mark a little and back must not bring a number back.
+  const box = await page.locator('#measure-canvas').boundingBox();
+  const w = Math.min(box.width, (box.height * 4) / 3);
+  const x = box.x + (box.width - w) / 2 + w * 0.7;
+  const y = box.y + (box.height - (w * 3) / 4) / 2 + w * 0.75 * 0.42;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 40, y, { steps: 2 });
+  assert.equal(await text('#reading'), '');
+  await page.mouse.move(x, y, { steps: 2 });
+  await page.mouse.up();
+  await usable(false);
+  await page.fill('#known', '10 mm');
+  const ten = parseFloat(await text('#reading'));
+  await usable(true);
+  await page.fill('#known', '20 mm');
+  assert.ok(Math.abs(parseFloat(await text('#reading')) - 2 * ten) <= 0.15);
+  await page.fill('#known', '3,5 mm');
+  assert.match(await text('#reading'), /^7 mm$/);
+  await page.fill('#known', '10 mm');
+  await page.click('#measure-close');
+});
+
 // Adds photos large enough for a closer cut, alike but for their colour, and
 // gives the pictures of every request that followed: a photo's number, or what else it is.
 async function addPhotos(count) {

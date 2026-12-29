@@ -605,8 +605,10 @@ export function readSizes(text) {
 }
 
 // What was typed into a size box, or null unless all of it was understood.
-export function typedSize(text) {
-  const t = text.trim();
+// Where only one distance can be meant, a single comma may be the decimal one: "3,5".
+export function typedSize(text, { decimalComma = false } = {}) {
+  let t = text.trim();
+  if (decimalComma) t = t.replace(/(?<![\d.,])(0,\d+|\d+,\d{1,2})(?![\d.,])/, (n) => n.replace(',', '.'));
   if (t.startsWith('-')) return Number.isFinite(Number(t)) ? { value: Number(t), unit: null } : null;
   const { words: w, sizes } = readSizes(t);
   if (sizes.length !== 1 || sizes[0].from > 0 || sizes[0].to < w.length) return null;

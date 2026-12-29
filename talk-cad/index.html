@@ -62,12 +62,13 @@
 
 
     <form id="measure" hidden>
-      <p><i class="white"></i> White marks <input id="known" value="10 mm" aria-label="Distance between the white marks"> apart on the ruler</p>
+      <p><i class="white"></i> White marks <input id="known" value="10 mm" aria-label="Distance between the white marks" aria-describedby="known-problem"> apart on the ruler</p>
+      <p id="known-problem" role="alert" hidden>Type the distance between the white marks, such as 10 mm</p>
       <p><i class="orange"></i> Orange marks across the part: <output id="reading"></output></p>
       <div class="row">
         <input id="measured-name" list="size-names" placeholder="What is this? e.g. slot width" aria-label="Name of this size" autocomplete="off">
         <datalist id="size-names"></datalist>
-        <button class="main">Use it</button>
+        <button class="main" id="use-reading">Use it</button>
         <button type="button" id="measure-close">Cancel</button>
       </div>
     </form>

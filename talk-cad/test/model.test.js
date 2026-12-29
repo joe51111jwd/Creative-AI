@@ -296,6 +296,19 @@ test('typed sizes', () => {
   for (const t of ['', '-', 'abc', 'abc 5 xyz', '5 xyz', '60, 40', '12,5', '-5 mm']) assert.equal(typed(t), null, t);
 });
 
+test('a ruler distance may have a decimal comma', () => {
+  const typed = (t) => {
+    const r = typedSize(t, { decimalComma: true });
+    return r && [r.value, r.unit];
+  };
+  assert.deepEqual(typed('3,5 mm'), [3.5, 'mm']);
+  assert.deepEqual(typed('3,5'), [3.5, null]);
+  assert.deepEqual(typed('0,125 in'), [0.125, 'in']);
+  assert.deepEqual(typed('1,200'), [1200, null]);
+  assert.deepEqual(typed('10 mm'), [10, 'mm']);
+  for (const t of ['', 'abc', '3,5,2', '60, 40', '3,5 xyz']) assert.equal(typed(t), null, t);
+});
+
 test('instant edits only fire on an exact, unambiguous size name', () => {
   const p = withParams({
     t: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'guess' },

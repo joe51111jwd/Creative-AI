@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, jointsOpened, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, toBase, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, jointsOpened, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -1636,14 +1636,18 @@ function closeMeasure() {
 }
 
 let reading = null; // { value, unit }
-let ruler = { value: 10, unit: 'mm' };
+let ruler = null; // the distance between the white marks, or null while it is not understood
 function readKnown() {
-  const r = readSizes($('known').value).sizes[0];
-  if (r?.value > 0) ruler = { value: r.value, unit: r.unit ?? 'mm' };
-  measure.setKnown(toBase(ruler.value, ruler.unit));
+  const r = typedSize($('known').value, { decimalComma: true });
+  ruler = r?.value > 0 && r.unit !== 'deg' ? { value: r.value, unit: r.unit ?? 'mm' } : null;
+  $('known').setAttribute('aria-invalid', String(!ruler));
+  $('known-problem').hidden = Boolean(ruler);
+  $('use-reading').disabled = !ruler;
+  if (ruler) measure.setKnown(toBase(ruler.value, ruler.unit));
+  else drawReading(null);
 }
 function drawReading(mm) {
-  reading = mm === null ? null : ruler.unit === 'in' ? { value: +(mm / 25.4).toFixed(2), unit: 'in' } : { value: +mm.toFixed(1), unit: 'mm' };
+  reading = mm === null || !ruler ? null : ruler.unit === 'in' ? { value: +(mm / 25.4).toFixed(2), unit: 'in' } : { value: +mm.toFixed(1), unit: 'mm' };
   $('reading').textContent = reading ? `${reading.value} ${reading.unit}` : '';
 }
 function useReading() {

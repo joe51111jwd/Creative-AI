@@ -6,7 +6,9 @@ import { applyLine, emptyPart, firstJointLine } from '../src/model.js';
 import { drive, linkageProblems, mechanismOf } from '../src/linkage.js';
 import { driversOf } from '../src/motion.js';
 import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText, WORDS_GUIDE, WORDS_MOVING } from '../src/prompt.js';
+import { APP_DOES } from '../src/sayings.js';
 import { newSide, seenAs } from '../src/turned.js';
+import { appWith } from './commands.js';
 import { loadKernel } from './load-kernel.js';
 
 // The moment in which every rule for new words is needed.
@@ -664,7 +666,7 @@ test('Claude is told not to model what is said about the app', () => {
     for (const said of ['we need some sort of like ring light feature or something', 'the slider is slow', 'you can kind of see the light', 'it should save faster']) {
       assert.ok(about.includes(`"${said}"`), `${task}: ${said}`);
     }
-    assert.match(about, /send only a short \{"say"\} that it is noted as a wish for the app, and no step, size, joint, \{"remove"\}, \{"rename"\} or \{"note"\}/, task);
+    assert.match(about, /send only a short \{"say"\}, and no step, size, joint, \{"remove"\}, \{"rename"\} or \{"note"\}/, task);
     assert.match(about, /holds both, act only on the half about the part/, task);
     assert.match(part, /^ "add a ring around the hole", "make the slider longer" when the part has a slider, "there is a light in it" when it is a lamp\. When in doubt, .* on the part in the pictures or in the list of steps/, task);
   }
@@ -673,6 +675,28 @@ test('Claude is told not to model what is said about the app', () => {
     const prompt = buildPrompt({ part: emptyPart(), task, piece: { name: 'spring', steps: [], shared: [] } });
     assert.doesNotMatch(prompt.split('---- NOW ----')[1], /Wishes and remarks/, task);
   }
+});
+
+test('Claude is told the words that work for what the page does by itself, and only a wish for something new is noted', () => {
+  const list = APP_DOES.map(([does, words]) => `${does}: "${words}"`).join('; ');
+  assert.ok(list.split(/\s+/).length <= 120, `${list.split(/\s+/).length} words`);
+  for (const task of ['words', 'talk', 'rough']) {
+    const now = buildPrompt({ part: emptyPart(), task }).split('---- NOW ----')[1];
+    assert.ok(now.includes(`when told in these words: ${list}. When they want something on that list, {"say"} gives the exact words`), task);
+    assert.match(now, /cannot do, such as sending an email, \{"say"\} says so plainly\./, task);
+    assert.match(now, /Only a wish for something new or better in the app is noted as a wish/, task);
+  }
+  assert.match(QUICK_GUIDE, /When the app may do it already, say you are looking; else that it is noted\./);
+});
+
+test('the page itself follows every sentence that Claude tells people to say', () => {
+  const step = (id, more) => ({ id, type: 'extrude', depth: 10, shape: { kind: 'rect', w: 20, h: 20 }, ...more });
+  const part = { ...emptyPart(), features: [step('body'), step('cover', { group: 'lid' }), step('knob', { group: 'knob', off: true })] };
+  const { runs } = appWith({ part, pieces: 2, mode: 'live', earlier: [{ name: 'Phone stand' }] });
+  const does = Object.fromEntries(APP_DOES.map(([, words]) => [words, runs(words)]));
+  for (const [words, called] of Object.entries(does)) assert.ok(called, words);
+  for (const words of ['save it as an STL', 'save it as a STEP', 'save it as a GLB', 'save a film of it moving', 'save the project', 'print the lid']) assert.match(does[words], /saveAloud/, words);
+  assert.equal(runs('send it by email'), false);
 });
 
 test('Claude is told not to remove a feature because of one misheard word', () => {

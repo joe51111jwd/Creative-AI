@@ -17,18 +17,19 @@ export const STARTS = [
 // Where one name can't tell, `when` is a function of the same conditions.
 // Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `center`, `remove`, `limit`, `howFar` and `turn` are found with TO_TRY below,
 // which also tells whether the part takes those of `grows` and `toLength`.
+// `does` puts an example on the list that Claude gets, see APP_DOES below.
 export const SAYINGS = [
   { group: 'Start with', examples: STARTS.slice(0, 3), when: ({ building, steps }) => building && !steps },
   { group: 'Sizes', examples: [{ words: ({ size }) => size, when: 'size' }, { words: ({ askSize }) => askSize, when: 'askSize' }, { words: 'how big is it', when: 'steps' }, { words: 'how heavy is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: ALL_RIGHT, when: 'confirms' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
   { group: 'All of it', examples: [{ words: GROW, when: 'grows' }, { words: lengthWords, when: 'toLength' }], when: 'model' },
-  { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
-  { group: 'Undo', examples: [{ words: 'undo that', when: ({ undos }) => undos === 1 }, { words: 'undo the last two changes', when: ({ undos }) => undos > 1 }, { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },
+  { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric', does: 'sizes in inches' }, { words: 'use millimetres', when: 'inches' }] },
+  { group: 'Undo', examples: [{ words: 'undo that', when: ({ undos }) => undos === 1, does: 'undo' }, { words: 'undo the last two changes', when: ({ undos }) => undos > 1 }, { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
-  { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in', { words: ({ closer }) => closer, when: 'closer' }, 'zoom to fit'], when: 'steps' },
+  { group: 'View', examples: [{ words: 'show me the back', does: 'turn the view' }, { words: 'show me the inside', does: 'look inside' }, { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in', { words: ({ closer }) => closer, when: 'closer' }, 'zoom to fit'], when: 'steps' },
   { group: 'Moving pieces', examples: [{ words: ({ angle }) => angle, when: 'angle' }, { words: 'open it halfway', when: 'opens' }, 'close it', 'go back to the start position', { words: 'straighten it', when: 'bothWays' }, { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ one }) => one, when: 'one' }, { words: ({ howFar }) => howFar, when: 'howFar' }, { words: 'how far can it reach', when: 'reaches' }, { words: 'what is the gear ratio', when: 'geared' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
-  { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
-  { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
+  { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces', does: 'spread the pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
+  { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece', does: 'hide a piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden', does: 'show hidden pieces' }] },
   { group: 'Steps', examples: [{ words: ({ move }) => move, when: 'move' }, { words: ({ center }) => center, when: 'center' }, { words: ({ remove }) => remove, when: 'remove' }] },
   { group: 'Letters and threads', examples: [{ words: 'put JAMES 24 on the front in raised letters', when: 'building' }, { words: 'give it a screw lid', when: 'building' }], when: 'model' },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
@@ -36,14 +37,23 @@ export const SAYINGS = [
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Buying', examples: ['what do I need to buy'], when: 'buys' },
   { group: 'Checking', examples: ['check it', { words: 'fix it', when: 'faulty' }], when: 'model' },
-  { group: 'Reading aloud', examples: ['read aloud', 'stop reading'] },
+  { group: 'Reading aloud', examples: [{ words: 'read aloud', does: 'read answers aloud' }, 'stop reading'] },
   { group: 'Mic', examples: ['stop listening'], when: 'listening' },
-  { group: 'Light', examples: [{ words: 'light on', when: 'dark' }, { words: 'light off', when: 'lit' }] },
-  { group: 'Name', examples: ['rename it to phone stand'], when: 'steps' },
-  { group: 'Saving', examples: ['save it as an STL', { words: ({ piece }) => `save the ${piece} as an STL`, when: 'piece' }, { words: 'save a film of it moving', when: 'films' }, 'save the project'], when: 'steps' },
-  { group: 'Opening', examples: ['open a project', { words: 'open my last part', when: 'earlier' }], when: 'building' },
+  { group: 'Light', examples: [{ words: 'light on', when: 'dark', does: 'light' }, { words: 'light off', when: 'lit' }] },
+  { group: 'Name', examples: [{ words: 'rename it to phone stand', does: 'name the part' }], when: 'steps' },
+  { group: 'Saving', examples: [{ words: 'save it as an STL', does: 'file for 3D printing' }, { words: ({ piece }) => `save the ${piece} as an STL`, when: 'piece' }, { words: 'save a film of it moving', when: 'films', does: 'save the animation' }, { words: 'save the project', does: 'save the project' }], when: 'steps' },
+  { group: 'Opening', examples: ['open a project', { words: 'open my last part', when: 'earlier', does: 'open an earlier part' }], when: 'building' },
   { group: 'Start again', examples: ['new part', 'delete everything'], when: 'started' },
   { group: 'Recording', examples: ['mark that', 'stop and save'], when: 'recording' },
+];
+
+// What the page does by itself, each with words that work, for Claude to pass on. Those after the examples are not on the page's own list.
+export const APP_DOES = [
+  ...SAYINGS.flatMap(({ examples }) => examples).filter(({ does }) => does).map(({ does, words }) => [does, typeof words === 'function' ? words({ piece: 'lid' }) : words]),
+  ['file for CAD', 'save it as a STEP'],
+  ['file for 3D viewers', 'save it as a GLB'],
+  ['print one piece', 'print the lid'],
+  ['all commands', 'what can I say'],
 ];
 
 const spoken = (name) => name.replaceAll('_', ' ').toLowerCase();

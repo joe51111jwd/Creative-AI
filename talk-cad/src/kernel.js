@@ -7,6 +7,7 @@ import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, tu
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { gearOutline, PLAY as GEAR_PLAY } from './gear.js';
+import { gearTooth } from './gear-tooth.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
@@ -286,7 +287,7 @@ function shapeBetween(a, b, k, num) {
       return Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].map((name) => [name, mix(x[name] ?? none(name), y[name] ?? none(name), name)]));
     }
     if (x === y) return x;
-    if (['kind', 'sides'].includes(key) || ![x, y].every((v) => ['number', 'string'].includes(typeof v))) throw unlike;
+    if (['kind', 'sides', 'teeth'].includes(key) || ![x, y].every((v) => ['number', 'string'].includes(typeof v))) throw unlike;
     return num(x) * (1 - k) + num(y) * k;
   };
   try {
@@ -1103,6 +1104,29 @@ export function createKernel(r) {
     return wrapped;
   }
 
+  function drawGear({ teeth, foot, flank }) {
+    const turned = (points, angle) => points.map(([x, y]) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]);
+    const mirrored = (points) => points.map(([x, y]) => [x, -y]);
+    const step = (2 * Math.PI) / teeth;
+    const [root, tip] = [foot[0], flank.at(-1)].map((p) => Math.hypot(...p));
+    const pen = r.draw(mirrored(foot)[0]);
+    const along = (points) => {
+      pen.saveCurve(smoothCurve(points));
+      pen.pointer = points.at(-1);
+    };
+    for (let i = 0; i < teeth; i++) {
+      const place = (points) => turned(points, i * step);
+      along(place(mirrored(foot)));
+      along(place(mirrored(flank)));
+      pen.threePointsArcTo(...place([flank.at(-1), [tip, 0]]));
+      along(place([...flank].reverse()));
+      along(place([...foot].reverse()));
+      const next = i === teeth - 1 ? mirrored(foot)[0] : turned(mirrored(foot), (i + 1) * step)[0];
+      pen.threePointsArcTo(next, turned([[root, 0]], (i + 0.5) * step)[0]);
+    }
+    return pen.close();
+  }
+
   // With `flip`, texts are mirrored in place and all else stays as it is.
   function drawShape(s, num, warn = () => {}, flip = s?.[FLIP] ?? false) {
     if (!s || typeof s !== 'object') throw new Error('has no "shape"');
@@ -1149,6 +1173,9 @@ export function createKernel(r) {
         d = r.drawPolysides(rad, sides);
         break;
       }
+      case 'gear':
+        d = drawGear(gearTooth(s, num));
+        break;
       case 'path': {
         const pts = s.to ?? s.points;
         const isCurve = (list) => Array.isArray(list) && list.length > 0 && list.every(Array.isArray);

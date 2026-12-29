@@ -586,6 +586,7 @@ test('plainSizes lists the main dimensions of a step that are plain numbers', ()
   assert.equal(told({ ...plate, axis: '-Y' }), 'width 32, height 24, depth 4, corner radius 6', 'it stands up');
   assert.equal(told({ ...plate, depth: 'plate_t+2', shape: { kind: 'slot', len: 49, w: 18, angle: 90 } }), 'length 49, width 18');
   assert.equal(told({ ...plate, shape: { ...plate.shape, r: 0 } }), 'width 32, length 24, depth 4');
+  assert.equal(told({ ...plate, shape: { kind: 'gear', teeth: 24, module: 2 } }), 'module 2, depth 4', 'teeth are no length');
   const box = plainSizes({ ...plate, hollow: { t: 2, open: ['+Z'] } });
   assert.deepEqual(box[3], { path: ['hollow', 't'], label: 'wall thickness', value: 2 }, 'before the corner radius');
   assert.equal(told({ type: 'cylinder', d: 'base_d', h: 'base_h', hollow: { t: 'wall' } }), '');
@@ -3878,7 +3879,7 @@ test('the first real length scales the plain lengths in steps and joints, not co
   const steps = (k) => [
     { id: 'body2', type: 'extrude', group: 'top', axis: '+Z', at: [[2 * k, 0, -4 * k], ['length*0.4', 0, 0]], depth: 6 * k, both: true, round: { r: 2 * k, edges: { near: [2 * k, 4 * k, 6 * k] } }, hollow: { t: 2 * k, open: ['+Z'] },
       shape: { kind: 'path', start: [0, 0, 2 * k], to: [[8 * k, 0, 1 * k], { arc: [8 * k, 6 * k], via: [9 * k, 3 * k] }, { curve: [[4 * k, 7 * k], [0, 6 * k]], smooth: true }], angle: 20, c: [2 * k, 2 * k],
-        holes: [{ kind: 'polygon', sides: 6, af: 4 * k }, { kind: 'slot', len: 8 * k, w: 2 * k }], band: { w: 2 * k, inset: 1 * k } },
+        holes: [{ kind: 'polygon', sides: 6, af: 4 * k }, { kind: 'gear', teeth: 12, module: 1 * k, pressure: 20 }, { kind: 'slot', len: 8 * k, w: 2 * k }], band: { w: 2 * k, inset: 1 * k } },
       rot: { axis: 'Z', deg: 30, about: [2 * k, 0, 0] },
       repeat: [{ linear: { count: 3, step: [20 * k, 0, 0], centered: true } }, { circle: { count: 6, axis: 'Z', center: [4 * k, 0, 0], angle: 360 } }, { mirror: 'X' }] },
     { id: 'bore', type: 'hole', at: [0, 0, 6 * k], d: 4 * k, depth: 'through', thread: 'M6', cbore: { d: 8 * k, depth: 2 * k }, csink: { d: 8 * k, angle: 90 } },

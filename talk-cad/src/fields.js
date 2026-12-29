@@ -37,6 +37,7 @@ const SHAPES = table({
   ellipse: 'w! h!',
   slot: 'len! w!',
   polygon: 'sides af/d!',
+  gear: 'teeth! module! pressure play',
   path: 'start to/points! r',
   text: 'text! h! case',
 });

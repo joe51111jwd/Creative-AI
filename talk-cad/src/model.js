@@ -140,7 +140,7 @@ const OWN_LABELS = {
   fillet: { d: 'radius' },
   chamfer: { r: 'width', d: 'width' },
 };
-const SHAPE_LABELS = { len: 'length', w: 'width', d: 'diameter', r: 'corner radius' };
+const SHAPE_LABELS = { len: 'length', w: 'width', d: 'diameter', module: 'module', r: 'corner radius' };
 const shapeLabel = (f, key) => {
   if (key === 'd' && f.shape.kind === 'polygon') return 'width across corners';
   if (key !== 'h') return SHAPE_LABELS[key];
@@ -154,7 +154,7 @@ export function plainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
-  return [...['len', 'w', 'h', 'd'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r')]
+  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r')]
     .filter(([, , value]) => Number.isFinite(value) && value > 0)
     .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }
@@ -857,7 +857,7 @@ const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(key === 'axis' && Array.isArray(value));
 // Keys in a step whose numbers are counts or degrees.
-const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg', 'teeth', 'turn'];
+const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg', 'teeth', 'turn', 'pressure'];
 
 // The step, joint or tie with its sizes under the names in `sizes`, also inside expressions.
 function renameSizes(v, sizes) {
@@ -1107,7 +1107,7 @@ function sizesAcross(f, scope) {
       return undefined; // not given, or "through"
     }
   };
-  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
+  const across = [f.type === 'gear' ? gearAcross(f) : f.d, f.shape?.kind === 'gear' ? gearAcross(f.shape) : undefined, f.d2, f.shape?.d, f.shape?.w, f.shape?.h, f.shape?.af, f.size].flat().map(read);
   return { across, long: read(f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h) };
 }
 
@@ -4814,6 +4814,7 @@ function reachOf(f, k, num) {
   const n = [0, 1, 2].filter((i) => i !== own).indexOf(k);
   const across = (shape) => {
     if (shape.kind === 'text') return 0; // its width is not known here
+    if (shape.kind === 'gear') return num(gearAcross(shape)) / 2;
     if (shape.kind === 'path') {
       const [low, high] = endsAmong(outlineOf(shape).map((p) => p[n]), num);
       return (num(high) - num(low)) / 2;

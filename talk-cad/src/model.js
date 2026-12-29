@@ -1233,7 +1233,7 @@ const SHRINKS = { shorter: ['length', 'height'], narrower: ['width', 'diameter']
 const TOO_LITTLE = { short: SHRINKS.shorter, narrow: SHRINKS.narrower, low: SHRINKS.lower, thin: SHRINKS.thinner, shallow: SHRINKS.shallower, small: [] };
 const TOO_MUCH = { long: GROWS.longer, wide: GROWS.wider, high: GROWS.higher, tall: GROWS.taller, thick: GROWS.thicker, deep: GROWS.deeper, big: [], large: [] };
 const INCREASE = { increase: [], extend: [], raise: GROWS.higher, lengthen: GROWS.longer };
-const REDUCE = { reduce: [], decrease: [], cut: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter };
+const REDUCE = { reduce: [], decrease: [], cut: [], shave: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter };
 const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move it, so the height must be named
 
 // The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
@@ -1242,13 +1242,13 @@ const BY_AMOUNT = [
   [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
   [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
   [/^add # to (?<piece>.+)$/, { undefined: [] }, {}],
-  [/^take # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
+  [/^(?:take|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
 ];
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
-const VERB = `(?:make|set|change|add|take|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const VERB = `(?:make|set|change|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
 const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
@@ -1372,12 +1372,41 @@ const COUNT_WORDS = new Set(['number', 'count', 'how', 'many', 'of', 'the']);
 function countsMeant(w, { unit, from, to }, part) {
   const said = unit ? null : HOW_MANY.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]));
   if (!said) return null;
-  const thing = pieceWords(said.groups.thing);
+  return countsOf(said.groups.thing, part);
+}
+
+// The names of the counts of these things, or null when no count is of just that.
+function countsOf(piece, part) {
+  const thing = pieceWords(piece);
   const counts = Object.entries(part.params)
     .filter(([, p]) => !p.unit)
     .map(([name, p]) => [name, words(p.label).filter((t) => !COUNT_WORDS.has(t))])
     .filter(([, label]) => thing.every((t) => label.some((other) => sameButPlural(other, t))));
   return counts.some(([, label]) => label.length === thing.length) ? counts.map(([name]) => name) : null;
+}
+
+// The sentences that change how many there are by the # in them: "add two more ribs", "one rib less".
+// "Add a rib" and "remove the rib" may be about one rib, and "one of the ribs" is.
+const COUNT_BY = [
+  /^(?:add )?# more (?!of )(?<more>.+)$/,
+  /^# (?!of )(?<more>.+) more$/,
+  /^# (?:fewer|less) (?!of )(?<less>.+)$/,
+  /^# (?!of )(?<less>.+) (?:fewer|less)$/,
+  /^remove # (?:more )?(?!of )(?<less>.+)$/,
+];
+
+// The line for a count changed by a whole number, or null when it is not clear which one, when a place is said
+// as in "two more ribs on the left", or when none would be left.
+function countChangedBy(text, w, { value, unit, from, to }, part) {
+  if (unit || text.includes('?') || !Number.isInteger(value)) return null;
+  const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(to)]);
+  const { more, less } = COUNT_BY.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const thing = more ?? less;
+  if (!thing || thing.split(' ').some((t) => AFTER_THING.has(t))) return null;
+  const counts = countsOf(thing, part);
+  if (counts?.length !== 1) return null;
+  const p = part.params[counts[0]];
+  return changedLine([counts[0], p], p.value + (more ? value : -value));
 }
 
 // The sentences that say how far equal things are from each other, which is the # in them: "space the ribs 12 mm apart".
@@ -1487,7 +1516,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(percent ? to + 1 : to)]);
   const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"
   for (const [pattern, up, down] of BY_AMOUNT) {
-    const { piece, word, verb, how } = pattern.exec(said)?.groups ?? {};
+    const { piece, word, verb, how, cuts } = pattern.exec(said)?.groups ?? {};
     const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
     if (!kinds) continue;
     // "10 percent too short" may be of the present size or of the right one, and "to 80 percent" is no size.
@@ -1502,6 +1531,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
     const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, kinds, asked) : null);
     if (!meant) return null;
     const [name, p] = meant;
+    if (cuts && p.unit && !unit && !percent) return null; // "cut 3 from the wall" may be about three holes
     const grows = Object.hasOwn(up, word);
     if (how === 'to') {
       const line = saidLine(name, size, w, part, fallbackUnit);
@@ -1526,7 +1556,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
 // changedByFactor(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
-// and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
+// "two more ribs" changes it, see countChangedBy(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
@@ -1553,6 +1583,8 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     const clear = counts.length === 1 && Number.isInteger(value) && w[to] !== 'of' && !text.includes('?');
     return clear ? saidLine(counts[0], sizes[0], w, part, fallbackUnit) : null;
   }
+  const recounted = countChangedBy(text, w, sizes[0], part);
+  if (recounted) return recounted;
   const spacings = spacingsMeant(w, sizes[0], part);
   if (spacings) return spacings.length === 1 && !text.includes('?') ? saidLine(spacings[0], sizes[0], w, part, fallbackUnit) : null;
   const changed = changedBy(text, w, sizes[0], part, fallbackUnit, asked);
@@ -1578,7 +1610,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
 }
 
 const COMMA = /(?<!\d),|,(?!\d)|\.(?=\s+[A-Z])/; // or the end of a sentence, but not the comma in "1,200"
-const CHANGES = new Set(['add', 'take', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+const CHANGES = new Set(['add', 'take', 'remove', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
 const firstVerb = (w) => w.find((t) => STARTS.has(t) || !FILLER.has(t));
 
@@ -1683,6 +1715,9 @@ export function quickEdits(text, part, fallbackUnit = 'mm', asked = []) {
   if (overall) return overall;
   const pieces = text.includes('?') ? null : splitSizes(text);
   if (!pieces) return null;
+  // "Two more ribs and two holes" may mean two more holes as well.
+  const counted = pieces.map((p) => p.text.replace(LEAD, '')).filter((said) => readSizes(said).sizes[0].from === 0);
+  if (new Set(counted.map((said) => /\b(?:more|fewer|less)\b/.test(said))).size > 1) return null;
   // A unit given once counts for the bare numbers after it. With two units, or another one than
   // the page has only after the number, it is not clear what a bare number is in. Nor is it after thousandths of an inch.
   const units = new Set(pieces.flatMap((p) => p.units));

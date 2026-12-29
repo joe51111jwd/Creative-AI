@@ -13,7 +13,8 @@ const BROWSER = `
   globalThis.postMessage = (data, move) => parentPort.postMessage(data, move);
   globalThis.onmessage = null;
   const early = [];
-  parentPort.on('message', (data) => (globalThis.onmessage ? globalThis.onmessage({ data }) : early.push(data)));
+  const take = (data) => (globalThis.onmessage ? globalThis.onmessage({ data }) : early.push(data));
+  parentPort.on('message', (list) => list.forEach(take));
   import(process.env.WORKER).then(() => early.forEach((data) => globalThis.onmessage({ data })));
 `;
 
@@ -29,13 +30,16 @@ globalThis.Worker = class {
     });
     this.thread.on('error', (err) => this.onerror(err));
     this.types = types;
+    this.held = [];
     threads.push(this);
   }
   postMessage(msg) {
     this.types.set(msg.id, msg.type);
     log.push(msg.type);
-    this.thread.postMessage(msg);
-    if (msg.type === 'touch') this.onTouch?.();
+    this.held.push(msg);
+    // The newer build goes along with the look it is to end, or a busy machine may finish the look before it is sent.
+    if (msg.type === 'touch' && this.onTouch) return this.onTouch();
+    this.thread.postMessage(this.held.splice(0));
   }
   terminate() {
     return this.thread.terminate();

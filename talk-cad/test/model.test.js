@@ -851,7 +851,7 @@ test('a count is changed at once when the total is said with the thing that is c
     assert.deepEqual(quickEdit(`make it one ${one}`, p), line(1), label);
     assert.deepEqual(quickEdit(`there are twenty four ${many}`, p), line(24), label);
     const toClaude = [
-      `add 5 ${many}`, `5 more ${many}`, `there are 5 more ${many}`, `5 ${many} on the left`, `5 mm ${many}`, `make it 5 mm ${many}`, `5 of the ${many}`, `remove 5 ${many}`,
+      `add 5 ${many}`, `there are 5 more ${many}`, `5 ${many} on the left`, `5 mm ${many}`, `make it 5 mm ${many}`, `5 of the ${many}`, `remove 5 ${many}`,
       `2.5 ${many}`, `half ${many}`, `two and a half ${many}`, `1/2 ${many}`, `0 ${many}`, `there are zero ${many}`,
       `5 ${many}?`, `there are 5 ${many}?`, `are there 5 ${many}`, `should there be 5 ${many}`, `5 or 6 ${many}`, `there are 5 knobs`, `5 left ${many}`,
     ];
@@ -863,6 +863,55 @@ test('a count is changed at once when the total is said with the thing that is c
   }
   assert.equal(quickEdit('there are 5 ribs', withParams({ n: size('Left rib count', 3) })), null, 'only the ribs on the left are counted');
   assert.equal(quickEdit('there are 5 screws', withParams({ n: size('Set screw count', 3) })), null, 'other screws may be meant');
+});
+
+test('an amount is taken off a size at once', () => {
+  const size = (label, value, unit = 'mm', source = 'said') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'guess'), t: size('Wall', 2), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const edit = (said, part = p) => quickEdits(said, part)?.map((l) => [l.param, l.value]) ?? null;
+  const cases = [
+    ['remove 3 mm from the length', ['l', 157]],
+    ['Can you remove 3 mm from the length, please.', ['l', 157]],
+    ['no, cut 1 cm off the length', ['l', 150]],
+    ['shave 1 mm off the wall', ['t', 1]],
+    ['shave the wall by 1 mm', ['t', 1]],
+    ['remove 10 percent from the length', ['l', 144]],
+    ['cut 5 degrees off the tilt angle', ['a', 25]],
+    ['remove one from the rib count', ['n', 3]],
+    ['remove 3 mm from the length and 5 mm from the width', ['l', 157], ['w', 45]],
+    ['remove one rib and 3 mm from the length', ['n', 3], ['l', 157]],
+  ];
+  for (const [said, ...want] of cases) assert.deepEqual(edit(said), want, said);
+  assert.equal(quickEdit('remove 3 mm from the width', p).source, 'guess', 'a guess made smaller is still a guess');
+
+  const toClaude = [
+    'remove 3 mm from the wall', 'cut 3 from the wall', 'cut 3 from the length', 'remove 3 mm from the top', 'remove 3 mm from the length at the end',
+    'remove 3 mm from the length?', "don't remove 3 mm from the length", 'cut a hole 3 mm from the wall', 'remove 3 degrees from the length', 'remove 3 mm from the length and the width 45',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+});
+
+test('a count is changed at once by a whole number', () => {
+  const size = (label, value, unit = '', source = 'said') => ({ label, value, unit, source });
+  const things = [['Rib count', 'rib', 'ribs'], ['Number of teeth', 'tooth', 'teeth'], ['Set screw count', 'set screw', 'set screws']];
+  for (const [label, one, many] of things) {
+    const p = withParams({ n: size(label, 4, '', 'guess'), h: size(`${one} height`, 4, 'mm'), o: size('Number of bosses', 2) });
+    const cases = [
+      [`add two more ${many}`, 6], [`Okay, can you add 2 more ${many} please`, 6], [`two more ${many}`, 6], [`two ${many} more`, 6], [`one more ${one}`, 5], [`add one more ${one}`, 5],
+      [`two fewer ${many}`, 2], [`two ${many} less`, 2], [`one ${one} less`, 3], [`one less ${one}`, 3], [`remove one ${one}`, 3], [`remove one more ${one}`, 3], [`remove three ${many}`, 1],
+    ];
+    for (const [said, value] of cases) assert.deepEqual(quickEdits(said, p), [{ param: 'n', value, unit: '', source: 'guess', label }], said);
+    const toClaude = [
+      `remove the ${one}`, `remove a ${one}`, `add a ${one}`, `add one ${one}`, `add two more ${many} on the left`, `one ${one} less on the left`, `remove one ${one} from the back`, `remove one of the ${many}`,
+      `remove four ${many}`, `five ${many} less`, `half a ${one} less`, `1.5 more ${many}`, `two more ${many}?`, `don't add two more ${many}`, `there are two more ${many}`, `two more ${one} height`, 'two more knobs', `two more 5 mm ${many}`,
+      `two more ${many} and two bosses`, `okay, two fewer ${many} and three bosses`, `add two more ${many} and two bosses`, // two more bosses, or two in all?
+    ];
+    for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+    const two = withParams({ a: size(label, 4), b: size(`Left ${one} count`, 4) });
+    assert.equal(quickEdit(`two more ${many}`, two), null, 'two counts fit');
+    assert.equal(quickEdit(`two more left ${many}`, two)?.param, 'b');
+  }
+  assert.equal(quickEdit('two more ribs on the left', withParams({ n: size('Ribs on the left', 4) })), null, 'a place goes to Claude');
 });
 
 test('a size is changed at once when it is named in the plural', () => {

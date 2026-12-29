@@ -17,6 +17,9 @@ answer.status = async () => {
   throw new Error('a mistake');
 };
 const server = await serve(0, answer);
+// sips() below holds up this whole process, on a busy machine for longer than an idle connection is kept.
+// The server would then drop the one that the next request has just been sent on.
+server.keepAliveTimeout = 0;
 const get = (where, init) => fetch(`http://localhost:${server.address().port}${where}`, init);
 test.after(() => {
   server.close();

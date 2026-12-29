@@ -1973,6 +1973,80 @@ test('a size gets a little bigger or smaller at once without a number', () => {
   }
 });
 
+test('"less wide" is narrower, for every direction', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 45, 'mm', 'said'), h: size('Overall height', 60), t: size('Wall thickness', 2), d: size('Hole diameter', 6), s: size('Slot width', 0.5, 'in'), k: size('Shelf depth', 12, 'in') });
+  const cases = [
+    ['make it less wide', 'w', 36],
+    ['make it a bit less wide', 'w', 41],
+    ['Okay, can you make it a little less wide please.', 'w', 41],
+    ['make it less long', 'l', 128],
+    ['make it less tall', 'h', 48],
+    ['make it less high', 'h', 48],
+    ['make the wall less thick', 't', 1.6],
+    ['the walls should be slightly less thick', 't', 1.8],
+    ['make the hole less wide', 'd', 4.8],
+    ['make the slot a bit less wide', 's', 0.45],
+    ['make the shelf less deep', 'k', 9.6],
+    ['make it 5 mm less wide', 'w', 40],
+    ['make it less long by 10 mm', 'l', 150],
+    ['it should be 1 cm less tall', 'h', 50],
+    ['make the wall 0.5 mm less thick', 't', 1.5],
+    ['make the shelf 2 inches less deep', 'k', 10],
+    ['make the slot 0.1 inches less wide', 's', 0.4],
+    ['make it 10 percent less long', 'l', 144],
+  ];
+  for (const [said, param, value] of cases) {
+    const { unit, source, label } = p.params[param];
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source, label }], said);
+    assert.equal(quickEdits(`${said}?`, p), null, `${said}?`);
+  }
+  assert.equal(quickEdits('make it 1 less wide', p, 'in')[0].value, 19.6, 'the unit of the page');
+  assert.deepEqual(quickEdits('make it 5 mm less wide and 10 mm less long', p)?.map((l) => [l.param, l.value]), [['w', 40], ['l', 150]]);
+
+  const toClaude = [
+    'make it less thick', 'make the wall less long', 'make the arm less long', 'make it less deep', // no such size
+    'make the shelf less high', 'make the wall much less thick', 'make the wall no less thick', 'make the wall less thick at the base', 'make the wall less thick than the lid', 'make the wall less than 3 mm thick',
+    'less wide', 'it is less wide', 'is it less wide', "don't make it less wide", 'make it half less wide', 'make it 50 mm less wide', 'make it 5 mm less wide at the end',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const two = withParams({ a: size('Left hole diameter', 6), b: size('Right hole diameter', 9) });
+  for (const said of ['make the hole less wide', 'make the hole 1 mm less wide']) assert.equal(quickEdits(said, two), null, `${said}: two sizes fit`);
+});
+
+test('"drop", "cut", "trim" and "take" make a size smaller at once when they come with a goal', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 45), h: size('Overall height', 60), t: size('Wall thickness', 3), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg') });
+  const inches = withParams({ l: size('Overall length', 6, 'in'), w: size('Overall width', 2, 'in'), h: size('Overall height', 3, 'in'), t: size('Wall thickness', 0.25, 'in') });
+  for (const verb of ['drop', 'cut', 'trim', 'take']) {
+    for (const goal of ['to', 'down to']) {
+      for (const [name, param, value, inInches] of [['length', 'l', 100, 5.5], ['width', 'w', 35, 1.5], ['height', 'h', 20, 2], ['wall thickness', 't', 2, 0.125]]) {
+        const said = `${verb} the ${name} ${goal}`;
+        const line = (value, unit) => [{ param, value, unit, source: 'said', label: p.params[param].label }];
+        assert.deepEqual(quickEdits(`${said} ${value}`, p), line(value, 'mm'), said);
+        assert.deepEqual(quickEdits(`Can you ${said} ${value} mm please`, p), line(value, 'mm'), said);
+        assert.deepEqual(quickEdits(`${said} ${inInches} inches`, inches), line(inInches, 'in'), said);
+        assert.deepEqual(quickEdits(`${said} ${inInches}`, inches, 'in'), line(inInches, 'in'), said);
+        assert.equal(quickEdits(`${said} 200 mm`, p), null, `${said} 200 mm: not smaller`);
+        assert.equal(quickEdits(`${said} ${value} mm?`, p), null, `${said}?`);
+      }
+    }
+    assert.equal(quickEdits(`${verb} the tilt angle to 20 degrees`, p)?.[0].value, 20);
+    assert.deepEqual(quickEdits(`${verb} the length to 100 and the width to 35`, p)?.map((l) => [l.param, l.value]), [['l', 100], ['w', 35]]);
+    for (const said of [`${verb} it to 20 mm`, `${verb} the shelf to 20 mm`, `${verb} the arm length to 20 mm`, `${verb} the length to 100 mm at the end`, `${verb} the length to a third`, `don't ${verb} the length to 100`, `maybe ${verb} the length to 100`]) assert.equal(quickEdits(said, p), null, said);
+    const two = withParams({ a: size('Left arm length', 50), b: size('Right arm length', 60) });
+    assert.equal(quickEdits(`${verb} the arm length to 40`, two), null, `${verb}: two sizes fit`);
+  }
+  assert.equal(quickEdits('take the wall down to 2 mm', p)?.[0].value, 2);
+  assert.equal(quickEdits('take down the wall to 2 mm', p)?.[0].value, 2);
+  const toClaude = [
+    'cut a hole', 'cut a 5 mm hole', 'cut a hole to 5 mm', 'cut the corner to a point', 'cut the corner to 5 mm', 'cut the wall to 2 mm', 'drop a 5 mm hole in the wall', 'trim the edge to 2 mm',
+    'take the lid to 20 mm', 'take the shelf down to 20 mm', 'take the wall down to 0.5 mm', 'take the length', 'take the wall to the front by 1 mm',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  for (const verb of ['Drop', 'Trim', 'Take']) assert.equal(quickEdits(`${verb.toLowerCase()} length to 5 mm`, withParams({ a: size('Length', 10), b: size(`${verb} length`, 8) }))?.[0].param, 'b', 'the name of a size, not a verb');
+});
+
 test('a guess changed by an amount stays a guess and scales nothing', () => {
   const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   const p = withParams({ l: guess('Length', 160), w: guess('Width', 50) });

@@ -1310,8 +1310,10 @@ const GROWS = { longer: ['length'], wider: ['width', 'diameter'], higher: ['heig
 const SHRINKS = { shorter: ['length', 'height'], narrower: ['width', 'diameter'], lower: ['height'], thinner: ['thickness'], shallower: ['depth'], smaller: [], less: [] };
 const TOO_LITTLE = { short: SHRINKS.shorter, narrow: SHRINKS.narrower, low: SHRINKS.lower, thin: SHRINKS.thinner, shallow: SHRINKS.shallower, small: [] };
 const TOO_MUCH = { long: GROWS.longer, wide: GROWS.wider, high: GROWS.higher, tall: GROWS.taller, thick: GROWS.thicker, deep: GROWS.deeper, big: [], large: [] };
+// "Less wide" is narrower. "Less long" is about the length only, while "shorter" may be about the height.
+for (const [word, kinds] of Object.entries(TOO_MUCH)) if (kinds.length) SHRINKS[`less ${word}`] = kinds;
 const INCREASE = { increase: [], extend: [], raise: GROWS.higher, lengthen: GROWS.longer, stretch: GROWS.longer, widen: GROWS.wider };
-const REDUCE = { reduce: [], decrease: [], cut: [], shave: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter, narrow: SHRINKS.narrower };
+const REDUCE = { reduce: [], decrease: [], cut: [], trim: [], drop: [], shave: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter, narrow: SHRINKS.narrower };
 const OF_WHOLE = { shorten: ['length'] }; // "shorten it" is about the length, "shorten the post" may be about its height
 // With these the general words of a label may be left out: "increase the wall by 1 mm". "Extend the wall" or "cut the wall" may be about another size.
 const PLAIN_CHANGES = new Set(['increase', 'reduce', 'decrease']);
@@ -1319,15 +1321,17 @@ const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move
 
 // The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
 const BY_AMOUNT = [
-  [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
-  [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
+  [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>(?:less )?\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer", "5 mm less wide"
+  [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>(?:less )?\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
   [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
   [/^(?<piece>.+)(?: is| are|'s) too (?<word>\w+) by #$/, TOO_LITTLE, TOO_MUCH], // "it's too long by 10 mm"
   [/^(?<adds>add) # to (?<piece>.+)$/, { undefined: [] }, {}],
   [/^(?:take|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
-  [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
-  [/^(?<brings>bring) (?<piece>.+?) (?<word>up|down) (?<how>by|to) #$/, { up: [] }, { down: [] }], // "bring the length down to 150 mm"
-  [/^(?<brings>bring) (?<word>up|down) (?<piece>.+?) (?<how>by|to) #$/, { up: [] }, { down: [] }],
+  [/^(?<verb>(?<word>\w+))(?: down)? (?<piece>.+?)(?: down)? (?<how>by|to) #$/, {}, REDUCE], // "reduce the width by 5 mm", "drop the width to 40 mm"
+  [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, {}],
+  [/^(?<brings>(?<verb>bring|take)) (?<piece>.+?) (?<word>up|down) (?<how>by|to) #$/, { up: [] }, { down: [] }], // "bring the length down to 150 mm"
+  [/^(?<brings>(?<verb>bring|take)) (?<word>up|down) (?<piece>.+?) (?<how>by|to) #$/, { up: [] }, { down: [] }],
+  [/^(?<brings>(?<verb>take)) (?<piece>.+?) (?<how>to) #$/, {}, { undefined: [] }], // "take the length to 150 mm"
 ];
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
@@ -1741,7 +1745,7 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   const share = fraction ? value : value / 100;
   const heard = bareSentence([...w.slice(0, from), '#', ...w.slice(percent && !fraction ? to + 1 : to)]);
   const sentence = fraction && value === 0.5 ? heard.replace(IN_HALF, '$<cut> by #') : heard; // "cut the length in half"
-  if (fraction && value === 0.5 && /# \w+$/.test(sentence)) return null; // "half longer" may be half as long, or half a millimetre
+  if (fraction && value === 0.5 && /# (?:less )?\w+$/.test(sentence)) return null; // "half longer" may be half as long, or half a millimetre
   const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"
   for (const [pattern, up, down] of BY_AMOUNT) {
     const { piece, word, verb, how, cuts, adds, brings } = pattern.exec(said)?.groups ?? {};
@@ -1786,12 +1790,13 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // The sentences that change a size without a number: "make the wall a little thicker", "the hole should be smaller".
 // In "make the wall much thicker" the "much" is left in the name, so no size fits.
 const SOME = '(?: (?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch))?';
+const CHANGE_WORD = '(?<word>(?:less )?\\w+)';
 const BY_SOME_MORE = [
-  new RegExp(`^make (?<piece>.+?)${SOME} (?<word>\\w+)$`),
-  new RegExp(`^(?<piece>.+?) should be${SOME} (?<word>\\w+)$`),
+  new RegExp(`^make (?<piece>.+?)${SOME} ${CHANGE_WORD}$`),
+  new RegExp(`^(?<piece>.+?) should be${SOME} ${CHANGE_WORD}$`),
 ];
 const SOME_PERCENT = { bit: 10, plain: 20 };
-const MAY_MOVE = new Set(['higher', 'lower']); // "make the shelf lower" may move it, so the height must be named
+const MAY_MOVE = new Set(['higher', 'lower', 'less high']); // "make the shelf lower" may move it, so the height must be named
 
 // The steps that small sizes are rounded to, in their own unit. From 200 steps on, a size is large and its step ten times as big.
 const FINE_STEP = { mm: 0.1, cm: 0.01, in: 0.01, deg: 0.1 };

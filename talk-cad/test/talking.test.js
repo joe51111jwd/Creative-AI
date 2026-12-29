@@ -6,6 +6,7 @@ openPage(`// A CAD engine that takes window.slow ms longer over everything.
   window.Worker = class extends Worker {
     postMessage(...given) { setTimeout(() => super.postMessage(...given), window.slow ?? 0); }
   };`);
+bench.checks = [];
 const spoken = (from = 0) => bench.asked.slice(from).filter((a) => /NEW words:\n/.test(a.prompt)); // a look at the pictures only mentions them
 const heard = (words) => until((t) => document.querySelector('#heard').textContent === t && !document.querySelector('#heard').classList.contains('partial'), words);
 

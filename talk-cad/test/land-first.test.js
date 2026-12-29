@@ -23,9 +23,9 @@ async function comes(what, ms = 9000) {
   assert.ok(what(), String(what));
 }
 
-// With a look under way: a sentence overtakes it, a second one waits, the look ends, and only then the first is answered.
-// `atOnce`: the look goes in before that, and the first is asked anew with the second.
-async function twoSentences({ look, name, first, second, atOnce = false }) {
+// With a look under way: a sentence overtakes it, a second one waits, the look ends and goes in, and only then the first is answered.
+// `anew`: the look replaces a sketch, so the first is asked anew with the second.
+async function twoSentences({ look, name, first, second, anew = false }) {
   const words = gate();
   bench.answers = [[{ wait: words.opened }, ...first.answer], second.answer];
   await speak(first.text);
@@ -34,7 +34,8 @@ async function twoSentences({ look, name, first, second, atOnce = false }) {
   look.open();
   await comes(() => events().some((e) => e.type === 'reply' && e.text.includes(name)));
   await wait(300);
-  assert.equal((await names()).includes(name), atOnce, 'only a whole model goes in while the words are being answered');
+  assert.ok((await names()).includes(name), 'it goes in while the words are being answered');
+  if (!anew) assert.equal(sentWith(second.text).length, 0, 'the second sentence still waits');
   await bench.page.evaluate(() => (window.slow = 1500)); // so the second sentence is due during the rebuild
   words.open();
   await comes(() => sentWith(second.text).length);
@@ -49,7 +50,6 @@ async function twoSentences({ look, name, first, second, atOnce = false }) {
   const landed = all.filter((e) => e.type === 'landed' && e.cause === asked.id);
   assert.equal(landed.length, 1);
   assert.ok(all.indexOf(landed[0]) < all.findLastIndex((e) => e.type === 'request' && e.task === 'words'), 'it went in before the second sentence was sent');
-  if (!atOnce) assert.ok(all.some((e) => e.type === 'overtaken' && e.task === 'rebuild' && e.cause === asked.id), 'its rebuild was not waited for');
   return next;
 }
 
@@ -65,7 +65,7 @@ test('a look that replaces a rough sketch goes in first, and the words it lacks 
   await size('Width').fill('95');
   await size('Width').press('Enter');
   const next = await twoSentences({
-    look, name: 'fromfill', atOnce: true,
+    look, name: 'fromfill', anew: true,
     first: { text: 'There is a peg on the left', answer: [{ say: 'A peg.' }, peg('leftpeg', -25)] },
     second: { text: 'And there is one in the middle', name: 'midpeg', answer: [{ say: 'Both pegs.' }, peg('leftpeg', -25), peg('midpeg', 0)] },
   });

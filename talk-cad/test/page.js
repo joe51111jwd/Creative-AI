@@ -38,6 +38,7 @@ export const bench = {
   quicks: [], // what it says to the quick request beside words. Like the others, an answer may be a function of the prompt
   quick: [], // every such request, with when it ended or was stopped
   looks: [], // what it says to pictures on their own
+  checks: null, // what it says to a check. The page begins one by itself at a moment no test can foresee, so a file that is not about checks sets this to [], or one takes an answer meant for words
   pieces: {}, // what it says about one piece, by the name of that piece
   judged: [], // every question which of two models matches the photos better
   verdicts: [], // what it says to those
@@ -91,7 +92,7 @@ export function openPage(setUp, { build = true } = {}) {
       signal.addEventListener('abort', end);
       (quick ? bench.quick : silent ? bench.begun : judge ? bench.judged : bench.asked).push(entry);
       if (bench.down) throw bench.down;
-      const given = (quick ? bench.quicks : silent ? [] : judge ? bench.verdicts : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
+      const given = (quick ? bench.quicks : silent ? [] : judge ? bench.verdicts : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.checks && /whether the model matches the real part/.test(prompt) ? bench.checks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       const next = typeof given === 'function' ? given(prompt) : given;
       if (next instanceof Error) throw next;
       let text = '';

@@ -7708,6 +7708,48 @@ test('saying that a guessed size is right confirms it with the value it has', ()
   assert.equal(p.params.w.source, 'guess');
 });
 
+test('holding on to a size makes a guess a size they gave', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const sizes = { w: size('Width', 80), l: size('Overall length', 6.299, 'in'), t: size('Wall thickness', 3), d: size('Hole diameter', 6), e: size('Hole depth', 9), a: size('Tilt angle', 45, 'deg'), n: size('Number of ribs', 4, '') };
+  const p = withParams(sizes);
+  const held = (param, value = sizes[param].value, unit = sizes[param].unit) => [{ param, value, unit, source: 'said', label: sizes[param].label }];
+  const cases = {
+    w: [
+      'keep the width at 80 mm', 'leave the width at 80', 'the width stays 80', 'the width should stay 80 mm', 'Keep the width at 80, please.', 'can you keep the width at 80?', 'make sure the width stays 80',
+      'I want to keep the width at 80', 'no, keep the width at about 80', 'keep it 80 mm wide', 'keep the width as it is', 'the width stays the same', 'leave the width the way it is', 'leave the width alone',
+    ],
+    l: ['the length stays as it is', 'keep the total length as it is'],
+    t: ['leave the wall at 3', "let's keep the wall 3 mm thick", 'leave the wall thickness as it is'],
+    d: ['keep the hole at 6'],
+    e: ['keep the hole depth as it is'],
+    a: ['keep the tilt at 45 degrees', 'keep the tilt angle as it is'],
+    n: ['keep the number of ribs as it is'],
+  };
+  for (const [name, all] of Object.entries(cases)) for (const said of all) assert.deepEqual(quickEdits(said, p), held(name), said);
+  assert.deepEqual(quickEdits('keep the width at 90', p), held('w', 90));
+  assert.deepEqual(quickEdits('keep the width at 80, no, 90', p), held('w', 90));
+
+  const toClaude = [
+    'keep the width at 80 but make it taller', 'keep the width as it is but make it taller', 'keep the width at 80 and the wall at 3', 'keep the width at 80 or less', 'keep the width under 80', 'keep the width at least 80',
+    'keep the width at half', 'keep the width at 80 percent', 'keep the width at 80 degrees', 'keep the wall 3 mm thicker', 'keep the holes 20 mm apart', 'keep a wall at 3',
+    'keep the width at 80?', 'does the width stay 80', 'if the width stays 80', 'the width should not stay 80', "don't keep the width at 80",
+    'keep my width', 'keep mine', 'keep it as it is', 'keep the width as it was', 'keep the width the same as the length',
+    'keep the height at 80', 'keep the height as it is', // no such size
+    'leave the hole as it is', 'leave the wall as it is', // the thing itself, not a size of it
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const two = withParams({ a: size('Left arm length', 50), b: size('Right arm length', 60) });
+  for (const said of ['keep the arm length at 50', 'keep the arm length as it is', 'the arm length stays 60']) assert.equal(quickEdits(said, two), null, `${said}: two sizes fit`);
+
+  assert.deepEqual(applySizes(p, quickEdits('keep the width at 80', p), 160), [], 'the other guesses keep their size');
+  assert.deepEqual(p.params.w, size('Width', 80, 'mm', 'said'));
+  assert.equal(p.params.t.source, 'guess');
+
+  const open = withParams({ w: { ...size('Width', 60, 'mm', 'said'), conflict: { value: 62, unit: 'mm', source: 'ruler' } } });
+  assert.deepEqual(rulerSettled('keep my width', open), { use: false, names: ['w'] });
+  assert.equal(quickEdits('keep my width', open), null);
+});
+
 test('saying that all the sizes are right confirms every guess', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 160), w: size('Width', 1.5, 'in'), h: size('Height', 30, 'mm', 'said'), n: size('Number of ribs', 4, '') });

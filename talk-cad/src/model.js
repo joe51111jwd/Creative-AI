@@ -4120,6 +4120,7 @@ function editByValue(spoken, part, shownIn) {
 // What is not clear as it was said is read once more with "the part" for the part's own name, see withoutOwnName().
 // "How about 3 mm walls?" and the like are read once more as a clear wish, see withoutTrying(), and "that wall" as "the wall", see editsPointed().
 // "Change the 80 to 100" names a size only by its value on the page, which shows sizes in `shownIn`, see editByValue().
+// "Keep the width at 80" and "the width stays as it is" hold on to a size, see sizeHeld().
 // After a yes or no `question` that is not about these sizes, "yeah" is its answer, so Claude gets that sentence too.
 export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '', shownIn = fallbackUnit) {
   return readWithNotes(said, part, (known, text) => quickEditsIn(text, known, fallbackUnit, asked, question, shownIn));
@@ -4134,6 +4135,7 @@ function quickEditsIn(said, part, fallbackUnit, asked, question, shownIn) {
   lines ??= editsPointed(wish, part, fallbackUnit, asked);
   const byValue = lines ? null : editByValue(wish, part, shownIn);
   if (byValue) lines = [byValue];
+  lines ??= sizeHeld(wish, part, fallbackUnit, asked);
   return lines && answersYesNo(start, question) && !lines.some((l) => asked.includes(l.param)) ? null : lines;
 }
 
@@ -4325,6 +4327,39 @@ function sizeBeforeIn(spoken, part, past) {
     return wrongKind(now, old.unit) ? null : { param, value: old.value, unit: old.unit, source: now.source, label: withoutScrew(now.label) };
   }
   return null;
+}
+
+// The ways to hold on to a size, where # is a number: "keep the width at 80", "leave the wall as it is", "the width should stay 80".
+// "Keep a wall at 3" may be about a new one.
+const AS_NOW = '(?:as|the way|how|what) (?:it|they) (?:is|are)(?: (?:right )?now)?|as is|the same|alone';
+const HELD_AT = `(?:(?:at|to) )?(?:(?:about|exactly) )?(?:(?<size>#(?: (?:in )?(?:${[...KINDS, ...Object.keys(DESCRIBES)].join('|')}))?)|${AS_NOW})$`;
+const HOLDS = [
+  new RegExp(`^(?:let's (?:just )?)?(?:keep|leave|hold) (?!an? )(?<name>.+?) ${HELD_AT}`),
+  new RegExp(`^(?<name>(?:it|(?:the|its|this|that|these|those) .+?)) (?:(?:should|must|can|will|has to|have to|needs? to) )?(?:stays?|remains?) ${HELD_AT}`),
+];
+
+// The line for such a sentence, which makes a guess a size they gave, or null when more is said or not exactly one size fits.
+// The size is the one that "make the width 80" changes. Without a number that is tried with the value each size has now, and the name
+// must say a kind of size or be the whole label, as "leave the lid as it is" is about all of the lid.
+function sizeHeld(spoken, part, fallbackUnit, asked) {
+  const { words: w, sizes } = readSizes(withoutDoubt(withLastSize(withoutExtras(spoken))));
+  if (sizes.length > 1) return null;
+  const [size] = sizes;
+  const said = size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ') : w.join(' ');
+  const [start, asks] = PLEASE.exec(said);
+  if (spoken.includes('?') && !asks) return null;
+  const held = HOLDS.map((pattern) => pattern.exec(said.slice(start.length))?.groups).find(Boolean);
+  if (!held) return null;
+  if (held.size) {
+    const number = w.slice(size.from, size.to);
+    if (!size.unit && onlyFraction(number)) return null; // "keep the width at half"
+    const line = quickEdit(`make ${held.name} ${held.size.replace('#', number.join(' '))}`, part, fallbackUnit, asked);
+    return line && [line];
+  }
+  const labels = labelled(part);
+  if (!held.name.split(' ').some((t) => NAMES_SIZE.has(t)) && !labelledJust(wordsOfName(held.name), labels).length) return null;
+  const fits = labels.filter(([param, { value, unit }]) => quickEdit(`make ${held.name} ${value} ${unit}`, part, fallbackUnit)?.param === param);
+  return fits.length === 1 ? fits.map(([param, { value, unit, label }]) => ({ param, value, unit, source: 'said', label: withoutScrew(label) })) : null;
 }
 
 // The guesses that a sentence such as "the wall thickness is right" confirms, as lines with the values they have.

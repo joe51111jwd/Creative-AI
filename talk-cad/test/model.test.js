@@ -1662,6 +1662,40 @@ test('a moving piece is found by its joint, its group or the name of the whole p
   assert.deepEqual(jointsNamed('lid', { name: 'Lid', params: {}, features: [] }), []);
 });
 
+test('a moving piece is also found by a word of its group or a step on it, after exact names and the name of the whole part', () => {
+  const joint = (group, type) => ({ id: `${group}_joint`, type, group, min: 0, max: 90, now: 30 });
+  const p = {
+    ...emptyPart(),
+    name: 'Cabinet',
+    features: [
+      { id: 'cover', group: 'top_lid', label: 'Clear cover' }, { id: 'slot', type: 'pocket', group: 'top_lid' }, { id: 'notch', type: 'box', op: 'cut', group: 'top_lid' },
+      { id: 'panel', group: 'left_door' }, { id: 'sheet_stop', group: 'paper_tray' }, { id: 'window', group: 'body' },
+    ],
+    joints: [joint('top_lid'), joint('left_door'), joint('paper_tray', 'slide')],
+  };
+  const found = (name) => jointsNamed(name, p).map((j) => j.group);
+  const cases = {
+    lid: ['top_lid'], 'clear cover': ['top_lid'], cover: ['top_lid'], door: ['left_door'], 'door left': ['left_door'], panel: ['left_door'], tray: ['paper_tray'], 'sheet stop': ['paper_tray'],
+    window: [], or: [], sheet: [], 'right door': [], 'screw hole in the lid': [], 'lid halfway': [], slot: [], notch: [],
+  };
+  for (const [name, want] of Object.entries(cases)) assert.deepEqual(found(name), want, name);
+  const moved = (read, said) => read(said, p) && [read(said, p).joints.map((j) => j.group).join(), ...read(said, p).places];
+  assert.deepEqual(moved(openedPartly, 'open the lid halfway'), ['top_lid', 45]);
+  assert.deepEqual(moved(openedPartly, 'close the door to 20 degrees'), ['left_door', 20]);
+  assert.deepEqual(moved(slidTo, 'slide the tray out'), ['paper_tray', 90]);
+  assert.equal(openedPartly('open the window halfway', p), null);
+  assert.equal(slidTo('slide the door out', p), null, 'a hinge does not slide');
+
+  p.features.push({ id: 'flap', group: 'cabinet_flap' }, { id: 'pane', group: 'right_door' });
+  p.joints.push(joint('cabinet_flap', 'slide'), joint('right_door'));
+  assert.deepEqual(found('door'), ['left_door', 'right_door'], 'both are doors');
+  assert.deepEqual(found('right door'), ['right_door']);
+  assert.deepEqual(found('cabinet'), ['top_lid', 'left_door', 'right_door'], 'the whole part, not the flap');
+  p.features.push({ id: 'inner', group: 'lid' });
+  p.joints.push(joint('lid'));
+  assert.deepEqual(found('lid'), ['lid'], 'an exact name comes first');
+});
+
 test('a piece that is out is found by its name, a word of it, or a step on it', () => {
   const p = { ...emptyPart(), features: [{ id: 'cover', group: 'top_lid', label: 'Clear cover' }, { id: 'foam', group: 'insert' }] };
   const found = (name, out = ['top_lid', 'insert']) => outNamed(name, p, out);

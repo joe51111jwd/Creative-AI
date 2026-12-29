@@ -1671,19 +1671,29 @@ export function jointsOpened(part) {
 
 const plain = (text) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/[-_\s]+/g, ' ').trim();
 
-// Which of the groups in `out` a name means: one with these words in its name, as "lid" in "top_lid", or with a step called just that.
-export function outNamed(name, part, out) {
+const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
+
+// Whether a name that is no group's own still means this one: its words are in the group's name, as "lid" in "top_lid", or a step on it is called just that.
+// A hole or another cut is no piece, so "close the slot" does not mean the lid that the slot is in.
+function meansGroup(name, group, part) {
   const said = plain(name);
-  const exact = out.filter((group) => plain(group) === said);
-  if (exact.length) return exact;
-  return out.filter((group) => said.split(' ').every((w) => plain(group).split(' ').includes(w))
-    || part.features.some((f) => f.group === group && [f.id, f.label ?? ''].some((n) => plain(n) === said)));
+  const words = plain(group).split(' ');
+  return said.split(' ').every((w) => words.includes(w))
+    || part.features.some((f) => f.group === group && !f.off && !cutsAway(f) && [f.id, f.label ?? ''].some((n) => plain(n) === said));
 }
 
-// The working joints that "the lid" means: those with that name or moving a group with it, or for the name of the whole part the same as "it".
+// Which of the groups in `out` a name means: the one called that, or else those it can stand for.
+export function outNamed(name, part, out) {
+  const exact = out.filter((group) => plain(group) === plain(name));
+  return exact.length ? exact : out.filter((group) => meansGroup(name, group, part));
+}
+
+// The working joints that "the lid" means: those with that name or moving a group with it, for the name of the whole part the same as "it", or else those whose group it can stand for.
 export function jointsNamed(name, part) {
-  const named = workingJoints(part).filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
-  return named.length || plain(name) !== plain(part.name) ? named : jointsOpened(part);
+  const joints = workingJoints(part);
+  const exact = joints.filter((j) => [j.id, j.group].some((n) => plain(n) === plain(name)));
+  if (exact.length) return exact;
+  return plain(name) === plain(part.name) ? jointsOpened(part) : joints.filter((j) => meansGroup(name, j.group, part));
 }
 
 const HOW_FAR = /^(?:open|close) (.+?) (?:(?<half>half[ -]?way)|(?<fully>all the way|fully|completely)|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further)$/;

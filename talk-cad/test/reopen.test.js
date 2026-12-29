@@ -24,6 +24,7 @@ async function record(name, w) {
 }
 
 test('a recording’s page saves its model', async () => {
+  assert.equal(await bench.page.locator('#start-note').isVisible(), false, 'nothing for the example');
   await record('Shelf Block', 55);
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
   await record('Other block', 80);
@@ -60,6 +61,21 @@ test('a reload keeps what was changed since', async () => {
   assert.equal(await steps(), 2);
 });
 
+test('before Start it says that it goes on with the part on screen', async () => {
+  const note = bench.page.locator('#start-note');
+  assert.equal(await text('#start-note'), 'Start goes on with Shelf Block. Press New part first to begin another one.');
+  const only = bench.page.getByRole('checkbox', { name: /Only record/ });
+  await only.check();
+  assert.equal(await note.isVisible(), false);
+  await only.uncheck();
+  assert.equal(await note.isVisible(), true);
+  await bench.page.click('#new');
+  assert.equal(await note.isVisible(), false);
+  await bench.page.click('#undo');
+  await dimsAre('60 mm', '20 mm', '10 mm');
+  assert.equal(await note.isVisible(), true);
+});
+
 test('a recording that does not exist says so, and leaves the part alone', async () => {
   await goTo('./?open=20200101-000000');
   await until(() => /No model was found/.test(document.querySelector('#idle-note').textContent));
@@ -74,6 +90,13 @@ test('when only recording, it says how to see the opened model', async () => {
   await bench.page.getByRole('checkbox', { name: /Only record/ }).uncheck();
   await dimsAre('55 mm', '20 mm', '10 mm');
   assert.equal(await text('#idle-note'), '');
+});
+
+test('once the part is saved, Start begins a new one', async () => {
+  await bench.page.click('#new');
+  await record('Third block', 70);
+  await bench.page.getByRole('button', { name: 'All recordings' }).click();
+  assert.equal(await text('#start-note'), 'Start begins a new part. The last one is saved.');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_|status of 404/.test(e)), []));

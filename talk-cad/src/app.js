@@ -1245,15 +1245,21 @@ function drawUndo() {
   $('undo').disabled = !past.length && !unanswered().length;
 }
 
+// Only recording always begins afresh, so there is nothing to tell then.
+function drawStartNote() {
+  $('start-note').hidden = !building || s.example || !s.part.features.length;
+  $('start-note').textContent = s.filed ? 'Start begins a new part. The last one is saved.'
+    : `Start goes on with ${s.part.name}. Press New part first to begin another one.`;
+}
+
 function draw() {
   showName();
   drawUndo();
   $('redo').disabled = !future.length;
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
-  const saved = Boolean(s.filed && s.part.features.length);
-  $('start-note').hidden = !saved;
-  rec?.carryOn(saved && building);
+  drawStartNote();
+  rec?.carryOn(Boolean(s.filed && s.part.features.length) && building);
   $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
@@ -1457,6 +1463,7 @@ const rec = recorder && createRecordPanel({
     if (!on) unblock();
     $('idle-note').textContent = '';
     layOut();
+    drawStartNote();
   },
   async onDevice(id) {
     store.set(`${STORE}-device`, id);

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt, GUIDE, talkToKeep, tookBackText } from '../src/prompt.js';
+import { buildPrompt, GUIDE, talkToKeep, TASKS, tookBackText } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 test('Claude is told how and when to round a step', () => {
@@ -16,6 +17,13 @@ test('Claude is told how and when to round a step', () => {
   assert.match(prompt, /Moulded and cast bodies .* without being told/);
 });
 
+test('Nothing Claude is told names a thing the app is practised or tested on', () => {
+  const named = /stapl|pusher|bud/i;
+  assert.doesNotMatch(GUIDE, named);
+  for (const [task, text] of Object.entries(TASKS)) assert.doesNotMatch(text, named, task);
+  for (const m of MECHANISMS) assert.doesNotMatch([m.name, ...m.words, m.about].join('\n'), named, m.name);
+});
+
 const stepsText = () => {
   const prompt = buildPrompt({ part: emptyPart() });
   return prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
@@ -23,7 +31,7 @@ const stepsText = () => {
 
 test('Claude is told to make room for a piece with a pocket step', () => {
   const pocket = stepsText().split('\n').find((l) => l.startsWith('pocket '));
-  assert.match(pocket, /\{"id":"bud_pocket","type":"pocket","for":"bud","gap":0\.3\}/);
+  assert.match(pocket, /\{"id":"tool_pocket","type":"pocket","for":"tool","gap":0\.3\}/);
   assert.match(pocket, /whenever one piece sits in another, instead of a pocket built by hand/);
 });
 
@@ -69,9 +77,9 @@ test('Claude is told about groups, joints and matching the pose', () => {
   const steps = stepsText();
   assert.match(steps, /"group":"lid" makes it part of a moving piece/);
   assert.match(steps, /\{"joint":\{"id","group","axis":"-X","at":\[x,y,z\],"min":0,"max":90,"now":0\}\}/);
-  assert.match(steps, /a stapler's pusher, a pen's button, a drawer or a latch bolt, add "type":"slide"/);
+  assert.match(steps, /a drawer, a pen's button or a latch bolt, add "type":"slide"/);
   assert.match(steps, /in mm along the axis, with 0 as closed/);
-  assert.match(steps, /"on":"arm" for a pusher in a swinging arm.* positions stay those of the closed pose/);
+  assert.match(steps, /"on":"door" for a drawer in a cabinet door.* positions stay those of the closed pose/);
   assert.match(steps, /each moving piece in its own group and add its hinge as soon as the pivot is known/);
   assert.match(steps, /every group in its closed position/);
   assert.match(steps, /opened or closed, set "now" to match that angle, even if nothing else changed/);

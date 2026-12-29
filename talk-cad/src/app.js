@@ -2823,10 +2823,10 @@ function tickSides() {
   for (const side of shown.keys()) if (shownOf(side).length) rec.known(side);
 }
 
-// A part made from words alone needs no camera, and its sizes stay choices instead of guesses to measure.
+// A part made from words alone has nothing to show the camera, and its sizes stay choices instead of guesses to measure.
 function goOn() {
   if ($('start').disabled) return;
-  if (s.invented) startTalk({ carryOn: true });
+  if (s.invented && !camera.views.length) startTalk({ carryOn: true });
   else startCamera({ carryOn: true });
 }
 

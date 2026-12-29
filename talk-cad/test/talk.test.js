@@ -107,6 +107,25 @@ test('stopping saves the session with its sound', async () => {
   assert.match(readFileSync(path.join(session(), 'events.ndjson'), 'utf8'), /"text":"Put a hole in the middle\."/);
 });
 
+test('Carry on goes on by talking, with the part still made from words', async () => {
+  const { page } = bench;
+  await page.evaluate(() => (window.asked = []));
+  await page.click('#carry-on');
+  await until(() => document.querySelector('#stage').dataset.mode !== 'idle');
+  assert.equal(await mode(), 'talk');
+  assert.deepEqual(await page.evaluate(() => window.asked), ['audio']);
+  assert.equal(await steps(), 2);
+  const before = bench.asked.length;
+  await speak('Make it look a bit friendlier.');
+  for (let i = 0; i < 100 && bench.asked.length === before; i++) await wait(50);
+  assert.match(bench.asked[before].prompt, /---- MADE FROM WORDS ALONE ----/);
+  await idle();
+  assert.equal(await steps(), 2);
+  assert.equal(await text('#guess-count'), '');
+  await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+});
+
 test('it can be played back with its sound, without an empty camera picture', async () => {
   const { page } = bench;
   await page.getByRole('link', { name: 'Watch it back' }).click();
@@ -190,5 +209,12 @@ test('with the camera on, Claude is told about a real part again', async () => {
   await dimsAre('80 mm', '50 mm', '30 mm');
   assert.doesNotMatch(bench.asked[before].prompt, /MADE FROM WORDS ALONE/);
   assert.equal(await text('#guess-count'), '1 still a guess');
+  await idle();
+  await page.click('#stop-recording');
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+  await page.click('#carry-on');
+  await until(() => document.querySelector('#stage').dataset.mode !== 'idle');
+  assert.equal(await mode(), 'live');
+  assert.equal(await steps(), 1);
   assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
 });

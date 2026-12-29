@@ -1997,8 +1997,8 @@ export function splitSentence(text) {
   return null;
 }
 
-const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|(that|this)( change)?)|(undo|revert) the last (one|change|thing|step)|undo what you just did|go back( one( step)?)?|(go back|revert) to the (previous|last) version|revert|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/;
-const UNDO_ALL = /^((undo|revert) (everything|it all|all( of)? (it|that|this)|all( of)?( the| my| your)? changes)|take (everything|it all) back)$/;
+const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|that|this)|(undo|revert|take back) ((the|that|this|my) )?((last|previous) )?(change|one|step|thing)|undo what you just did|go back( one( step)?)?|(go back|revert) to the (previous|last) version|revert|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/;
+const UNDO_ALL = /^((undo|revert) (everything|it all|all(( of)? (it|that|this))?|all( of)?( the| my| your)? changes)|take (everything|it all) back)$/;
 const UNDO_MANY = /^((undo|revert|take back) ((the )?(last|previous) )?#( (changes?|things?|steps?|edits?))?( you( just)? (made|did))?|(undo|revert)( it| that)? # times?|go back # ?(steps?|changes?|versions?|times?)?)$/;
 
 // How many steps a whole sentence in plain words asks to undo: 2 for "undo the last two changes", Infinity for "undo everything".

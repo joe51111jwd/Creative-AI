@@ -2124,9 +2124,11 @@ test('how many steps a sentence asks to undo is read from the whole of it', () =
     'Undo the last two changes': 2, 'Undo the last 2 changes.': 2, 'Can you undo the last three things?': 3, 'Undo twice': 2, 'Undo that twice': 2, 'Undo three times': 3,
     'Go back two steps': 2, 'Go back 4': 4, 'Undo the last two': 2, 'Take back the last two changes': 2, 'Undo the last twenty-one steps': 21, 'Undo the last two things you did': 2,
     'Undo everything': Infinity, 'Undo all changes': Infinity, 'Undo all of that': Infinity,
+    'Undo that last change': 1, 'Undo my last change.': 1, 'Undo the change': 1, 'Undo that one': 1, 'Undo this step': 1, 'Revert the previous change': 1, 'Take back the last change': 1, 'Can you take back that change?': 1,
+    'Take back the last three changes': 3, 'Undo all': Infinity, 'Revert all, please.': Infinity,
   };
   for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToUndo(plainWords(said)), steps, said);
-  for (const said of ['Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
+  for (const said of ['Undo the hole', 'Undo that last hole', 'Take back the lid', 'Undo the change to the lid', 'Undo that one on the left', 'Undo all the holes', 'Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
 });
 
 test('the kind of file a sentence asks for is read from the whole of it', () => {

@@ -912,7 +912,7 @@ const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move
 const BY_AMOUNT = [
   [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
   [/^(?:make )?(?<piece>.+?)(?: should be)? (?<word>\w+) by #$/, GROWS, SHRINKS], // "make the wall thicker by 1 mm"
-  [/^(?<piece>.+) (?:is|are) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH],
+  [/^(?<piece>.+)(?: is| are|'s) # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH], // "it's 10 mm too long"
   [/^add # to (?<piece>.+)$/, { undefined: [] }, {}],
   [/^take # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
@@ -967,7 +967,7 @@ const SHOWN_WITHIN = 0.0501; // sizes are shown to a tenth of a millimetre or de
 const TIMES_AS = /^(?:(?:make )?(?<piece>.+?)(?: should be)? )?# (?<times>times )?as (?<word>\w+)$/;
 const TIMES_VERB = /^(?<verb>double|triple|halve) (?<piece>.+)$/;
 const TIMES = { double: 2, triple: 3, halve: 0.5 };
-const WHOLE_PART = new Set(['it', 'the part', 'the whole thing', 'the whole part']);
+const WHOLE_PART = new Set(['it', 'the part', 'the model', 'the whole thing', 'the whole part', 'the whole model']);
 
 // "The hole 1 mm bigger" names no kind of size, so the hole must have only one.
 const ANY_KIND = new Set(['bigger', 'larger', 'smaller', 'big', 'large']);
@@ -1032,6 +1032,13 @@ function sizeMeant(labels, named, word, kinds, bare) {
   return ANY_KIND.has(word) ? onlySizeOf(labels, named) : null;
 }
 
+// The one overall size of these kinds, for "it" and "the whole thing", or null.
+// "Twice as wide" may answer Claude's question about another width.
+function overallMeant(labels, kinds, asked) {
+  const fits = labels.filter(([, p, label]) => p.unit && label.some((t) => kinds.includes(t)) && label.every((t) => isOverall(t) || kinds.includes(t)));
+  return fits.length === 1 && (!asked.length || asked.includes(fits[0][0])) ? fits[0] : null;
+}
+
 // The size of a piece that has just one. A "Large hole diameter" next to a "Hole diameter" makes two for "the hole".
 function onlySizeOf(labels, named) {
   const has = (list, t) => list.some((other) => sameButPlural(other, t));
@@ -1072,9 +1079,7 @@ function changedByFactor(text, part, asked) {
   if (verb && verbInLabel(labels, verb)) return null;
   let meant;
   if (!verb && WHOLE_PART.has(piece)) {
-    const fits = labels.filter(([, p, label]) => p.unit && label.some((t) => kinds.includes(t)) && label.every((t) => isOverall(t) || kinds.includes(t)));
-    // "Twice as wide" may answer Claude's question about another width.
-    meant = fits.length === 1 && (!asked.length || asked.includes(fits[0][0])) ? fits[0] : null;
+    meant = overallMeant(labels, kinds, asked);
   } else {
     const named = pieceWords(piece);
     meant = named.length ? sizeToMultiply(labels, named, word, kinds) : null;
@@ -1083,12 +1088,13 @@ function changedByFactor(text, part, asked) {
 }
 
 // "Make the wall 1 mm thinner" or "10 percent thinner" as the new size, when it names exactly one known size
-// that the word fits. "Reduce the width to 40 mm" says the size itself.
-function changedBy(text, w, size, part, fallbackUnit) {
+// that the word fits. "Reduce the width to 40 mm" says the size itself. "Make it 10 mm longer" is about the overall length.
+function changedBy(text, w, size, part, fallbackUnit, asked) {
   const { value, unit, from, to } = size;
   if (text.includes('?')) return null;
   const percent = !unit && w[to] === 'percent';
-  const said = bareSentence([...w.slice(0, from), '#', ...w.slice(percent ? to + 1 : to)]);
+  const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(percent ? to + 1 : to)]);
+  const said = percent && sentence.startsWith('#') ? `it ${sentence}` : sentence; // "10 percent longer"
   for (const [pattern, up, down] of BY_AMOUNT) {
     const { piece, word, verb, how } = pattern.exec(said)?.groups ?? {};
     const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
@@ -1099,9 +1105,10 @@ function changedBy(text, w, size, part, fallbackUnit) {
     if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
     const all = labelled(part);
     if (verb && verbInLabel(all, verb)) return null;
-    const meant = percent
+    const byName = percent
       ? sizeToMultiply(all, named, word, kinds)
       : sizeMeant(unit ? all.filter(([, p]) => p.unit) : all, named, word, kinds, !unit && !kinds.length);
+    const meant = byName ?? (WHOLE_PART.has(piece) ? overallMeant(all, kinds, asked) : null);
     if (!meant) return null;
     const [name, p] = meant;
     const grows = Object.hasOwn(up, word);
@@ -1150,7 +1157,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     const clear = counts.length === 1 && Number.isInteger(value) && w[to] !== 'of' && !text.includes('?');
     return clear ? saidLine(counts[0], sizes[0], w, part, fallbackUnit) : null;
   }
-  const changed = changedBy(text, w, sizes[0], part, fallbackUnit);
+  const changed = changedBy(text, w, sizes[0], part, fallbackUnit, asked);
   if (changed) return changed;
   const whole = wholeSize(w, from, to, part);
   if (whole) return saidLine(whole, sizes[0], w, part, fallbackUnit);

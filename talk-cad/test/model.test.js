@@ -562,7 +562,7 @@ test('a size is changed at once by an amount', () => {
   assert.deepEqual(edit('make the length 1 longer', p, 'in'), ['l', 185.4, 'mm']);
 
   const toClaude = [
-    'make it 10 mm longer', 'make the arm 10 mm longer', 'add 5 mm to the slot', 'take 5 mm off the top', // no known size
+    'make it 10 mm thicker', 'make the arm 10 mm longer', 'add 5 mm to the slot', 'take 5 mm off the top', // no known size
     'the wall 3 mm thinner', 'take 60 mm off the width', // nothing left
     'make the length 1 mm thinner', 'make the width 5 mm longer', 'the wall is 1 mm too short', 'make the length 5 degrees longer', 'add 5 mm to the tilt angle', // does not fit
     'is the length 10 mm too short', 'the length is 10 mm too short?', 'can you make the length 10 mm longer?', 'should the wall be 1 mm thinner',
@@ -895,7 +895,7 @@ test('a size given for the whole part changes the overall size of that kind', ()
   for (const [said, param, value] of cases) assert.deepEqual(edit(said, p), [param, value], said);
   assert.deepEqual(edit('the part is 160 mm long', p, 'mm', ['s']), ['l', 160], 'the whole part was named, not what Claude asked about');
 
-  for (const said of ['it is 5 mm longer', 'make the part 5 mm longer', 'it is twice as long', 'the whole thing is twice as long', 'is it 160 mm long', 'is the part 160 mm long', 'how long is the part', 'the part is 160 mm long and 45 wide', 'it is 160 by 45 mm wide', 'the slot in the part is 20 long', 'the part of it is 20 long', 'make a part 160 mm long', 'the part is not 160 mm long', 'the part is 160 mm long at the base', 'the part is half long', 'the part is 160 degrees long', 'the part is 160 mm across']) {
+  for (const said of ['it is 5 mm longer', 'the part is 5 mm longer', 'it is twice as long', 'the whole thing is twice as long', 'is it 160 mm long', 'is the part 160 mm long', 'how long is the part', 'the part is 160 mm long and 45 wide', 'it is 160 by 45 mm wide', 'the slot in the part is 20 long', 'the part of it is 20 long', 'make a part 160 mm long', 'the part is not 160 mm long', 'the part is 160 mm long at the base', 'the part is half long', 'the part is 160 degrees long', 'the part is 160 mm across']) {
     assert.equal(quickEdit(said, p), null, said);
   }
   assert.equal(quickEdit('the slot is 160 long', withParams({ l: size('Overall length', 150) })), null, 'a named piece is not the whole part');
@@ -904,6 +904,58 @@ test('a size given for the whole part changes the overall size of that kind', ()
     assert.equal(quickEdit(said, two), null, 'two lengths fit');
     assert.equal(quickEdit(said, withParams({ s: size('Slot length', 150) })), null, 'no overall length');
   }
+});
+
+test('the overall size is changed at once by an amount or a percentage', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 40), h: size('Overall height', 60), t: size('Wall thickness', 3), s: size('Slot width', 8) });
+  const cases = [
+    ['make it 10 mm longer', 'l', 170],
+    ['Okay, make it 1 cm longer please.', 'l', 170],
+    ['it should be 10 mm longer', 'l', 170],
+    ['it needs to be 10 mm longer', 'l', 170],
+    ['can you make it 10 mm longer', 'l', 170],
+    ['make it longer by 10 mm', 'l', 170],
+    ['lengthen it by 10 mm', 'l', 170],
+    ['make the part 10 mm longer', 'l', 170],
+    ['make the model 10 mm longer', 'l', 170],
+    ['make the whole thing 10 mm longer', 'l', 170],
+    ['make it 5 mm wider', 'w', 45],
+    ['make it 5 mm narrower', 'w', 35],
+    ['make it 5 mm taller', 'h', 65],
+    ['make it 5 mm lower', 'h', 55],
+    ["it's 10 mm too long", 'l', 150],
+    ['No, it’s 10 mm too long.', 'l', 150],
+    ['the model is 10 mm too long', 'l', 150],
+    ['it is 5 mm too narrow', 'w', 45],
+    ["the wall's 1 mm too thick", 't', 2],
+    ['make it 10 percent longer', 'l', 176],
+    ['10 percent longer', 'l', 176],
+    ['it should be 10% wider', 'w', 44],
+  ];
+  for (const [said, param, value] of cases) {
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit: 'mm', source: 'said', label: p.params[param].label }], said);
+    assert.equal(quickEdits(`${said}?`, p), null, `${said}?`);
+  }
+  assert.deepEqual(quickEdits('make it 10 mm longer and 5 mm wider', p).map((l) => [l.param, l.value]), [['l', 170], ['w', 45]]);
+
+  const toClaude = [
+    'make it 10 mm bigger', 'make it 10 percent bigger', 'increase it by 10 mm', 'add 10 mm to it', // which size?
+    'make it 10 mm shorter', "it's 10 mm too short", // the length or the height
+    'make it 1 mm thicker', 'make it 5 degrees longer', // does not fit
+    'make it 40 mm narrower', "it's 200 mm too long", 'make it 100 percent narrower', // nothing left
+    'is it 10 mm too long', 'should it be 10 mm longer', 'it is 10 mm longer', "it's 10 mm longer", "don't make it 10 mm longer", "it's not 10 mm too long",
+    "it's 10 percent too long", '10 percent too long', "it's 10 percent too short",
+    'make it 10 mm longer at the end', 'raise it by 5 mm', 'lower it by 5 mm', // may move it
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  assert.equal(quickEdit('make it 5 mm wider', p, 'mm', ['s']), null, 'it may be what Claude asked about');
+  assert.equal(quickEdit('make it 5 mm wider', p, 'mm', ['w']).value, 45);
+  assert.equal(quickEdit('make it 10 mm shorter', withParams({ l: size('Length', 160), w: size('Width', 40) })).value, 150, 'only the length can get shorter');
+  for (const other of ['Length', 'Total length']) assert.equal(quickEdit('make it 10 mm longer', withParams({ a: size('Overall length', 160), b: size(other, 150) })), null, 'two lengths fit');
+  assert.equal(quickEdit('make it 10 mm longer', withParams({ a: size('Arm length', 50) })), null, 'no overall length');
+  assert.equal(quickEdit('make the part 10 mm longer', withParams({ a: size('Overall length', 160), b: size('Part length', 50) })).param, 'b', 'a size with that name goes first');
 });
 
 test('sizes in one sentence are told apart without a comma too, and "it" is what was named before', () => {

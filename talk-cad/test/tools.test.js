@@ -85,6 +85,47 @@ test('measuring on a frozen picture sets the size', async () => {
   await until(() => /^1(4\.9|5|5\.1) mm$/.test(document.querySelector('#size-bolt_edge').value));
 });
 
+// Adds photos large enough for a closer cut, alike but for their colour, and
+// gives the pictures of every request that followed: a photo's number, or what else it is.
+async function addPhotos(count) {
+  const { page } = bench;
+  const from = bench.asked.length;
+  const files = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1600, height: 1200 });
+    const g = canvas.getContext('2d');
+    g.fillStyle = `rgb(${[4, 2, 1].map((bit) => (i & bit ? 220 : 30)).join(' ')})`;
+    g.fillRect(0, 0, 1600, 1200);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  }), count);
+  await page.setInputFiles('#photo', files.map((data, i) => ({ name: `${i}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') })));
+  const read = () => page.evaluate((requests) => Promise.all(requests.map((list) => Promise.all(list.map(async (data) => {
+    const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
+    await image.decode();
+    if (image.width === 800 && image.height === 600) return 'cut';
+    if (image.width !== 1600 || image.height !== 1200) return 'other';
+    const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+    g.drawImage(image, 0, 0, 1, 1);
+    const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
+    return (r > 125 ? 4 : 0) + (gr > 125 ? 2 : 0) + (b > 125 ? 1 : 0);
+  })))), bench.asked.slice(from).map((a) => a.pictures));
+  let requests = [];
+  for (const end = Date.now() + 15000; Date.now() < end && new Set(requests.flat().filter(Number.isInteger)).size < count; await wait(100)) requests = await read();
+  await wait(4500); // longer than from one look to the next
+  return read();
+}
+
+for (const count of [6, 8]) {
+  test(`${count} photos added at once are all studied, and then it stops asking`, async () => {
+    const requests = await addPhotos(count);
+    const all = Array.from({ length: count }, (_, i) => i);
+    assert.deepEqual([...new Set(requests.flat().filter(Number.isInteger))].sort(), all);
+    assert.equal(requests.length, 2, JSON.stringify(requests));
+    for (const r of requests) assert.ok(r.length <= 6, `${r.length} pictures`);
+    assert.ok(!requests[0].includes('cut'), 'no closer cut while a photo is left out');
+    assert.ok(requests[1].includes('cut'), 'closer cuts use the places left over');
+  });
+}
+
 test('the part is still there after a reload', async () => {
   await bench.page.reload();
   await dimsAre('60 mm', '40 mm', '35 mm');

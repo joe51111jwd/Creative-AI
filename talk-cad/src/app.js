@@ -79,6 +79,7 @@ let owed = null; // while the part is only roughed out: what was there before
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
+let adding = 0; // photos still being opened, which are asked about together
 let shown = new Map(); // the last picture of each side they named while showing it
 const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0 });
 let auto = noLooks();
@@ -415,21 +416,27 @@ function schedule() {
 
 // The newest kept side that was not studied yet.
 const waiting = () => camera.views.findLast((v) => !v.sent);
+const newPhotos = () => camera.views.filter((v) => v.added && !v.sent);
+// Whether a picture that is sent stands for this kept side too. Without a live camera
+// each photo was picked by hand, so one that looks much like another still goes itself.
+const shows = (shot, side) => shot === side || ((camera.stream || !side.added || side.sent) && camera.same(shot, side));
 
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. Once a few sides are in and nothing new comes, it
 // waits for a quiet moment and checks the shape against all of them, one time per part.
 // Looks that keep changing nothing stop until the person asks for something.
+// Without a live camera only added photos count, and those go on until all were sent.
 function sawSomething() {
   clearTimeout(auto.timer);
-  if (failedTask || !(camera.stream || owed)) return; // sides kept before the camera dropped out still count
+  const photo = !camera.stream && !adding && !finishing && auto.idle < IDLE_LOOKS && newPhotos()[0];
+  if (failedTask || !(camera.stream || owed || photo)) return; // sides kept before the camera dropped out still count
   // Timed from the side that has waited longest, or each new one would put the look off again.
-  const side = camera.views.find((v) => !v.sent);
-  const fresh = owed || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
+  const side = photo || camera.views.find((v) => !v.sent);
+  const fresh = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
-    if (turn || aside || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh ? BETWEEN : 9000)))) return sawSomething();
+    if (turn || aside || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh ? BETWEEN : 9000)))) return sawSomething();
     if (!fresh && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) {
@@ -444,14 +451,15 @@ async function pictures(task, said) {
   const out = [];
   const room = claude?.maxImages ?? 6;
   const add = (shot, text) => {
-    if (!shot || out.some((o) => o.shot && camera.same(o.shot, shot))) return false;
+    if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
     return out.push({ shot, blob: shot.blob, text });
   };
   const taken = await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot })));
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
   // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting.
   if (!main && camera.live && !(finishing && unseen())) main = { shot: await camera.grab(), text: 'The camera right now.' };
-  const cut = main?.shot?.close && task !== 'rough' && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
+  const photos = camera.stream ? [] : newPhotos();
+  const cut = main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   if (main?.shot) {
     add(main.shot, main.text);
     if (cut) out.push(cut);
@@ -471,7 +479,14 @@ async function pictures(task, said) {
   if (enough) return out;
   await engine.settled();
   const model = s.part.features.length ? await viewer.sheet() : null;
+  // Whole photos come before any closer cut; those that do not fit go in the next look.
+  for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, 'A new side of the part, not studied yet.');
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
+  if (photos.length) {
+    for (const [i, { shot }] of [...out].entries()) {
+      if (shot?.close && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
+    }
+  }
   // The sides this look is for go before the others, so the limit drops them last.
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
@@ -593,7 +608,11 @@ async function ask(task, unprompted = false) {
     said.forEach((t) => delete t.fresh);
     if (building && said.length && !mine.before && !mine.stopped) loose = [...unfinished, ...said].slice(-2);
     shots = shots.filter((p) => !sent.includes(p));
-    if (!quick) for (const v of camera.views) if (pics.some((p) => p.shot && camera.same(p.shot, v))) v.sent = true;
+    if (!quick) {
+      // The rest of the photos get their look, whatever this one changed or found empty.
+      if (!camera.stream && pics.some((p) => p.shot?.added && !p.shot.sent)) auto.idle = 0;
+      for (const v of camera.views) if (pics.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
+    }
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
     await engine.settled();
@@ -971,8 +990,9 @@ async function startCamera() {
 
 async function usePhotos(files) {
   leaveExample();
-  for (const file of files) {
-    try {
+  adding++;
+  try {
+    for (const file of files) {
       const shot = await camera.addPhoto(file);
       if (!camera.stream) {
         $('still').src = shot.url;
@@ -980,9 +1000,11 @@ async function usePhotos(files) {
         setMode('photo');
       }
       shots.push({ shot, text: 'A photo they just added.', main: true });
-    } catch {
-      return problem('That picture could not be opened. Try a JPEG or PNG.');
     }
+  } catch {
+    return problem('That picture could not be opened. Try a JPEG or PNG.');
+  } finally {
+    adding--;
   }
   if (!s.part.features.length && !s.ask.text) setAsk('Tell me what it is and any size you know.');
   ask('look');

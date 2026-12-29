@@ -58,6 +58,15 @@ test('when Claude has seen none of them, the oldest goes', () => {
   assert.equal(leastNeeded(views(false, false, false)), 0);
 });
 
+test('an added photo stays until Claude has seen it', () => {
+  const photo = { added: true, sent: false };
+  const side = { sent: false };
+  assert.equal(leastNeeded([photo, photo, side, side]), 2);
+  assert.equal(leastNeeded([photo, { added: true, sent: true }, side]), 1);
+  assert.equal(leastNeeded([photo, photo, photo]), -1);
+  assert.equal(leastNeeded([photo, photo, side]), -1, 'nor does the newest side go at once');
+});
+
 test('a camera that drops out gives no picture, and what moved before is forgotten', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   let shown = moving(0, 0, 0, 0);
@@ -105,4 +114,20 @@ test('a camera that drops out gives no picture, and what moved before is forgott
   assert.equal(camera.live, false);
   assert.equal(await camera.grab(), null);
   camera.stop();
+});
+
+test('an empty picture does not take an added photo along that Claude has not seen', async (t) => {
+  const canvas = () => ({
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const before = ['document', 'createImageBitmap'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: canvas } });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 40, height: 30, close() {} }) });
+  const camera = createCamera({});
+  const [none, seen, unseen] = [await camera.addPhoto(), await camera.addPhoto(), await camera.addPhoto()];
+  seen.sent = true;
+  camera.drop(none);
+  assert.deepEqual(camera.views, [unseen]);
 });

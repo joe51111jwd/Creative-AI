@@ -10,8 +10,13 @@ const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
 const SAME = 8; // two pictures closer than this show the same scene; a small part held up can add as little as this
 const MOVED = 6; // average change in the window; camera noise stays well below
 
-// Which picture to let go of: the oldest Claude has seen, or else the oldest.
-export const leastNeeded = (views) => Math.max(0, views.findIndex((v) => v.sent));
+// Which picture to let go of for the newest: the oldest Claude has seen, or else the
+// oldest the camera kept. -1 when only added photos are left that it has not seen.
+export function leastNeeded(views) {
+  const old = views.slice(0, -1);
+  const seen = old.findIndex((v) => v.sent);
+  return seen < 0 ? old.findIndex((v) => !v.added) : seen;
+}
 
 // Where to cut the close-up: the half-width, half-height window holding the
 // most change, as fractions of the frame. The middle when nothing moved much.
@@ -129,7 +134,11 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     shot.kept = Date.now();
     shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height });
     views.push(shot);
-    if (views.length > MOST_VIEWS) URL.revokeObjectURL(views.splice(leastNeeded(views), 1)[0].url);
+    while (views.length > MOST_VIEWS) {
+      const i = leastNeeded(views);
+      if (i < 0) break;
+      URL.revokeObjectURL(views.splice(i, 1)[0].url);
+    }
     onViews(views);
   }
 
@@ -191,13 +200,15 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
       const shot = await shotFrom(bitmap, bitmap.width, bitmap.height);
       bitmap.close();
+      shot.added = true;
       keep(shot);
       return shot;
     },
     same,
     // The picture shows no part: its side goes, and the same scene is not kept again.
+    // An added photo that only looks like it stays until Claude has seen it.
     drop(shot) {
-      const gone = views.filter((v) => same(v, shot));
+      const gone = views.filter((v) => v === shot || ((!v.added || v.sent) && same(v, shot)));
       empty.push(shot.sig, ...gone.map((v) => v.sig));
       if (!gone.length) return;
       gone.forEach((v) => URL.revokeObjectURL(v.url));

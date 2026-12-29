@@ -72,7 +72,8 @@ The published page is a Claude artifact instead: it uses the viewer's own Claude
 
 ```
 npm run test:quick # kernel and logic, in a few seconds; the software factory runs this on every card
-npm test           # kernel, logic, and the whole page in Chromium (needs Playwright)
+npx playwright install chromium   # once: the browser the page tests run in
+npm test           # kernel, logic, and the whole page in Chromium
 npm run eval       # accuracy check against rendered parts; makes real Claude calls
 ```
 

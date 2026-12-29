@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "esbuild": "0.25.0",
+    "playwright": "1.66.1",
     "replicad": "1.2.2",
     "replicad-opencascadejs": "1.2.1",
     "three": "0.182.0"

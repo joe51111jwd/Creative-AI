@@ -81,7 +81,9 @@ export function openPage(setUp, { build = true } = {}) {
     // Films stay in software: the chip plays only a few at once, and a film that waits for it never starts.
     const chip = process.platform === 'darwin' ? ['--use-angle=metal', '--disable-accelerated-video-decode', '--disable-accelerated-video-encode'] : [];
     // Without its GPU buffers off, the fake camera freezes on a Mac once it is also being filmed.
-    browser = await chromium.launch({ args: [...chip, '--auto-accept-this-tab-capture', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-video-capture-use-gpu-memory-buffer', `--use-file-for-fake-video-capture=${clip}`] });
+    browser = await chromium.launch({ args: [...chip, '--auto-accept-this-tab-capture', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-video-capture-use-gpu-memory-buffer', `--use-file-for-fake-video-capture=${clip}`] }).catch((e) => {
+      throw /Executable doesn't exist/.test(e.message) ? new Error('The page tests need their browser. Get it once with: npx playwright install chromium') : e;
+    });
     const context = await browser.newContext({ viewport: { width: 1360, height: 850 } });
     const page = (bench.page = await context.newPage());
     page.setDefaultTimeout(9000);

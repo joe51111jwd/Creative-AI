@@ -5793,7 +5793,7 @@ export function dropStandIns(part, standIn, sent = new Set(), sizes = []) {
 export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 /** Whether a step adds a part that is bought, and not the opening for one. */
 export const isBought = (f) => f.type === 'bought' && (f.op ?? 'add') === 'add';
-const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
+export const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 const isSolid = (f) => isBody(f) || f.type === 'spring';
 

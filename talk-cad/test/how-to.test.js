@@ -289,10 +289,68 @@ test('other words for the same, and the name of a piece', () => {
 
 test('it tells when that cannot work now', () => {
   for (const words of [...Object.keys(WORKING), 'how do I open the lid', 'how do I hide the lid']) assert.match(answer(words, emptyPart()), /^There is no model /, words);
-  assert.equal(answer('how do I open the lid', fixedBox), 'No piece on show moves, so there is nothing to open or close.');
-  assert.equal(answer('how do I play it', fixedBox), 'Nothing on this model moves, so there is nothing to play.');
   assert.equal(answer('how do I take it apart', block), 'The model is only one piece now, so there is nothing to take apart.');
   assert.equal(answer('how do I show hidden pieces', box), 'Nothing is hidden now.');
+});
+
+const slide = { id: 'drawer_slide', group: 'drawer', type: 'slide', at: [0, 0, 0], axis: '-Y', min: 0, max: 40, now: 0 };
+const chest = { ...partWith([body, { ...body, id: 'tray', group: 'drawer' }], {}, [slide]), name: 'Chest' };
+const crank = { ...partWith([body, { ...body, id: 'grip', group: 'crank' }], {}, [{ ...hinge, id: 'turn', group: 'crank', max: 360 }]), name: 'Winch' };
+
+test('how to move a piece is told by its real name, in words that work', () => {
+  const drag = (name, say) => `Drag the ${name} or its slider under the model, or say "${say}".`;
+  for (const [part, words, wanted] of [
+    [box, 'how do I open it', drag('lid', 'open the lid')],
+    [box, 'how do I close it', drag('lid', 'close the lid')],
+    [box, 'how do I make the lid move', drag('lid', 'open the lid')],
+    [box, 'how do I make the lid close', drag('lid', 'close the lid')],
+    [box, 'how do I make it move', 'Press Play under the model, or say "play it", or drag the lid or its slider.'],
+    [chest, 'how do I open it', drag('drawer', 'open the drawer')],
+    [chest, 'how do I close the drawer', drag('drawer', 'close the drawer')],
+    [chest, 'how do I pull the drawer out', drag('drawer', 'open the drawer')],
+    [chest, 'how do I move the drawer', drag('drawer', 'open the drawer')],
+    [arm, 'how do I rotate the swing arm', drag('swing arm', 'turn the swing arm 30 degrees')],
+    [crank, 'how do I turn the crank', drag('crank', 'turn the crank 30 degrees')],
+  ]) {
+    assert.equal(answer(words, part), wanted, words);
+    const app = appWith({ part, pieces: 2, round: {} });
+    for (const [, quoted] of wanted.matchAll(/"(.+?)"/g)) assert.ok(app.runs(quoted), quoted);
+  }
+});
+
+test('when nothing can move it says so, with words for Claude that change it', () => {
+  const fixedChest = { ...chest, joints: [] };
+  const still = (say) => `Nothing on this model can move yet: to change that, say for example "${say}".`;
+  for (const [part, words, say] of [
+    ...['how do I open it', 'how do I open the lid', 'how do I play it', 'how do I make it move', 'how do I make the lid move', 'how do I rotate the lid'].map((words) => [fixedBox, words, 'put the lid on a hinge']),
+    [fixedChest, 'how do I close the drawer', 'let the drawer slide out'],
+    [block, 'how do I make it move', 'add a lid on a hinge'],
+  ]) {
+    assert.equal(answer(words, part), still(say), words);
+    assert.equal(appWith({ part, pieces: 2, round: null }).runs(say), false, say);
+  }
+  assert.equal(answer('how do I play it', fixedBox, { own: false }), 'Nothing on this model can move yet.');
+  const hidden = { ...box, features: box.features.map((f) => (f.group ? { ...f, off: true } : f)) };
+  assert.match(answer('how do I open it', hidden), /hidden now: say "show everything"/);
+});
+
+test('a name that fits several joints goes to Claude', () => {
+  const doors = partWith([body, ...['left', 'right'].map((side) => ({ ...body, id: side, group: `${side}_door` }))], {}, ['left', 'right'].map((side) => ({ ...hinge, id: `${side}_hinge`, group: `${side}_door` })));
+  for (const words of ['how do I open the doors', 'how do I move the doors', 'how do I turn the doors', 'how do I open the door']) assert.equal(answer(words, doors), null, words);
+  assert.match(answer('how do I open the left door', doors), /"open the left door"/);
+});
+
+test('"how do I stop it" is about the movement only while it plays', () => {
+  const app = (player) => appWith({ part: box, pieces: 2, round: {}, player });
+  for (const words of ['how do I stop it', 'how do I stop the animation', 'how do I make it stop']) assert.equal(app(null).answers(words), null, words);
+  for (const words of ['how do I stop it', 'how do I stop the animation', 'how do I make it stop']) assert.equal(app({ values: {} }).answers(words), 'It plays now: press Stop under the model, or say "stop", to end it.', words);
+  assert.ok(app({ values: {} }).runs('stop'));
+});
+
+test('opening a project and turning the view stay as they are', () => {
+  for (const part of [box, chest, fixedBox]) assert.match(answer('how do I open a project', part), /“Open a project”/);
+  assert.match(answer('how do I turn it', fixedBox), /^Drag the model/);
+  assert.equal(answer('how do I turn it', box), null);
 });
 
 test('it goes by how the model is shown now', () => {
@@ -315,7 +373,7 @@ test('a command is done and not explained', () => {
 });
 
 test('what is no piece of the model goes on as before', () => {
-  for (const words of ['how do I hide the handle', 'how do I delete a picture', 'how do I open a part', 'how do I show a part', 'how do I show the lid', 'where is the lid', 'how do I move the hinge pin', 'how do I make it move', 'how do I hide the lid and the knob']) assert.equal(answer(words, box), null, words);
+  for (const words of ['how do I hide the handle', 'how do I delete a picture', 'how do I open a part', 'how do I show a part', 'how do I show the lid', 'where is the lid', 'how do I move the hinge pin', 'how do I open the vent hole', 'how do I rotate the vent hole', 'how do I slide the lid', 'how do I hide the lid and the knob']) assert.equal(answer(words, box), null, words);
   for (const words of ['how do I move the camera', 'how do I delete a picture', 'how do I show a part', 'how do I open it']) assert.equal(answer(words, emptyPart()), null, words);
 });
 

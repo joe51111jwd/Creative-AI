@@ -22,6 +22,7 @@ const TOL = 1e-3;
 const PIECE_GAP = 5; // mm between the pieces in a file that has them side by side
 const SLICES = 8; // a leg of a spring is looked at in so many bits, to find what it touches nearest its tip
 const MESH = 0.02; // how far the mesh that walls are checked with may be off the faces, as a part of the wall
+const CHECKS = 48; // a free curve of an outline that was moved inwards is measured at so many steps
 const MANY = 20; // of more copies than this only the boxes are compared with the body
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft', 'sweep']; // steps that take "round"
 const HOLLOWS = [...OWN, 'sphere']; // steps that take "hollow"
@@ -185,6 +186,34 @@ function checkCrossing(sides) {
       }
     }
   }
+}
+
+// Walks from the middle, 0 in each of one or two directions, to the least value near it. Each round looks
+// `h` to all sides and then where a parabola through those values is lowest, until `h` is down to `end`.
+function lowest(value, ways, h, end) {
+  const start = Array(ways).fill(0);
+  let best = { x: start, v: value(start) };
+  for (let round = 0; round < 20 && h > end; round++) {
+    const from = best;
+    const look = (step) => {
+      const x = from.x.map((v, k) => v + step[k]);
+      const v = value(x);
+      if (v < best.v) best = { x, v };
+      return v;
+    };
+    const sides = start.map((_, k) => [-h, h].map((by) => look(start.map((zero, i) => (i === k ? by : zero)))));
+    const slope = sides.map(([a, b]) => (b - a) / (2 * h));
+    const bend = sides.map(([a, b]) => (a + b - 2 * from.v) / h ** 2);
+    const twist = ways > 1 ? (look([h, h]) - sides[0][1] - sides[1][1] + from.v) / h ** 2 : 0;
+    const det = ways > 1 ? bend[0] * bend[1] - twist ** 2 : bend[0];
+    if (bend[0] > 0 && det > 0 && Number.isFinite(det)) {
+      const step = ways > 1 ? [(twist * slope[1] - bend[1] * slope[0]) / det, (twist * slope[0] - bend[0] * slope[1]) / det] : [-slope[0] / det];
+      const far = Math.hypot(...step);
+      look(step.map((v) => v * Math.min(1, (2 * h) / (far || 1))));
+    }
+    if (Math.hypot(...best.x.map((v, k) => v - from.x[k])) < h * 0.99) h /= 5;
+  }
+  return best;
 }
 
 // The direction v after the shortest turn that takes the direction a to b.
@@ -482,6 +511,23 @@ export function createKernel(r) {
     return whole instanceof r.Blueprint ? [whole] : [];
   }
 
+  // Whether outlines come nearer to another one than `limit`. Two free curves are slow to measure exactly,
+  // so points on the one are measured instead, and the way between them where they come nearest.
+  function comesNearer(inner, outline, limit) {
+    const plain = ({ geomType }) => geomType === 'LINE' || geomType === 'CIRCLE';
+    return inner.flatMap(({ curves }) => curves).some((curve) => {
+      const free = outline.curves.filter((other) => !plain(curve) || !plain(other));
+      if (outline.curves.some((other) => !free.includes(other) && curve.distanceFrom(other) < limit)) return true;
+      if (!free.length) return false;
+      const [from, to] = [curve.firstParameter, curve.lastParameter];
+      const away = ([k]) => (k < 0 || k > 1 ? Infinity : Math.min(...free.map((other) => other.distanceFrom(curve.value(from + (to - from) * k)))));
+      const spots = Array.from({ length: CHECKS + 1 }, (_, i) => ({ k: i / CHECKS, v: away([i / CHECKS]) }));
+      if (spots.some(({ v }) => v < limit)) return true;
+      const dips = spots.filter(({ v }, i) => v <= (spots[i - 1]?.v ?? Infinity) && v <= (spots[i + 1]?.v ?? Infinity));
+      return dips.sort((a, b) => a.v - b.v).slice(0, 3).some(({ k }) => lowest(([x]) => away([k + x]), 1, 0.5 / CHECKS, 0.01 / CHECKS).v < limit);
+    });
+  }
+
   // The outline moved inwards, or null when nothing is left of it. Past the middle
   // the offset may come back flat or inside out, too near the outline it came from.
   function inwards(d, by) {
@@ -498,9 +544,7 @@ export function createKernel(r) {
     const inner = smooth.offset(-by - moved);
     const sketch = (x) => x.sketchOnPlane('XY');
     try {
-      const outline = sketch(d).wire;
-      const left = sketch(inner);
-      if ((left.sketches ?? [left]).some((s) => r.measureDistanceBetween(s.wire, outline) < by - TOL)) return null;
+      if (comesNearer(loops(inner), loops(d)[0], by - TOL)) return null;
       return r.measureVolume(sketch(inner).extrude(1)) > 1e-6 ? inner : null;
     } catch {
       return null;
@@ -2004,11 +2048,13 @@ export function createKernel(r) {
 
   const tooThick = (t) => new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
 
-  // Points along the edges of a face, about `step` apart.
+  // Points along the edges of a face, about `step` apart. Each has the way to points next to it on its edge.
   const alongEdges = (face, step) => face.edges.flatMap((e) => {
     const [least, most] = e.geomType === 'LINE' ? [2, 8] : [12, 24];
-    const n = Math.min(most, Math.max(least, Math.ceil(e.length / step)));
-    return Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple());
+    const long = e.length;
+    const n = Math.min(most, Math.max(least, Math.ceil(long / step)));
+    const on = (k) => (k < 0 || k > 1 ? null : e.pointAt(k).toTuple());
+    return Array.from({ length: n + 1 }, (_, i) => ({ at: on(i / n), beside: ([x]) => on(i / n + x / long) }));
   });
 
   // The triangles of a face or a body, each as its three corners, at most `off` from it.
@@ -2060,7 +2106,7 @@ export function createKernel(r) {
       const tool = new oc.GeomAPI_ProjectPointOnSurf();
       used.push(tool, surface);
       tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
-      return tool;
+      return { tool, surface, box: [[UMin, UMax], [VMin, VMax]] };
     });
     const known = new Map();
     const foot = (p) => {
@@ -2069,7 +2115,7 @@ export function createKernel(r) {
       return known.get(key);
     };
     const project = (p) => {
-      const tool = ready();
+      const { tool } = ready();
       const from = new oc.gp_Pnt(...p);
       try {
         tool.Perform(from);
@@ -2082,15 +2128,40 @@ export function createKernel(r) {
         from.delete();
       }
     };
+    // The way to the points around one on the face, about so many mm along its two directions. Null past its ends.
+    const around = (p) => {
+      if (!foot(p)) return null;
+      const { tool, surface, box } = ready();
+      const from = new oc.gp_Pnt(...p);
+      tool.Perform(from);
+      from.delete();
+      const { U, V } = tool.LowerDistanceParameters();
+      const value = (uv) => {
+        const at = surface.Value(...uv);
+        const out = [at.X(), at.Y(), at.Z()];
+        at.delete();
+        return out;
+      };
+      const middle = value([U, V]);
+      const scale = box.map(([low, high], k) => {
+        const by = (high - low) * ([U, V][k] > (low + high) / 2 ? -1e-3 : 1e-3);
+        return Math.abs(by) / dist(middle, value([U, V].map((v, i) => (i === k ? v + by : v))));
+      });
+      if (!scale.every(Number.isFinite)) return null; // the tip of a face, where one direction has no length
+      return (step) => {
+        const uv = [U, V].map((v, k) => v + step[k] * scale[k]);
+        return uv.every((v, k) => v >= box[k][0] && v <= box[k][1]) ? value(uv) : null;
+      };
+    };
     const done = () => used.forEach((x) => x.delete());
-    return { foot, done };
+    return { foot, around, done };
   }
 
   // A face made ready for gapBetween, with points along its edges and, with `inside`, all over it.
   // `few` are some of them that are quick to get. A point `clear` of its mesh needs no look at the face itself.
   function gauged(face, enough, inside) {
     const off = MESH * enough;
-    const { foot: find, done } = footOn(face);
+    const { foot: find, around, done } = footOn(face);
     const feet = new Map(); // faces that meet share the points along their edge
     const foot = (p) => {
       const key = p.map((v) => v.toFixed(6)).join();
@@ -2103,15 +2174,45 @@ export function createKernel(r) {
       ? [Math.min, Math.max].map((end) => [0, 1, 2].map((k) => corners.reduce((v, p) => end(v, p[k]), corners[0][k])))
       : face.boundingBox.bounds;
     const step = Math.max(enough, dist(...box) / 8);
-    const edges = alongEdges(face, step);
+    const spots = alongEdges(face, step);
+    const edges = spots.map(({ at }) => at);
     const few = [...edges, ...(inside ? triangles.map(([p]) => p) : [])].filter((_, i) => i % 16 === 0);
     const all = once(() => (inside ? [...edges, ...across(triangles, foot, step)] : edges));
     const clear = triangles.length ? clearOf(triangles, box, enough + 2 * off) : () => false;
-    return { face, foot, done, few: () => few, all, clear };
+    // The points to look closer from.
+    const starts = once(() => [...spots, ...all().slice(edges.length).map((at) => ({ at }))]);
+    return { face, foot, around, done, few: () => few, all, clear, starts, step };
+  }
+
+  // The distance between two gauged faces, from their points where these come nearest and on from there
+  // over the faces themselves. That is as exact as measuring the faces, which is slow on free ones.
+  // The nearest spot lies at most `slack` closer than the points beside it.
+  function nearest(a, b, slack) {
+    const ELEMENTARY = ['PLANE', 'CYLINDRE', 'CONE', 'SPHERE', 'TORUS'];
+    const exact = () => r.measureDistanceBetween(a.face, b.face);
+    if ([a, b].every(({ face }) => ELEMENTARY.includes(face.geomType))) return exact();
+    const spots = [[a, b], [b, a]].flatMap(([from, to]) => from.starts().filter(({ at }) => !to.clear(at))
+      .map((spot) => ({ ...spot, from, to, away: to.foot(spot.at)?.away ?? Infinity })))
+      .filter(({ away }) => away < Infinity).sort((x, y) => x.away - y.away);
+    const starts = [];
+    for (const spot of spots) {
+      if (starts.length === 3 || spot.away > spots[0].away + slack) break;
+      if (starts.every(({ at }) => dist(at, spot.at) > Math.max(a.step, b.step))) starts.push(spot);
+    }
+    if (!starts.length) return exact();
+    const found = starts.map(({ at, beside, from, to }) => {
+      const place = beside ?? from.around(at) ?? (() => null);
+      const spot = (step) => (step.some(Boolean) ? place(step) : at);
+      const { x, v: away } = lowest((step) => { const p = spot(step); return (p && to.foot(p)?.away) ?? Infinity; }, beside ? 1 : 2, from.step / 4, TOL * 50);
+      const p = spot(x);
+      return { away, ends: [[from, p], [to, to.foot(p).at]] };
+    }).sort((x, y) => x.away - y.away)[0];
+    // A foot may lie on the surface of a face but past its edges.
+    return found.ends.every(([{ face }, p]) => r.measureDistanceBetween(r.makeVertex(p), face) < TOL) ? found.away : exact();
   }
 
   // The least distance between two lists of gauged faces, or `enough` when it is no less than that.
-  // Points on both tell which two faces may be closer, and only those are measured exactly.
+  // Points on both tell which two faces may be closer, and only those are looked at closely.
   // `slack` more than 0 measures near misses as well: the nearest spot may lie between two points.
   function gapBetween(as, bs, enough, { which = 'all', slack = -TOL } = {}) {
     const least = (a, b) => a[which]().reduce((min, p) => {
@@ -2123,7 +2224,7 @@ export function createKernel(r) {
     let gap = enough;
     for (const { a, b, away } of close) {
       if (away > gap + slack) break;
-      gap = Math.min(gap, r.measureDistanceBetween(a.face, b.face));
+      gap = Math.min(gap, nearest(a, b, Math.max(slack, enough * 0.01)));
     }
     return gap;
   }

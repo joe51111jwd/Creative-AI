@@ -1569,6 +1569,39 @@ test.slow('a smooth case with a dome is hollow without looking at every wall in 
   assert.ok(wall > 1.498 && wall < 1.51, `${wall}`);
 });
 
+// Soft outlines without a straight side: an oval and one closed curve.
+const ovalSections = [[0, 60, 110], [15, 58, 106], [28, 40, 80]].map(([h, w, d]) => [h, { kind: 'ellipse', w, h: d }]);
+const pebble = (k) => ({ kind: 'path', start: [30 * k, 0], points: [{ curve: [[20, 35], [-10, 45], [-32, 10], [-22, -38], [12, -42], [30, 0]].map((p) => p.map((v) => v * k)) }] });
+
+test.slow('an oval or free body with a dome is hollow without measuring free faces or outlines exactly', async () => {
+  let exact = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (a, b) => {
+    if (![a, b].some((s) => s.geomType === 'PLANE' || !s.edges.length)) exact++;
+    return r.measureDistanceBetween(a, b);
+  } }));
+  for (const [sections, volume] of [[ovalSections, 34283.466], [[[0, pebble(1)], [25, pebble(0.85)]], 24752.083]]) {
+    const f = { id: 'l', type: 'loft', ruled: false, dome: { end: 8 }, hollow: { t: 2, open: ['-Z'] }, sections: sections.map(([h, shape]) => ({ h, shape })) };
+    const out = watched.build(part([f]), { later: true });
+    clean(out);
+    near(out.volume, volume, 0.001);
+    assert.equal(exact, 0);
+    const curved = watched.body().faces.filter((face) => face.geomType !== 'PLANE');
+    // The faces inside look towards the middle of the body.
+    const outward = (face) => {
+      const [n, c] = [face.normalAt().toTuple(), face.center.toTuple()];
+      return n[0] * c[0] + n[1] * c[1] + n[2] * (c[2] - 12) > 0;
+    };
+    const [outside, inside] = [true, false].map((way) => curved.filter((face) => outward(face) === way)).map((faces) => makeCompound(faces));
+    const wall = measureDistanceBetween(outside, inside);
+    assert.ok(wall > 1.998 && wall < 2.02, `${wall}`);
+  }
+});
+
+test('a wall too thick for an oval body with a dome is refused', () => {
+  const out = domed({ ruled: false, dome: { end: 8 }, hollow: { t: 19, open: ['-Z'] } }, ovalSections);
+  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a wall of 19 mm does not fit']);
+});
+
 test('a wall too thick for a smooth case with a dome is refused', () => {
   for (const t of [5, 12]) {
     const out = roundedCase(t);

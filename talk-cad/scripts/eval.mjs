@@ -51,7 +51,7 @@ import { pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mj
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
 import { applyLine, clone, emptyPart, lineReader, modelText } from '../src/model.js';
-import { CASES, sideOf, standing } from './eval-cases.mjs';
+import { CASES, sideOf, standing, wordTurns } from './eval-cases.mjs';
 
 const { values: opt, positionals: only } = parseArgs({
   allowPositionals: true,
@@ -136,7 +136,6 @@ async function runCase(c, run) {
       await page.evaluate((m) => window.setPart(m), { ...meshes.get(at), ...c.look });
       shown = at;
     };
-    const told = c.told ?? c.turns.map((t) => t.say).filter(Boolean);
     const turns = [];
     // The photos as they go to Claude, each kept beside the one that was drawn.
     const ready = (task, photos) => Promise.all(photos.map(async ({ data, box, named, file }) => {
@@ -144,7 +143,7 @@ async function runCase(c, run) {
       writeFileSync(`${file}-${task}.jpg`, Buffer.from(sent.data, 'base64'));
       return sent;
     }));
-    for (const [i, turn] of (wordsOnly ? told.map((say) => ({ say })) : c.turns).entries()) {
+    for (const [i, turn] of (wordsOnly ? wordTurns(c) : c.turns).entries()) {
       const photos = [];
       for (const [k, shot] of (turn.shots ?? []).entries()) {
         await show(standing(c.truth, shot));

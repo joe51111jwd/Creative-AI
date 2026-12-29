@@ -1,7 +1,7 @@
 // The cases of the accuracy check: what they model, and which side of the part each shot looks at and in which pose.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CASES, posed, sideOf, standing } from '../scripts/eval-cases.mjs';
+import { CASES, posed, sideOf, standing, wordTurns } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
 import { clone } from '../src/model.js';
 import { piecesOf } from '../src/pieces.js';
@@ -22,6 +22,43 @@ test('the box with a hinged lid has two moving pieces, and the score tells a cha
   const closed = clone(truth);
   closed.joints[0].now = 0;
   assert.ok(shapeScore(real, built(closed)).shape < 0.8);
+});
+
+test('every case has a name of its own, which its files are kept under', () => {
+  const names = CASES.map((c) => c.name);
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+});
+
+test('every case can be told without pictures, as one text or turn by turn', () => {
+  for (const c of CASES) {
+    const turns = wordTurns(c);
+    assert.ok(turns.length, c.name);
+    for (const { say } of turns) assert.ok(typeof say === 'string' && say.trim(), c.name);
+  }
+  const turns = [{ say: 'a box' }, { shots: [] }, { say: 'with a lid' }];
+  assert.deepEqual(wordTurns({ turns }), [{ say: 'a box' }, { say: 'with a lid' }]);
+  assert.deepEqual(wordTurns({ turns, told: 'A box. It has a lid.' }), [{ say: 'A box. It has a lid.' }]);
+  assert.deepEqual(wordTurns({ turns, told: ['A box.', 'It has a lid.'] }), [{ say: 'A box.' }, { say: 'It has a lid.' }]);
+});
+
+test('the case with two eggs and the mouse build without problems, closed and in every pose', async () => {
+  const kernel = await loadKernel();
+  const cases = [
+    ['shape-egg-case', 4, ['pebble', 'lid', 'egg']], // the left egg is a copy, so it is a body but no piece to redo
+    ['shape-mouse', 2, ['body', 'wheel']],
+  ];
+  for (const [name, count, pieces] of cases) {
+    const { truth, turns, told } = CASES.find((c) => c.name === name);
+    assert.deepEqual(piecesOf(truth).map((p) => p.id), pieces, name);
+    const sentences = told.split(/(?<=\.) /).length;
+    assert.ok(sentences >= 3 && sentences <= 5, `${name}: ${sentences} sentences`);
+    const poses = turns.flatMap((t) => t.shots).flatMap((s) => s.pose ?? []);
+    for (const pose of [{}, ...poses]) {
+      const out = kernel.build(posed(truth, pose), { fine: true });
+      assert.deepEqual(out.problems, [], `${name} ${JSON.stringify(pose)}`);
+      assert.equal(out.pieces, count, name);
+    }
+  }
 });
 
 test('the bottle, the spoon and the clip build without problems, closed and in every pose', async () => {

@@ -21,9 +21,10 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 //   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
 //   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
+// A case may also have `told`: a few plain sentences that describe the closed thing with its sizes, enough to model it
+// without a picture (--no-pictures). They are one text, said in one go, or a list with one text for each turn.
 // A case may have a `look`, what it is made of: `color`, `metalness` and `roughness`, the last two
 // from 0 to 1. What is left out is as in scripts/photo.html, a grey metal.
-// A case may have `told`, which describes the closed thing in words alone, with its sizes.
 const P = (features, joints = []) => ({ name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })) });
 const ovals = (...list) => list.map(([h, w, d]) => ({ h, shape: { kind: 'ellipse', w, h: d } }));
 
@@ -45,7 +46,11 @@ export function standing(truth, { pose, hide = [] }) {
   return { ...part, features: part.features.filter((f) => !hide.includes(f.group ?? '')) };
 }
 
-// "told" describes the part, sizes included, for a run without pictures (--no-pictures).
+/** The turns of a run without pictures: what the case has in `told`, or else the words of its turns. */
+export function wordTurns({ told, turns }) {
+  return (told ? [told].flat() : turns.map((t) => t.say).filter(Boolean)).map((say) => ({ say }));
+}
+
 export const CASES = [
   {
     // Everything is said out loud; pictures only show the layout.
@@ -246,6 +251,64 @@ export const CASES = [
     turns: [
       { say: "here's a small box with a hinged lid, go ahead and model this", shots: [{ eye: [120, -190, 130], look: [0, 5, 28] }, { eye: [0, -110, 230], look: [0, 5, 20] }] },
       { shots: [{ eye: [240, -20, 60], look: [0, 10, 30], fov: 28 }, { eye: [-120, 190, 110], look: [0, 10, 28] }] },
+    ],
+  },
+  {
+    // A pebble that opens: a hinged lid, and two rounded pieces that lift out of their pockets.
+    name: 'shape-egg-case',
+    told: 'This is a case shaped like a smooth flat pebble, 72 mm wide, 54 deep and about 30 tall, with a small flat on the bottom to stand on. '
+      + 'It is split level 16.5 mm above the bottom, and the upper part is a hollow lid with a wall of about 2.5 mm that swings up on a 20 mm long hinge pin at the back. '
+      + 'The lower part is solid, with a shallow thumb dent in the middle of the front rim and two pockets side by side, 30 mm apart from centre to centre. '
+      + 'In each pocket sits an egg-shaped piece, 18 mm wide, 24 deep and 18 tall, with a 9 mm ball growing out of its side towards the middle and the front. '
+      + 'The two pieces mirror each other, stand half out of their pockets when the lid is open, and lift straight up.',
+    truth: P([
+      { id: 'pebble', type: 'sphere', at: [0, 0, 14.5], size: [72, 54, 32] },
+      { id: 'above', type: 'extrude', op: 'cut', at: [0, 0, 16.5], depth: 20, shape: { kind: 'rect', w: 80, h: 60 } },
+      { id: 'foot', type: 'extrude', op: 'cut', axis: '-Z', depth: 5, shape: { kind: 'rect', w: 80, h: 60 } },
+      { id: 'pin', type: 'cylinder', axis: '+X', at: [-10, 27, 16.5], d: 4, h: 20 },
+      { id: 'dent', type: 'sphere', op: 'cut', at: [0, -30, 16.5], d: 14 },
+      { id: 'pockets', type: 'sphere', op: 'cut', at: [15, 0, 16.5], size: [19, 25, 19], repeat: { mirror: 'X' } },
+      { id: 'nooks', type: 'sphere', op: 'cut', at: [8, -7, 16.5], d: 10, repeat: { mirror: 'X' } },
+      { id: 'lid', type: 'sphere', group: 'lid', at: [0, 0, 14.5], size: [72, 54, 32] },
+      { id: 'lid_space', type: 'sphere', op: 'cut', group: 'lid', at: [0, 0, 14.5], size: [67, 49, 27] },
+      { id: 'below', type: 'extrude', op: 'cut', group: 'lid', axis: '-Z', at: [0, 0, 16.5], depth: 20, shape: { kind: 'rect', w: 80, h: 60 } },
+      { id: 'pin_gap', type: 'cylinder', op: 'cut', group: 'lid', axis: '+X', at: [-10.5, 27, 16.5], d: 5, h: 21 },
+      { id: 'egg', type: 'sphere', group: 'right', at: [15, 0, 16.5], size: [18, 24, 18] },
+      { id: 'ball', type: 'sphere', group: 'right', at: [8, -7, 16.5], d: 9 },
+      { id: 'left_egg', type: 'copy', group: 'left', of: 'right', mirror: 'X' },
+    ], [
+      { id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 27, 16.5], max: 100 },
+      { id: 'right_lift', type: 'slide', group: 'right', axis: '+Z', max: 40 },
+      { id: 'left_lift', type: 'slide', group: 'left', axis: '+Z', max: 40 },
+    ]),
+    turns: [
+      { say: 'okay model this little case', shots: [{ eye: [100, -170, 110], look: [0, 0, 14] }, { eye: [0, -230, 20], look: [0, 0, 15], fov: 26 }] },
+      { say: 'it opens, and these two come out', shots: [{ eye: [70, -170, 150], look: [0, 8, 28], pose: { lid_hinge: 95 } }, { eye: [0, -60, 250], look: [0, 12, 20], fov: 28, pose: { lid_hinge: 95 } }, { eye: [90, -210, 120], look: [0, 5, 32], pose: { lid_hinge: 95, right_lift: 32, left_lift: 18 } }] },
+      { shots: [{ rot: [180, 0, 0], eye: [60, -130, 170], look: [0, 0, 14] }, { rot: [20, -25, 30], eye: [80, -190, 130], look: [0, 0, 35], pose: { lid_hinge: 70 }, light: 0.2 }, { eye: [-120, 170, 90], look: [0, 0, 14], light: 0.15 }] },
+    ],
+  },
+  {
+    // A computer mouse: one smooth body, higher at the back, with a wheel between its buttons.
+    name: 'shape-mouse',
+    told: 'This is a computer mouse, 108 mm long, about 64 wide and 37 tall, with a flat bottom and one smooth arched back that is highest a little behind the middle. '
+      + 'It is about 56 mm wide at the front, 55 at the waist and widest near the back, seen from above both ends are rounded, the back one more, and its sides stand upright for 7 mm at the ends and 17 in the middle, with the top arching over from there to about 15 mm high at both ends. '
+      + 'A groove 1.5 mm wide and 2 to 3 deep runs along the middle of the top from the front edge to just before the highest point and parts the two buttons. '
+      + 'A wheel 22 mm across and 7 wide sits upright in a slot in that groove, 30 mm ahead of the middle, turns on a pin that runs left to right and stands about 4 mm out of the top. '
+      + 'The bottom has a round sensor hole, 8 mm wide and 3 deep, in the middle and a thin sliding pad, 30 by 6 mm, near each end.',
+    truth: P([
+      { id: 'body', type: 'loft', axis: '+Y', ruled: false, sections: [[-54, 28, 7, 15], [-28, 27.5, 12, 26], [4, 28, 17, 36], [30, 32, 15, 34], [54, 29, 6, 16]]
+        .map(([h, x, side, top]) => ({ h, shape: { kind: 'path', start: [-x, 0], to: [[x, 0], [x, side], { arc: [-x, side], via: [0, top] }] } })) },
+      { id: 'outline', type: 'extrude', op: 'intersect', depth: 45, shape: { kind: 'path', start: [-33, -44], to: [{ arc: [33, -44], via: [0, -54] }, [33, 28], { arc: [-33, 28], via: [0, 54] }] } },
+      { id: 'groove', type: 'extrude', op: 'cut', axis: '+X', both: true, depth: 1.5, shape: { kind: 'path', start: [-56, 12], to: [{ curve: [[-28, 24], [-4, 32.5]] }, [-4, 45], [-56, 45]] } },
+      { id: 'slot', type: 'extrude', op: 'cut', at: [0, -30, 5], depth: 40, shape: { kind: 'slot', len: 27, w: 9, angle: 90 } },
+      { id: 'sensor', type: 'hole', axis: '+Z', at: [0, 0, 0], d: 8, depth: 3 },
+      { id: 'pads', type: 'extrude', axis: '-Z', at: [[0, -40, 0.5], [0, 38, 0.5]], depth: 1.3, shape: { kind: 'slot', len: 30, w: 6 } },
+      { id: 'wheel', type: 'cylinder', group: 'wheel', axis: '+X', at: [-3.5, -30, 18], d: 22, h: 7, round: 1.5 },
+    ], [{ id: 'wheel_turn', group: 'wheel', axis: '+X', at: [0, -30, 18], max: 360 }]),
+    turns: [
+      { say: "here's a mouse, model this", shots: [{ eye: [130, -200, 140], look: [0, 0, 14] }, { eye: [260, 0, 24], look: [0, 0, 18], fov: 28 }] },
+      { say: 'and from the other sides', shots: [{ eye: [0, -40, 290], look: [0, 0, 15], fov: 28 }, { eye: [0, -270, 40], look: [0, 0, 18], fov: 24 }, { rot: [180, 0, 0], eye: [70, -120, 230], look: [0, 0, 18] }] },
+      { shots: [{ rot: [25, 20, -35], eye: [60, -220, 160], look: [0, 0, 40], light: 0.2 }, { eye: [-140, 190, 110], look: [0, 0, 14], light: 0.15 }] },
     ],
   },
   {

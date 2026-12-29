@@ -621,3 +621,41 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence: pictures, answers, models, the tried change (`tried.patch`) and the scripts `read.mjs` and `sym.mjs` are in `/tmp/t009e.ed90`, which macOS clears after a while. `node --test test/prompt.test.js`: 70 of 70 passed
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: tell Claude that the part was turned over from what the camera saw between the photos, as a photo alone cannot show it on such a part. In the practice cases that means a word or a movement with the turn. To judge a rule like this one, first add a case whose top and underside look alike but differ in one feature
+
+### Entry 023
+- Date: 2026-12-29 01:42 PST
+- Agent: Claude Code
+- Goal: score the pebble case with its loose pieces (`shape-egg-case`) and the computer mouse (`shape-mouse`) from pictures, from words and from both, T-031 (C-031c)
+- What changed: nothing in the app, the prompt, the kernel or the test things. This entry only
+- Evidence: 12 of 12 runs, measured at commit 2ac7485e, Sonnet at low effort, no `--check`. Scores are out of 100
+
+  | thing | way of running | run | shape | form | lid left | shape, shut | form, shut | each piece, shut | the way it moves, shut | first shape (s) | last change (s) |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | pebble case | pictures and words | 1 | 21 | 67 | open | 89.8 | 91.3 | fixed 90.6, lid 83.8, right 87.1, left 87.1 | lid 100, right 100, left 100 | 1.8 | 85.8 |
+  | pebble case | pictures and words | 2 | 84.6 | 85.5 | shut | 84.6 | 85.5 | fixed 78.9, lid 82.4, right 71.2, left 71.2 | lid 100, right 100, left 100 | 2.4 | 86.4 |
+  | pebble case | pictures only | 1 | 21.6 | 62.6 | open | 90.6 | 91.5 | fixed 90.4, lid 88.1, right 84.2, left 84.2 | lid 100, right 100, left 100 | 15.8 | 66.9 |
+  | pebble case | pictures only | 2 | 103.1† | 100† | shut | 81 | 84.5 | fixed 76.7, lid 77.1, right 74, left 74 | lid 100, right 100, left 100 | 17.6 | 71.3 |
+  | pebble case | words only | 1 | 22 | 68.4 | open | 94 | 96.1 | fixed 94.9, lid 85.4, right 94.4, left 94.4 | lid 100, right 100, left 100 | 1.8 | 25.1 |
+  | pebble case | words only | 2 | 22.1 | 69.5 | open | 94 | 94.2 | fixed 93.8, lid 92.4, right 92.4, left 92.4 | lid 100, right 100, left 100 | 1.8 | 32.2 |
+  | mouse | pictures and words | 1 | 91.1 | 94.2 | - | 91.6 | 94.2 | fixed 91.1, wheel 77.6 | wheel 100 | 1.9 | 78.4 |
+  | mouse | pictures and words | 2 | 14 | 15.4 | - | 14.5 | 15.4 | fixed 13.3, wheel 47.4 | wheel 100 | 2.3 | 179.3 |
+  | mouse | pictures only | 1 | 11.9 | 13.1 | - | 12 | 13.1 | fixed 10.6, wheel 0 | wheel 0 | 49.3 | 137.0 |
+  | mouse | pictures only | 2 | 91.2 | 94.3 | - | 92.2 | 94.3 | fixed 91.4, wheel 73.5 | wheel 100 | 41.4 | 81.9 |
+  | mouse | words only | 1 | 88.7 | 92.8 | - | 92.2 | 92.8 | fixed 92.1, wheel 81.1 | wheel 100 | 1.9 | 47.0 |
+  | mouse | words only | 2 | 89 | 91.5 | - | 89.7 | 91.5 | fixed 90.1, wheel 88 | wheel 100 | 2.3 | 38.9 |
+
+  - "shape" and "form" are what `eval.mjs` gave. "Shut" is a second reading of the same saved model with every joint put back to 0, as the true thing is scored closed, and read off the meshes with a changed copy of `shape-score.mjs` outside the repo. An open lid overlaps nothing, so in the first reading it gets 0 as a piece. Where the exact comparison worked, the two ways differ by less than 4 points in shape
+  - † not to be trusted: more than 100 is not possible, see Problems
+  - seconds are Claude's answers added up, up to the first step and up to the end of the last answer that changed the model, as in entry 011. Waiting between turns and building are left out. The Mac was very busy (load 50 to 350), so they are on the slow side
+  - the runs were started with `--child`, at most three side by side, each waiting for its turn in the queue that the agents on this Mac share. A small file outside the repo gave the page that draws the photos 4 minutes to open instead of 30 s, for the first four tries failed there before Claude was asked anything. Runs cut off halfway were started again from the beginning, and no finished run was thrown away
+- What is most wrong in the final pictures:
+  - pebble case: **a thing that opens is left standing open.** That happened in 4 of the 6 runs, with words alone in both, where nobody asked to see it open, and it takes the shape down to 21 or 22. Shut again, the same models score about 90 to 94, so the pieces, their pockets and the hinge are right and only the pose is wrong. In the two runs that ended shut, the last answers followed the last pictures, which show it closed
+  - mouse: **a solid body is made hollow on a guess.** Claude asked for a wall of about 1.6 to 2 mm in 5 of the 6 runs. In 3 of them the kernel said "it was left solid" and the score stayed good, so that is luck. In the other 2, one with pictures and words and one with pictures only, the wall was made in the end, after repairs. No picture and no word shows or tells of an inside. The outlines from the side, the front and above still scored 84 to 96, so the outside is right, but the shape falls to 12 to 14. A real mouse is hollow, so it is a fair guess, but it was not put to the person as a question. Solid, the mouse scores 89 to 91. After that: with pictures the whole is a little too big, 115 mm long instead of 108, for nothing in them gives a size, and with words only the two ends are flat or stepped where they should be round. In one of the hollow runs the arched back also got a flat top, from a repair
+- Decisions (and why):
+  - of the two pebbles in `eval-cases.mjs`, `shape-egg-case` was taken: it has two pieces that lift out and a spoken description with sizes. `shape-pebble-case` has none, so words only would have been a guess
+  - no prompt, kernel or test thing was changed, as the card asks
+- Problems:
+  - `exact()` in talk-cad/scripts/shape-score.mjs can also be too high: 103.1 for the shape of pictures only, run 2, and 124.8 for its fixed piece. `checked()` only looks for scores that are too low, so a score above 100 passes
+  - one run of a thing takes 7 to 25 minutes here, most of it spent comparing rounded solids and waiting for a turn
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: score a thing that opens in the pose of the true one, or have the app close it once the look inside is over, and see whether a hollow that no picture shows should be asked about first

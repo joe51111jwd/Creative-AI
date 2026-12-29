@@ -156,6 +156,40 @@ export function plainSizes(feature) {
     .map(([path, label, value]) => ({ path, label, value }));
 }
 
+// The step with `value` in the field at `path`, or the step itself when it has no such field.
+function withField(step, path, value) {
+  const [key, ...rest] = path;
+  if (!step || typeof step !== 'object' || !Object.hasOwn(step, key)) return step;
+  return { ...step, [key]: rest.length ? withField(step[key], rest, value) : value };
+}
+
+// A name for the size that a plain number of a step becomes, such as "feet_diameter", which nothing in the part has yet.
+function freeSizeName(part, id, label) {
+  const name = `${id.slice(0, 36 - label.length)}_${label.replaceAll(' ', '_')}`;
+  const things = [part.features, part.joints ?? [], part.ties ?? [], part.motion ?? []].flat();
+  const taken = (n) => Object.hasOwn(part.params, n) || things.some((v) => v.id === n);
+  let free = name;
+  for (let i = 2; taken(free); i++) free = `${name}_${i}`;
+  return free;
+}
+
+// Makes the plain number at `path` in the step `id` follow the size `p`, under `name` or a free one.
+// Returns the name, or null when no plain number is there.
+export function nameSize(part, { id, path }, p, name = null) {
+  const at = part.features.findIndex((f) => f.id === id);
+  const plain = at >= 0 && plainSizes(part.features[at]).find((size) => String(size.path) === String(path));
+  if (!plain) return null;
+  const free = name ?? freeSizeName(part, id, plain.label);
+  part.params[free] = p;
+  part.features[at] = withField(part.features[at], path, free);
+  return free;
+}
+
+// The step as an answer sends it, with the sizes in `typed`, by name, still in the fields where they were typed.
+export function withTyped(step, typed, part) {
+  return [...typed].filter(([name, { id }]) => id === step.id && Object.hasOwn(part.params, name)).reduce((f, [name, { path }]) => withField(f, path, name), step);
+}
+
 const isUsed = (part, name) => [...part.features, ...(part.joints ?? []), ...(part.ties ?? [])].some((f) => paramsUsed(f, part).has(name));
 
 // The guesses worth measuring, as [name, size]: those a step, joint or tie uses.

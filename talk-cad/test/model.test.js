@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -558,6 +558,35 @@ test('plainSizes lists the main dimensions of a step that are plain numbers', ()
   assert.equal(told({ type: 'fillet', r: 3, edges: 'all' }), 'radius 3');
   assert.equal(told({ type: 'thread', d: 30, pitch: 4, h: 12, depth: 1.5 }), 'diameter 30, length 12, ridge height 1.5');
   assert.equal(told({ type: 'copy', of: 'left', mirror: 'X' }), '');
+});
+
+test('nameSize turns a plain number of a step into a size of its own', () => {
+  const p = emptyPart();
+  const box = { id: 'box', type: 'extrude', depth: 'box_h', shape: { kind: 'rect', w: 32, h: 24 }, hollow: { t: 2, open: ['+Z'] } };
+  p.features = [box, { id: 'box_width', type: 'fillet', r: 1 }];
+  const typed = (value) => ({ label: 'Box width', value, unit: 'mm', source: 'typed' });
+  const name = nameSize(p, { id: 'box', path: ['shape', 'w'] }, typed(40));
+  assert.equal(name, 'box_width_2', 'a step has the first name');
+  assert.deepEqual(p.params, { box_width_2: typed(40) });
+  assert.deepEqual(p.features[0], { ...box, shape: { ...box.shape, w: name } });
+  assert.equal(box.shape.w, 32, 'the step from before is left alone, for Undo');
+  assert.equal(nameSize(p, { id: 'box', path: ['hollow', 't'] }, typed(3)), 'box_wall_thickness');
+  assert.equal(nameSize(p, { id: 'box', path: ['shape', 'w'] }, typed(50)), null, 'it is no plain number any more');
+  assert.equal(nameSize(p, { id: 'gone', path: ['d'] }, typed(50)), null);
+  const long = 'a'.repeat(40);
+  p.features.push({ id: long, type: 'extrude', depth: 5, shape: { kind: 'polygon', d: 8 } });
+  const { length } = nameSize(p, { id: long, path: ['shape', 'd'] }, typed(9));
+  assert.ok(length <= 40, 'short enough for a size');
+});
+
+test('withTyped keeps typed sizes in a step that an answer sends with the old numbers', () => {
+  const p = withParams({ pin_diameter: { label: 'Pin diameter', value: 20, unit: 'mm', source: 'typed' } });
+  const typed = new Map([['pin_diameter', { id: 'pin', path: ['d'] }], ['taken_back', { id: 'pin', path: ['h'] }]]);
+  const pin = { id: 'pin', type: 'cylinder', d: 30, h: 8 };
+  assert.deepEqual(withTyped(pin, typed, p), { ...pin, d: 'pin_diameter' });
+  assert.deepEqual(withTyped({ ...pin, id: 'peg' }, typed, p), { ...pin, id: 'peg' });
+  const square = { id: 'pin', type: 'extrude', depth: 8, shape: { kind: 'rect', w: 9, h: 9 } };
+  assert.deepEqual(withTyped(square, typed, p), square, 'it has no such field now');
 });
 
 test('paramsUsed finds names inside nested expressions', () => {

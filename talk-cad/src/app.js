@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -122,7 +122,7 @@ let lastPart = null; // the part this page brought back, as asFiled() has it, un
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
-let picked = null; // the step last clicked on in the model, or named to see it closer, and when, its sizes, what was said of it, and the steps and sizes that it is true for
+let picked = null; // the step last clicked on in the model, or named to see it closer, and when, its sizes, its plain numbers, what was said of it, and the steps and sizes that it is true for
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
@@ -328,6 +328,11 @@ const panel = createPanel({
     save();
     return true;
   },
+  onPlain(plain, value, unit) {
+    if (!typePlain(plain, value, unit)) return false;
+    save();
+    return true;
+  },
   onConflict: takeRuler,
   onKeep: keepMine,
   onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
@@ -364,7 +369,7 @@ const clickedStep = () => (picked?.id && !s.example && Date.now() - picked.at <=
 async function pickStep(spot) {
   const cause = why;
   if (picked?.text && $('said').textContent === picked.text) say('');
-  const mine = (picked = { id: null, at: Date.now(), sizes: [], text: '', by: stepsAndSizes() });
+  const mine = (picked = { id: null, at: Date.now(), sizes: [], plain: [], text: '', by: stepsAndSizes() });
   draw();
   if (!spot) return;
   const stood = JSON.stringify(built.joints);
@@ -375,21 +380,34 @@ async function pickStep(spot) {
   rebuild([id], cause, false, null);
 }
 
+const capital = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
+
+// The plain numbers of the marked step as rows for the list, in the unit on screen.
+function plainRows({ id, plain }) {
+  const f = s.part.features.find((x) => x.id === id);
+  return plain.map(({ path, label, value }) => ({ ...shownSize({ value, unit: 'mm' }, bareUnit()), label: capital(`${stepName(f)} ${label}`), at: { id, path } }));
+}
+
 const SIZES_SAID = 4; // with more on the line, plain numbers are left out; named sizes are always said
 
-function markStep(mine, f) {
+function markSizes(mine, f) {
   mine.id = f.id;
   mine.sizes = [...paramsUsed(f, s.part)];
+  mine.plain = plainSizes(f);
+}
+
+function markStep(mine, f) {
+  markSizes(mine, f);
   const sizes = mine.sizes.map((name) => {
     const { value, unit } = shownSize(s.part.params[name], s.units);
     return `${s.part.params[name].label.toLowerCase()} ${formatSize(value, unit)}`;
   });
-  for (const { label, value } of plainSizes(f).slice(0, Math.max(0, SIZES_SAID - sizes.length))) {
+  for (const { label, value } of mine.plain.slice(0, Math.max(0, SIZES_SAID - sizes.length))) {
     const shown = shownSize({ value, unit: 'mm' }, bareUnit());
     sizes.push(`${label} ${formatSize(shown.value, shown.unit)}`);
   }
   const name = stepName(f);
-  mine.text = `${name[0].toUpperCase()}${name.slice(1)}${sizes.length ? `: ${sizes.join(', ')}` : ''}`;
+  mine.text = `${capital(name)}${sizes.length ? `: ${sizes.join(', ')}` : ''}`;
   say(mine.text);
   draw();
 }
@@ -762,16 +780,36 @@ const confirmedSaid = (lines) => (lines.length > LISTED ? `${lines.length} guess
 
 let misfit = null; // the sentence about a unit that did not fit, until a size is typed that does
 
-// Returns whether the size was taken.
-function typeSize(name, value, unit) {
-  const now = s.part.params[name]; // gone when Claude removed it while they were typing
-  const wrong = now ? wrongKind(now, unit) : null;
+// Whether the unit typed for the size `p` is of its kind. Says so when it is not.
+function unitFits(p, unit) {
+  const wrong = p ? wrongKind(p, unit) : null;
   if (wrong) say(wrong);
   else if (misfit && $('said').textContent === misfit) say('');
   misfit = wrong;
-  if (wrong) return false;
+  return !wrong;
+}
+
+// Returns whether the size was taken.
+function typeSize(name, value, unit) {
+  if (!unitFits(s.part.params[name], unit)) return false; // gone when Claude removed it while they were typing
   const scaled = setSize(name, () => applyLine(s.part, { param: name, value, unit, source: 'typed' }));
   if (scaled) say(`${s.part.params[name].label} is ${formatSize(value, unit)}.${scaled}`);
+  return true;
+}
+
+// The same for a plain number of the step they clicked on, which becomes a size of its own.
+function typePlain({ label, unit: shownIn, at }, value, unit) {
+  if (!unitFits({ label, unit: shownIn }, unit)) return false;
+  const step = () => s.part.features.find((f) => f.id === at.id);
+  if (!step() || !plainSizes(step()).some(({ path }) => String(path) === String(at.path))) return false; // Claude changed it while they were typing
+  const marked = picked?.id === at.id && picked.by === stepsAndSizes();
+  edit(() => {
+    const name = nameSize(s.part, at, { label, value, unit: unit ?? shownIn, source: 'typed' });
+    for (const r of inFlight()) r.typed.set(name, at);
+    if (!marked) return;
+    markSizes(picked, step()); // its other numbers can still be typed over
+    picked.by = stepsAndSizes();
+  }, [at.id], SIZED);
   return true;
 }
 
@@ -1227,7 +1265,7 @@ function zoomView(words) {
 // Goes closer to the steps with these names and marks them, as a click on one does.
 function lookCloser(names) {
   const steps = allNamed(names).filter((f) => !f.off);
-  picked = { id: null, at: Date.now(), sizes: [...new Set(steps.flatMap((f) => [...paramsUsed(f, s.part)]))], text: '', by: stepsAndSizes() };
+  picked = { id: null, at: Date.now(), sizes: [...new Set(steps.flatMap((f) => [...paramsUsed(f, s.part)]))], plain: [], text: '', by: stepsAndSizes() };
   if (steps.length === 1) markStep(picked, steps[0]);
   else draw();
   closer = steps.map((f) => f.id);
@@ -2393,7 +2431,7 @@ async function askQuick(mine, { stand, said, part, talk } = mine) {
     words: mine, // the request it belongs to
     task: 'quick', stop: new AbortController(), stand, said, part, touched: new Set(), errors: [], sent: new Map(),
     expected: clone(part), // `part` with its own lines in it, which are no change that someone made meanwhile
-    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(),
+    sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(),
     get before() { return this.words.before; },
     set before(was) {
       this.words.before = was;
@@ -2675,7 +2713,7 @@ async function ask(task, unprompted = false, beside = false) {
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
-    turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed and groups removed whole by hand since it was sent
+    turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed, numbers in a step typed over and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
     sketch: null, redone: new Set(), // the rough sketch made since, if it was given an empty part, and the steps that answers to words have redone since
   };
@@ -3109,6 +3147,7 @@ function replaceSketch(mine) {
     const decided = JSON.stringify(p.refused) !== JSON.stringify(was?.refused); // on what the ruler read
     if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source || decided)) s.part.params[name] = p;
   }
+  for (const [name, at] of mine.typed) if (now.params[name]) nameSize(s.part, at, now.params[name], name);
   fitLimits(s.part);
   for (const theirs of now.joints ?? []) {
     const { id, now: angle } = theirs;
@@ -3172,7 +3211,7 @@ function inItsGroup(step, group, part) {
 function keepGood(mine) {
   const kept = [];
   const now = clone(s.part);
-  const params = { ...mine.since?.params, ...mine.before?.params };
+  const params = { ...s.part.params, ...mine.since?.params, ...mine.before?.params };
   const from = past.indexOf(mine.since ?? mine.before);
   const parts = [...(from < 0 ? [] : past.slice(from + 1)), s.part];
   for (const id of mine.touched) {
@@ -3249,7 +3288,7 @@ function makePieces() {
   auto.pieces = 'done';
   const found = piecesOf(s.part, camera.views);
   if (found.length < 2) return;
-  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() }));
+  crew = found.map(({ id }) => ({ id, task: 'piece', stop: new AbortController(), said: [], held: [], errors: [], before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), sent: new Map() }));
   const queue = [...crew];
   const next = async () => {
     for (let mine = queue.shift(); mine; mine = queue.shift()) {
@@ -3421,7 +3460,7 @@ async function judge(check) {
   const sent = given.find((p) => p.model);
   const photos = photosToJudge(given);
   if (!(late || sent) || !photos.length || !(steps.length || sizes.length)) return;
-  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), sent: new Map() });
+  const mine = (judging = { task: 'judge', late, stop: new AbortController(), held: [], errors: [], turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), sent: new Map() });
   try {
     const picture = async (part) => viewer.sheet(hasInside(part), await engine.unseen(part));
     const earlier = late ? await picture(old) : sent.blob;
@@ -3498,6 +3537,7 @@ function asTheyLeftIt(line, mine) {
   if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
   if (mine.stoodIn?.has((line.feature ?? line.joint)?.id ?? line.remove)) return null; // it saw only the stand-in, which is not its to mend
   if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
+  if (line.feature) return mine.typed.size ? { ...line, feature: withTyped(line.feature, mine.typed, s.part) } : line;
   const tie = mine.flipped.has(line.tie?.id) && s.part.ties?.find((t) => t.id === line.tie.id);
   if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: { ...line.tie, ratio: tie.ratio } };
   const joint = line.joint && s.part.joints?.find((j) => j.id === line.joint.id);
@@ -3735,7 +3775,8 @@ function draw() {
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: picked?.sizes.length && picked.by === stepsAndSizes() ? picked.sizes : [], designed: s.invented });
+  const marks = picked?.by === stepsAndSizes() ? picked : undefined;
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: marks?.sizes, plain: marks?.id ? plainRows(marks) : [], designed: s.invented });
   if (player) panel.pose(playedValues());
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;

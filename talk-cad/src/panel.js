@@ -31,7 +31,7 @@ const faultText = ({ overlap, loose }, units) => (overlap
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onStop, onRest }) {
+export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onStop, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -63,6 +63,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     }, null);
   }
 
+  // A size with `at` is still a plain number in the step they clicked on.
   function sizeRow(name, p) {
     let before; // the size when they went into the box, and how it is written
     let unread = null; // what they typed that is no size: it stays in the box until they type on
@@ -70,7 +71,8 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     input.onfocus = () => {
       before = { text: text(p), p: { ...p } };
       input.select();
-      onFocus(name);
+      if (p.at) onPoint(p.at.id);
+      else onFocus(name);
     };
     input.onkeydown = (e) => {
       if (e.key === 'Enter') {
@@ -90,7 +92,9 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     input.onchange = () => {
       const read = typedSize(input.value, { decimalComma: true, size: before.p, shownIn: shown(before.p).unit });
       markUnread(read ? null : input.value);
-      if (read && input.value !== before.text && !onSize(name, read.value, read.unit)) input.value = text(p);
+      if (!read || input.value === before.text) return;
+      const taken = p.at ? onPlain(p, read.value, read.unit) : onSize(name, read.value, read.unit);
+      if (!taken) input.value = text(p);
     };
     const label = el('label', { htmlFor: input.id });
     const from = el('span', { className: 'from' });
@@ -133,7 +137,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
       label.textContent = p.label;
       if (input !== document.activeElement && !isUnread()) input.value = text(p);
       input.title = guessed || p.conflict ? 'Press Enter if this is right' : '';
-      from.textContent = FROM[p.source === 'guess' && last.designed ? 'chosen' : p.source];
+      from.textContent = FROM[p.source === 'guess' && last.designed ? 'chosen' : p.source] ?? '';
       right.hidden = !guessed;
       right.setAttribute('aria-label', `That's right: ${p.label}`);
       if (p.conflict) ruler.textContent = `The ruler looked like ${formatSize(p.conflict.value, p.conflict.unit)}. `;
@@ -296,10 +300,11 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
 
   // `units` is the unit the page is using, also while the person has not picked one. `designed` is for a
   // part made from words alone: there is nothing real to guess at, so Claude has chosen those sizes.
-  // `picked` are the sizes of the step that was clicked on in the model. `faults` are the problems of whole pieces.
+  // `picked` are the sizes of the step that was clicked on in the model, and `plain` its numbers without a name.
+  // `faults` are the problems of whole pieces.
   function draw(what) {
     last = what;
-    const { part, units, faults = [], asked = [], picked = [], designed = false } = what;
+    const { part, units, faults = [], asked = [], picked = [], plain = [], designed = false } = what;
     const all = what.problems ?? [];
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
@@ -314,7 +319,8 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
     const [first, then] = designed ? [1, -1] : [-1, 1]; // what still needs a look comes first
     const place = (name) => (part.params[name].source === 'guess' ? first : then);
     const order = Object.keys(part.params).sort((a, b) => place(a) - place(b));
-    drawSizes(part.params, order, asked, picked);
+    const numbers = Object.fromEntries(plain.map((p) => [`${p.at.id}.${p.at.path.join('.')}`, p])); // no size has a dot in its name
+    drawSizes({ ...numbers, ...part.params }, [...Object.keys(numbers), ...order], asked, [...Object.keys(numbers), ...picked]);
     const n = guesses(part).length;
     $('guess-count').textContent = n && !designed ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
     drawNotes(part.notes);

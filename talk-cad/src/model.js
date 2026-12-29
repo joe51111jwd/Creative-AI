@@ -979,8 +979,8 @@ const BY_AMOUNT = [
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
 const VERB = `(?:make|set|change|add|take|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
-const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB})|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB})|(?!to |you )))`);
-const STATEMENT = new RegExp(`^(?:${VERB}|it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
+const REQUEST = new RegExp(`^(?:(?:can|could|would) you (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
+const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
 
 // "Make a 5 mm hole" or "the 5 mm hole": the size comes before the name, so it may be about another hole.
@@ -1109,6 +1109,40 @@ function countsMeant(w, { unit, from, to }, part) {
   return counts.some(([, label]) => label.length === thing.length) ? counts.map(([name]) => name) : null;
 }
 
+// The sentences that say how far equal things are from each other, which is the # in them: "space the ribs 12 mm apart".
+// "Make holes 45 mm apart" asks for new ones.
+const APART = /^(?:(?:make|set|space) )?the (?<thing>.+?)(?: are| should be)?(?: spaced)? # (?:apart|(?:apart )?(?<centers>cent(?:er|re)[- ]to[- ]cent(?:er|re)|on[- ]cent(?:er|re)s?))$/;
+const BETWEEN = new Set(['spacing', 'distance', 'pitch', 'gap', 'apart']);
+// With these a label is about something else as well: "Hole to edge distance", "Distance between hole and slot".
+const ELSEWHERE = new Set(['from', 'to', 'and', 'edge', 'edges']);
+const AFTER_THING = new Set(['along', 'in', 'on', 'across', 'at', 'x', 'y', 'z']);
+
+// Whether a label is of the distance between things of this name: "Bottom hole spacing", "Distance between the two bars".
+// A "Hole row spacing" is between rows, and a "Rib gap depth" is no distance between ribs.
+function isBetween(label, thing) {
+  const all = words(label).join(' ').replaceAll('-', ' ')
+    .replace(/\b(\w+) to \1\b/g, '$1') // "center to center", "hole to hole"
+    .split(' ').filter((t) => !/^cent(?:er|re)s?$/.test(t));
+  if (all.some((t) => ELSEWHERE.has(t) || (SIZE_KINDS.has(t) && t !== 'width'))) return false;
+  const said = all.filter((t) => !FILLER.has(t));
+  return said.some((_, i) => {
+    if (!thing.every((t, k) => sameButPlural(said[i + k] ?? '', t))) return false;
+    const next = said[i + thing.length];
+    return BETWEEN.has(next) || (said.slice(0, i).some((t) => BETWEEN.has(t)) && (!next || AFTER_THING.has(next)));
+  });
+}
+
+// The names of the lengths that "the holes are 45 mm apart" can mean, or null when it is no such sentence.
+// A gap is the clear space between two things, so it is not what "center to center" gives.
+function spacingsMeant(w, { from, to }, part) {
+  const { thing, centers } = APART.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]))?.groups ?? {};
+  if (!thing) return null;
+  const named = pieceWords(thing.replaceAll('-', ' '));
+  return Object.entries(part.params)
+    .filter(([, p]) => Object.hasOwn(MM, p.unit) && named.length && isBetween(p.label, named) && !(centers && /\bgap\b/i.test(p.label)))
+    .map(([name]) => name);
+}
+
 // The one size that the words `named` and a word for a change of these kinds mean, or null.
 function sizeMeant(labels, named, word, kinds, bare) {
   const ofKind = labels.filter(([, , label]) => !kinds.length || kinds.some((k) => label.includes(k)));
@@ -1220,7 +1254,8 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
-// changedByFactor(). "There are 5 ribs" gives the count of ribs, see countsMeant().
+// changedByFactor(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
+// and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
@@ -1244,6 +1279,8 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     const clear = counts.length === 1 && Number.isInteger(value) && w[to] !== 'of' && !text.includes('?');
     return clear ? saidLine(counts[0], sizes[0], w, part, fallbackUnit) : null;
   }
+  const spacings = spacingsMeant(w, sizes[0], part);
+  if (spacings) return spacings.length === 1 && !text.includes('?') ? saidLine(spacings[0], sizes[0], w, part, fallbackUnit) : null;
   const changed = changedBy(text, w, sizes[0], part, fallbackUnit, asked);
   if (changed) return changed;
   const whole = wholeSize(w, from, to, part);

@@ -644,6 +644,52 @@ test('a size is changed at once when it is named in the plural', () => {
   assert.deepEqual(edit('make the wall 1 mm thinner', both), ['one', 2]);
 });
 
+test('the distance between equal things is changed at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ s: size('Hole spacing', 40), d: size('Hole diameter', 6), e: size('Hole edge distance', 8), g: size('Rib gap', 10), t: size('Rib thickness', 2), n: size('Rib count', 4, ''), f: size('Distance between cooling fins', 5) });
+  const line = (param, value, unit = 'mm') => ({ param, value, unit, source: 'said', label: p.params[param].label });
+  const cases = [
+    ['the holes are 45 mm apart', line('s', 45)],
+    ['The holes are forty five apart.', line('s', 45)],
+    ['make the holes 45 mm apart', line('s', 45)],
+    ['space the holes 45 mm apart please', line('s', 45)],
+    ['can you space the holes 45 mm apart', line('s', 45)],
+    ['no, space the holes 45 mm apart', line('s', 45)],
+    ['no, the holes need to be 45 mm apart', line('s', 45)],
+    ['the holes are spaced 2 inches apart', line('s', 2, 'in')],
+    ['the holes are 45 mm center to center', line('s', 45)],
+    ['the holes are 45 mm centre to centre', line('s', 45)],
+    ['the holes are 45 mm center-to-center', line('s', 45)],
+    ['the holes are 45 mm on center', line('s', 45)],
+    ['the holes are 45 mm apart on center', line('s', 45)],
+    ['space the ribs 12 mm apart', line('g', 12)],
+    ['the cooling fins are 6 mm apart', line('f', 6)],
+  ];
+  for (const [said, want] of cases) assert.deepEqual(quickEdits(said, p), [want], said);
+  assert.deepEqual(quickEdits('space the holes 45 mm apart and the ribs 12 mm apart', p), [line('s', 45), line('g', 12)]);
+  assert.equal(quickEdit('the holes are 2 apart', p, 'in').unit, 'in');
+
+  const toClaude = [
+    'the ribs are 12 mm center to center', 'the ribs are 12 mm on center', // the gap is the clear space
+    'the holes are 45 mm apart?', 'are the holes 45 mm apart', 'the holes are not 45 mm apart', 'the holes are 45 degrees apart', 'the holes are 45 percent apart',
+    'the holes are 45 mm apart at the base', 'the bosses are 45 mm apart', 'make them 45 mm apart', 'make holes 45 mm apart', 'add the holes 45 mm apart', 'the holes are 5 mm further apart',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+
+  const between = ['Hole pitch', 'Bottom hole spacing', 'Hole spacing X', 'Holes apart', 'How far apart the holes are', 'Hole center distance', 'Hole-to-hole distance', 'Center to center distance of holes', 'Spacing between holes along X', 'Gap between the two holes'];
+  for (const label of between) assert.equal(quickEdits('the holes are 45 mm apart', withParams({ a: size(label, 40) }))?.[0].value, 45, label);
+  const other = ['Hole diameter', 'Hole edge distance', 'Hole to edge distance', 'Distance from slot to hole', 'Distance between hole and slot', 'Hole row spacing', 'Hole gap depth', 'Rib spacing'];
+  for (const label of other) {
+    const one = withParams({ a: size(label, 6) });
+    assert.equal(quickEdits('the holes are 7 mm apart', one), null, label);
+    assert.equal(one.params.a.value, 6);
+  }
+  for (const [a, b] of [['Hole spacing X', 'Hole spacing Y'], ['Hole spacing', 'Bottom hole spacing'], ['Hole spacing', 'Hole gap']]) {
+    assert.equal(quickEdits('the holes are 45 mm apart', withParams({ a: size(a, 40), b: size(b, 30) })), null, `${a}, ${b}`);
+  }
+  assert.equal(quickEdit('the holes are 45 mm center to center', withParams({ a: size('Hole gap', 30), b: size('Hole spacing', 40) })).param, 'b');
+});
+
 test('a size is changed at once by a verb such as increase or reduce', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Length', 100), w: size('Width', 40), t: size('Wall thickness', 3), h: size('Overall height', 20), b: size('Base height', 8), r: size('Arm length', 50), a: size('Tilt angle', 30, 'deg') });

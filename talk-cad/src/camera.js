@@ -1,6 +1,7 @@
 // The live camera: keeps a sharp picture of each side as the part is turned,
 // and grabs the frame that goes with what was just said.
 
+import { captions, inRows, pickMovement } from './movement.js';
 import { plain } from './pieces.js';
 import { keepFile, tally, trace } from './trace.js';
 
@@ -26,6 +27,9 @@ const AROUND = 0.15; // of a piece's size, left on each side of it in its own pi
 const PIECE_MOST = 1600; // px, the longest side of that picture
 const PART_LONG = 1500; // px, the longest side of a picture cut to the part
 const PART_GROWS = 2.2; // most times it is enlarged for that; beyond it there is only blur
+const REMEMBER = 8000; // ms of small frames, to show a movement from
+const FRAME = 480; // px, the longest side of one
+const CAPTION = 32; // px, the strip above each in the picture of a movement
 
 // Which picture to let go of for the newest. Of those Claude has seen, one whose side is shown
 // by another too goes first, then one it did not place, then one that alone names a piece, and
@@ -299,6 +303,27 @@ export async function cutPart(shot) {
   return box && cutOut(shot, box, partScale);
 }
 
+// The frames of a movement as one JPEG, each under its number and time.
+function drawMovement(shown) {
+  const width = Math.max(...shown.map((f) => f.canvas.width));
+  const height = Math.max(...shown.map((f) => f.canvas.height)) + CAPTION;
+  const places = inRows(shown.length);
+  const [column, row] = places.reduce(([a, b], [x, y]) => [Math.max(a, x), Math.max(b, y)]);
+  const sheet = Object.assign(document.createElement('canvas'), { width: width * (column + 1), height: height * (row + 1) });
+  const g = sheet.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, sheet.width, sheet.height);
+  g.fillStyle = '#000';
+  g.font = `bold ${CAPTION * 0.7}px sans-serif`;
+  g.textBaseline = 'middle';
+  const texts = captions(shown);
+  places.forEach(([x, y], i) => {
+    g.fillText(texts[i], x * width + 8, y * height + CAPTION / 2);
+    g.drawImage(shown[i].canvas, x * width, y * height + CAPTION);
+  });
+  return jpeg(sheet);
+}
+
 // iPhones save HEIC, which Chrome cannot read. The local server can turn it into a JPEG.
 async function openPhoto(file) {
   const open = (blob) => createImageBitmap(blob, { imageOrientation: 'from-image' });
@@ -333,6 +358,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   let recent = []; // how sharp the last looks were
   let part = null; // the cells it covered when it last moved
   let drawnAt = []; // when the last full-size pictures were drawn
+  let frames = []; // the last seconds, small and not encoded: { canvas, sig, at }
   const coming = new Set(); // chosen, but still being turned into a JPEG
   let serial = 0;
   const small = document.createElement('canvas');
@@ -486,8 +512,11 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     else if (views.includes(place)) keep(shot, place);
   }
 
+  const lately = () => frames.filter((f) => Date.now() - f.at <= REMEMBER);
+
   function forgetMovement() {
     previous = null;
+    frames = [];
     box = null;
     boxed = null;
     still = 0;
@@ -511,6 +540,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       for (let i = 0; i < change.length; i++) change[i] = change[i] * FADE + Math.abs(now[i] - previous[i]);
     }
     previous = now;
+    frames = [...lately(), { canvas: paint(video, video.videoWidth, video.videoHeight, FRAME), sig: now, at: Date.now() }];
     const cut = closeWindow(change);
     const at = partWindow(change, cut);
     // The movement fades once the part is still, so its box stays as it was until the picture changes.
@@ -579,6 +609,11 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       return this.start(facing === 'environment' ? 'user' : 'environment');
     },
     grab,
+    // What moved in the last seconds, as one JPEG of up to 6 numbered frames. Null when nothing did.
+    async movement() {
+      const shown = pickMovement(lately());
+      return shown && drawMovement(shown);
+    },
     async addPhoto(file) {
       const bitmap = await openPhoto(file);
       const shot = await encode(draw(bitmap, bitmap.width, bitmap.height));
@@ -627,6 +662,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     },
     forget() {
       empty = [];
+      frames = [];
       held = null;
       coming.clear();
       views.forEach((v) => URL.revokeObjectURL(v.url));

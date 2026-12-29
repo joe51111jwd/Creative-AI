@@ -161,6 +161,16 @@ test('hiding is listed with a piece of this very part, while two named ones are 
   assert.deepEqual(model.stepsNamed('top lid', STATES[7].part).map((f) => f.id), ['cover']);
 });
 
+test('one piece is shown alone by its name, or as the one named last', () => {
+  const cut = { ...body, id: 'slot', group: 'slot', op: 'cut' };
+  const state = { part: partWith([body, lid, cut]), pieces: 2 };
+  const runs = commandsWith(state);
+  for (const words of ['Show only the lid.', 'show me only the lid', 'show just the lid', 'okay, show me just the lid please', 'show the lid only', 'show me the lid alone', 'show the lid on its own', 'hide everything except the lid', 'hide everything, except for the lid', 'hide everything but the lid']) assert.equal(runs(words), 'showAlone', words);
+  for (const words of ['show only the back', 'show only the slot', 'show only the lid and the body', 'hide everything except the handle', 'hide everything else']) assert.equal(runs(words), false, words);
+  assert.equal(runs('show the back'), 'turn back');
+  assert.ok(listedIn(STATES[7]).includes('show only the top lid'));
+});
+
 test('"show everything" is listed only while a step is hidden', () => {
   assert.deepEqual(STATES.map((state) => listedIn(state).includes('show everything')), STATES.map(({ part }) => part.features.some((f) => f.off)));
   assert.equal(commandsWith(STATES[7])('show everything'), 'hideSteps');

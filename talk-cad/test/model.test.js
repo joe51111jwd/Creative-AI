@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3196,6 +3196,25 @@ test('a name means all steps of a piece, or one step with just that name', () =>
   assert.deepEqual(found('screw hole in the lid'), [], 'this is about something else');
   p.features.push({ id: 'rim', group: 'lid' });
   assert.deepEqual(found('lid'), ['rim'], 'the whole name goes before a word of it');
+});
+
+test('a piece alone keeps its own cuts, and a cut is no piece', () => {
+  const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'hole', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'top_lid' }, { id: 'knob', type: 'cylinder', group: 'top_lid' }, { id: 'slot', type: 'extrude', op: 'cut', group: 'top_lid' }, { id: 'coil', type: 'spring', group: 'spring' }] };
+  const rest = (name) => aloneNamed(name, p)?.rest.map((f) => f.id).join() ?? null;
+  assert.equal(rest('lid'), 'body,hole,coil');
+  assert.equal(rest('body'), 'cover,knob,slot,coil', 'its hole stays');
+  assert.equal(rest('knob'), 'body,hole,cover,slot,coil');
+  assert.equal(rest('spring'), 'body,hole,cover,knob,slot');
+  for (const name of ['hole', 'slot', 'back']) assert.equal(rest(name), null, name);
+});
+
+test('the piece a sentence is about is the only one it names', () => {
+  const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'hole', type: 'hole' }, { id: 'cover', type: 'extrude', group: 'top_lid' }] };
+  assert.equal(pieceNamed('Make the lid 3 mm thicker.', p), 'lid');
+  assert.equal(pieceNamed('Make the hole in the top lid bigger', p), 'top lid');
+  assert.equal(pieceNamed('the lid, I mean the top lid', p), 'top lid');
+  assert.equal(pieceNamed('put the lid on the body', p), null);
+  for (const words of ['zoom in', 'show me the top', 'make the hole bigger']) assert.equal(pieceNamed(words, p), undefined, words);
 });
 
 test('a name to remove means one whole group or one step, and nothing that stays may need it', () => {

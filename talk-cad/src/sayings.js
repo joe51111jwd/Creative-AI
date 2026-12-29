@@ -10,7 +10,7 @@ export const SAYINGS = [
   { group: 'Moving pieces', examples: ['open it halfway', 'close it', { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
-  { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
+  { group: 'Hiding', examples: [{ words: ({ piece }) => `hide the ${piece}`, when: 'piece' }, { words: ({ piece }) => `show only the ${piece}`, when: 'piece' }, { words: 'show everything', when: 'hidden' }] },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Checking', examples: ['check it'], when: 'model' },

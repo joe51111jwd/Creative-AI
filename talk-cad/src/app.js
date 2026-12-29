@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -145,6 +145,7 @@ let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
 let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
+let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const CORRECTING = 20000; // ms in which "no, 4 mm" is about the size changed last
 let resized = null; // the one size the last sentence changed on the spot, and the model and undo step from then
@@ -981,6 +982,23 @@ function hideSteps(steps, off, name) {
   say(off ? `${it} is hidden. Saved files leave it out until you show it again.` : `${it} is back.`);
 }
 
+// Shows one piece and hides all the rest, as one edit.
+function showAlone(name) {
+  const { shown, rest } = aloneNamed(name, s.part);
+  const back = shown.filter((f) => f.off);
+  const gone = rest.filter((f) => !f.off);
+  const list = (steps) => steps.map((f) => `"${stepName(f)}"`).join(', ');
+  if (back.length || gone.length) {
+    edit(() => {
+      for (const f of back) delete f.off;
+      for (const f of gone) f.off = true;
+      if (gone.length) byHand(`I hid everything except the ${name} myself, which is these steps: ${list(gone)}. Keep them hidden unless I ask.`);
+      if (back.length) byHand(`I showed these steps again myself: ${list(back)}. Do not hide them unless I ask.`);
+    });
+  }
+  say(rest.length ? `Only the ${name} is shown. Say "show everything" to bring the rest back. Saved files leave the rest out until then.` : `There is nothing but the ${name}.`);
+}
+
 // Takes steps out as one edit, and with `groups` also the joints of those. `told` is what Claude hears of it.
 function removeSteps(ids, told, groups = []) {
   let gone;
@@ -1071,6 +1089,16 @@ const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const hiddenNamed = (name) => stepsNamed(name, s.part).filter((f) => f.off);
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
+// The piece that "show only the lid" names, or for "hide everything else" the one named last, if that is on screen.
+function aloneAsked(words) {
+  const m = /^(?:show (?:me )?(?:(?:only|just) the (.+)|the (.+) (?:only|alone|on its own))|hide everything (?:(?:except(?: for)?|but) the (.+)|else))$/.exec(words);
+  if (!m) return null;
+  const said = m[1] ?? m[2] ?? m[3];
+  const name = said ?? (lastNamed.of === s ? lastNamed.name : null);
+  const alone = name && aloneNamed(name, s.part);
+  return alone && (said || alone.shown.some((f) => !f.off)) ? name : null;
+}
+
 // A single word such as "top" may answer Claude's question, and in front of the camera it names the side being shown.
 const meansView = () => !claudeAsks() && !camera.live;
 
@@ -1094,6 +1122,7 @@ const COMMANDS = [
   [{ exec: stepsToRedo }, onScreen((steps) => redo(steps))],
   [/^hide the (.+)$/, onScreen((m) => hideSteps(stepsNamed(m[1], s.part), true, m[1])), (m) => stepsNamed(m[1], s.part).length > 0],
   [/^(?:show|unhide) everything$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
+  [{ exec: aloneAsked }, onScreen(showAlone)],
   [/^(?:show|unhide) the (.+)$/, onScreen((m) => hideSteps(hiddenNamed(m[1]), false, m[1])), (m) => hiddenNamed(m[1]).length > 0], // else "show the back" turns the view
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
@@ -1232,6 +1261,8 @@ function correction(text, last) {
 function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered() } = {}) {
   mayRetry = retry; // before anything below hides the button
   why = trace('heard', { text, via }, cause);
+  const piece = pieceNamed(text, s.part);
+  if (piece !== undefined) lastNamed = { name: piece, of: s };
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
   // Asking what there is to say, or looking at the example, trying things out on it or changing its size, is no start on a part of their own, and the example can be saved, as from the menu.
   // One that plays over their own part makes way for such a command, which then works on that part.

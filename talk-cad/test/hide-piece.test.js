@@ -96,4 +96,46 @@ test('a name that fits nothing and "hide it" go to Claude, who knows what is hid
   assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I hid the lid myself, which is these steps: "cover", "knob"/);
 });
 
+test('"show only the lid" leaves one of three pieces, and one Undo or "show everything" brings the others back', async () => {
+  await speak('Show everything');
+  await hiddenAre();
+  bench.answers = [[{ say: 'A foot under it.' }, { feature: { id: 'foot', type: 'cylinder', group: 'foot', at: [0, 0, -5], d: 20, h: 5 } }]];
+  await speak('Add a foot under it');
+  await said('A foot under it.');
+  await idle();
+  const [three, from] = [await part(), wordsSent()];
+  const ONLY = 'Only the lid is shown. Say "show everything" to bring the rest back. Saved files leave';
+  await speak('Show only the lid');
+  await said(ONLY);
+  await hiddenAre('body', 'foot');
+  await bench.page.click('#undo');
+  await hiddenAre();
+  assert.equal(await part(), three);
+  await speak('Hide the knob');
+  await hiddenAre('knob');
+  await speak('Hide everything except the lid');
+  await said(ONLY);
+  await hiddenAre('body', 'foot');
+  await bench.page.click('#undo');
+  await hiddenAre('knob');
+  await speak('Show the lid');
+  await hiddenAre();
+  await speak('Hide everything else');
+  await said(ONLY);
+  await hiddenAre('body', 'foot');
+  await speak('Show everything');
+  await said('Everything is back.');
+  await hiddenAre();
+  assert.equal(await part(), three);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+
+  bench.answers = [[{ say: 'Which back?' }]];
+  await speak('Show only the back');
+  await said('Which back?');
+  await idle();
+  await hiddenAre();
+  assert.equal(wordsSent(), from + 1);
+  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I hid everything except the lid myself, which is these steps: "body", "foot"/);
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

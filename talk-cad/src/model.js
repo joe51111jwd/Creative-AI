@@ -2732,6 +2732,34 @@ export function takeOut(part, ids, groups = []) {
 export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
+// What "show only the lid" leaves: { shown: the steps of that name, rest: those to hide }. Null when the name finds only cuts or roundings, or nothing.
+export function aloneNamed(name, part) {
+  const shown = stepsNamed(name, part);
+  if (!shown.some((f) => isBody(f) || f.type === 'spring')) return null;
+  const inGroup = (f) => (f.group ?? '') === (shown[0].group ?? '');
+  // The only body of its group is that whole piece, so the cuts and roundings in it stay as they are.
+  const whole = part.features.every((f) => !inGroup(f) || shown.includes(f) || !(isBody(f) || f.type === 'spring'));
+  return { shown, rest: part.features.filter((f) => !shown.includes(f) && !(whole && inGroup(f))) };
+}
+
+const ONLY_SIDE = /^(?:front|back|left|right|top|bottom|side|inside|outside)$/;
+
+// The piece that a sentence is about: "lid" for "make the hole in the lid bigger". Null when it names several, undefined when it names none.
+export function pieceNamed(text, part) {
+  const words = plainWords(text).replace(/[,;:]/g, '').split(' ');
+  const found = new Map(); // by its steps, as "the lid" and "the top lid" can be the same piece
+  words.forEach((word, i) => {
+    if (word !== 'the') return;
+    for (let end = Math.min(i + 5, words.length); end > i + 1; end--) {
+      const name = words.slice(i + 1, end).join(' ');
+      if (ONLY_SIDE.test(name)) continue;
+      const alone = aloneNamed(name, part);
+      if (alone) return found.set(alone.shown.map((f) => f.id).join(), name);
+    }
+  });
+  return found.size > 1 ? null : [...found.values()][0];
+}
+
 // What to call a piece in "hide the ...", or null while fewer than two named pieces are to be seen.
 // It is the last one that its name finds, and nothing else with it, as the first is mostly the body that holds the rest.
 export function pieceToHide(part) {

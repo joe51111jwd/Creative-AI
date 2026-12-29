@@ -231,12 +231,11 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
   }
 
   function listenLevel(mic) {
-    const ctx = new AudioContext();
+    const ctx = (now.meter = new AudioContext());
     const meter = ctx.createAnalyser();
     ctx.createMediaStreamSource(mic).connect(meter);
     const wave = new Float32Array(meter.fftSize);
     now.loud = 0;
-    now.meter = ctx;
     return () => {
       meter.getFloatTimeDomainData(wave);
       now.loud = Math.max(now.loud, Math.sqrt(wave.reduce((a, v) => a + v * v, 0) / wave.length));
@@ -294,6 +293,57 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
     beforeunload: (e) => e.preventDefault(),
   };
 
+  function stopWatching(s) {
+    s.timers.forEach(clearInterval);
+    document.removeEventListener('click', press, true);
+    for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
+    s.over = true;
+  }
+
+  function closeMeters(s) {
+    s.meter?.close();
+    s.long?.disconnect();
+  }
+
+  // A session that could not start: what it has is written down, and the next one starts afresh.
+  function abandon(s, e) {
+    s.event('error', { where: 'start', text: e.message, stack: e.stack });
+    stopWatching(s);
+    closeMeters(s);
+    now = null;
+    recordTo(null);
+    s.flush();
+    Promise.all(Object.values(s.films).map((f) => f.stop())).then(s.flush);
+  }
+
+  async function watch(s, { video, stream, mic, screen, model, onPress }) {
+    s.mic = mic;
+    s.pressed = onPress;
+    if (!mic) s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
+    await filmCamera(stream, mic);
+    if (screen) {
+      s.tracks.push(...screen.getTracks());
+      // Asked again here in case the browser ignored the limit when sharing began.
+      await screen.getVideoTracks()[0].applyConstraints(SCREEN).catch((e) => s.event('error', { where: 'screen size', text: e.message }));
+      film('screen', screen, 8e6, {
+        giveUp() {
+          screen.getTracks().forEach((t) => t.stop());
+          filmModel(model, 'the screen could not be filmed; the 3D view is filmed instead');
+          onTrouble('This browser could not film the page. The 3D view is being filmed instead.');
+        },
+      });
+    } else {
+      filmModel(model, 'screen sharing was declined; the 3D view is filmed instead');
+    }
+    clockFrames(video);
+    if (mic) every(100, listenLevel(mic));
+    every(1000 / STILLS_PER_SECOND, takeStills(video));
+    every(1000, everySecond(s));
+    every(500, s.flush);
+    for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
+    document.addEventListener('click', press, true);
+  }
+
   return {
     info,
     get on() {
@@ -305,33 +355,14 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
     // Must run first in the click: the browser only offers the screen right then.
     askScreen: () => navigator.mediaDevices.getDisplayMedia?.({ video: SCREEN, audio: false, preferCurrentTab: true }).catch(() => null) ?? null,
     askMic: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).catch(() => null),
-    async start({ video, stream, mic, screen, model, onPress }) {
+    async start(what) {
       const s = await begin();
-      s.mic = mic;
-      s.pressed = onPress;
-      if (!mic) s.event('error', { where: 'mic', text: 'no microphone: this recording has no sound' });
-      await filmCamera(stream, mic);
-      if (screen) {
-        s.tracks.push(...screen.getTracks());
-        // Asked again here in case the browser ignored the limit when sharing began.
-        await screen.getVideoTracks()[0].applyConstraints(SCREEN).catch((e) => s.event('error', { where: 'screen size', text: e.message }));
-        film('screen', screen, 8e6, {
-          giveUp() {
-            screen.getTracks().forEach((t) => t.stop());
-            filmModel(model, 'the screen could not be filmed; the 3D view is filmed instead');
-            onTrouble('This browser could not film the page. The 3D view is being filmed instead.');
-          },
-        });
-      } else {
-        filmModel(model, 'screen sharing was declined; the 3D view is filmed instead');
+      try {
+        await watch(s, what);
+      } catch (e) {
+        abandon(s, e);
+        throw e;
       }
-      clockFrames(video);
-      if (mic) every(100, listenLevel(mic));
-      every(1000 / STILLS_PER_SECOND, takeStills(video));
-      every(1000, everySecond(s));
-      every(500, s.flush);
-      for (const [k, f] of Object.entries(watchers)) addEventListener(k, f);
-      document.addEventListener('click', press, true);
       return s.id;
     },
     camera: (stream) => now && filmCamera(stream, now.mic),
@@ -340,17 +371,13 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
       const s = now;
       if (!s) return null;
       s.event('stop');
-      s.timers.forEach(clearInterval);
-      document.removeEventListener('click', press, true);
-      for (const [k, f] of Object.entries(watchers)) removeEventListener(k, f);
-      s.over = true;
+      stopWatching(s);
       await Promise.all(Object.values(s.films).map((f) => f.stop()));
       for (const [name, blob] of Object.entries(extra)) if (blob) s.write(name, blob);
       s.flush();
       s.tracks.forEach((t) => t.stop());
       s.mic?.getTracks().forEach((t) => t.stop());
-      s.meter?.close();
-      s.long?.disconnect();
+      closeMeters(s);
       const seconds = s.t() / 1000;
       const all = Promise.all([...s.pending]).then(() => true);
       const safe = await Promise.race([all, wait(15000).then(() => false)]);

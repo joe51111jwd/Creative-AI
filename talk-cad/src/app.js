@@ -942,11 +942,13 @@ function layOut() {
 async function startRecording() {
   $('start').disabled = true;
   $('idle-note').textContent = 'Allow this tab to be shared, then the camera and microphone.';
+  let screen;
+  let mic;
   try {
     if (!building) voice.prepareLocal();
-    const screen = await recorder.askScreen();
+    screen = await recorder.askScreen();
     await camera.start();
-    const mic = await recorder.askMic();
+    mic = await recorder.askMic();
     // Each recording is of one part: only an unfinished one is carried on.
     if (!building || s.filed) newPart();
     if (blocked) {
@@ -964,6 +966,7 @@ async function startRecording() {
     trace('build live', { on: building });
   } catch (e) {
     camera.stop();
+    for (const shared of [screen, mic]) shared?.getTracks().forEach((t) => t.stop());
     $('idle-note').textContent = e.name === 'NotFoundError' ? 'No camera was found on this computer.'
       : e.name === 'NotAllowedError' ? 'The camera is not allowed. Click the camera icon in the address bar, allow it, then press Start again. On a Mac, also check System Settings, Privacy & Security, Camera.'
         : `Recording could not start: ${e.message}`;

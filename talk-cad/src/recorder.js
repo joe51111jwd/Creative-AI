@@ -460,8 +460,6 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       recordTo(null);
       return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary };
     },
-    // `leaving` lets it outlast the page. Only then, because the browser takes no more than 64 KB that way.
-    notes: (id, notes, leaving = false) => post(`/rec/${id}/notes`, JSON.stringify(notes), { keepalive: leaving }),
     reveal: (id) => post(`/rec/${id}/reveal`),
     list: () => fetch('/rec/list').then((r) => r.json()),
     // Throws with the reason, in words for the person.

@@ -38,7 +38,7 @@ async function body(req) {
   for await (const c of req) parts.push(c);
   return Buffer.concat(parts);
 }
-const patch = async (dir, more) => {
+const swap = async (dir, more) => {
   const all = { ...(await readSession(dir)), ...more };
   // Written beside the old one and then swapped in, so a full disk or a power cut never leaves half a file.
   const fresh = path.join(dir, `session-${randomUUID()}.tmp`);
@@ -51,6 +51,9 @@ const patch = async (dir, more) => {
   }
   return all;
 };
+// One at a time, in the order they came, so an older text never lands on a newer one.
+let last = Promise.resolve();
+const patch = (dir, more) => (last = last.catch(() => {}).then(() => swap(dir, more)));
 // What the app built in this recording, or nothing when there is no such file, it is damaged or no step was made.
 async function partName(dir) {
   try {

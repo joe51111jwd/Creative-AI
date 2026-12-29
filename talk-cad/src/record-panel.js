@@ -1,6 +1,7 @@
 // The recording side of the screen: what is being captured right now, which
 // sides have been seen, and the sessions kept so far.
 import { nameOf } from './newest.js';
+import { keepNotes } from './notes.js';
 import { FACES, sideShown } from './sides.js';
 import { trace } from './trace.js';
 
@@ -232,68 +233,28 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // ---------- after ----------
 
-  // The form saves itself: a second after the last key, and whenever `save` is called.
   function notesOn(id) {
     const name = el('input', { placeholder: 'What was the part?', ariaLabel: 'Name of the part' });
     const notes = el('textarea', { rows: 4, placeholder: 'What should the model get right? What went wrong?', ariaLabel: 'Notes' });
     const said = el('p', { className: 'where', role: 'status' });
-    const typed = () => ({ name: name.value.trim(), notes: notes.value.trim() });
-    const empty = () => !name.value.trim() && !notes.value.trim();
-    let stored = JSON.stringify(typed());
-    let timer;
-    let last = Promise.resolve();
-    const unsaved = () => !empty() && JSON.stringify(typed()) !== stored;
-    async function send(leaving) {
-      const now = typed();
-      try {
-        await recorder.notes(id, now, leaving);
-      } catch {
-        said.textContent = 'The notes could not be saved.';
-        return false;
-      }
-      stored = JSON.stringify(now);
-      said.textContent = 'Notes saved.';
-      return true;
-    }
-    // One at a time, so an older text never lands on a newer one. False when they could not be saved.
-    function save() {
-      clearTimeout(timer);
-      return (last = last.then(() => !unsaved() || send()));
-    }
-    const form = el('form', {
-      oninput() {
-        said.textContent = '';
-        clearTimeout(timer);
-        timer = setTimeout(save, 1000);
-      },
-      async onsubmit(e) {
-        e.preventDefault();
-        if (await save()) said.textContent = empty() ? 'Empty notes are not saved.' : 'Notes saved.';
-      },
-    }, name, notes, el('button', { className: 'main' }, 'Save notes'), said);
-    return { form, save, unsaved, leave: () => unsaved() && send(true) };
+    const form = el('form', {}, name, notes, el('button', { className: 'main' }, 'Save notes'), said);
+    return { form, ...keepNotes(id, { form, name, notes, said, skip: (typed) => !typed.name && !typed.notes }) };
   }
 
   function stopped(done) {
     live = null;
-    // Both wait for the notes, and stay here when those could not be saved.
+    // Waits for the notes, and stays here when those could not be saved.
     const all = async () => {
       if (!(await save()) || !form.isConnected) return;
       before();
       onList();
     };
-    const watch = async (e) => {
-      if (!unsaved() || e.metaKey || e.ctrlKey || e.shiftKey) return;
-      e.preventDefault();
-      const { href } = e.currentTarget;
-      if (await save()) location.href = href;
-    };
     about = notesOn(done.id);
-    const { form, save, unsaved } = about;
+    const { form, save, follow } = about;
     box.replaceChildren(el('div', { className: 'pad' },
       el('h2', {}, done.safe ? `Saved: ${time(done.seconds)}, ${bytes(done.bytes)}` : 'The end of this recording did not reach the disk'),
       more, form,
-      el('div', { className: 'row' }, el('a', { className: 'button', href: `review.html?id=${done.id}`, onclick: watch }, 'Watch it back'),
+      el('div', { className: 'row' }, el('a', { className: 'button', href: `review.html?id=${done.id}`, onclick: (e) => follow(e, e.currentTarget) }, 'Watch it back'),
         el('button', { onclick: () => recorder.reveal(done.id) }, 'Show the files'), el('button', { onclick: all }, 'All recordings')),
       el('p', { className: 'where' }, done.folder)));
     form.querySelector('input').focus();

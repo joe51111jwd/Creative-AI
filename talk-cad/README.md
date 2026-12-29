@@ -69,7 +69,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/movement.js` | which of the camera's last frames show a movement, and how they sit in one picture |
 | `src/film.js` | makes a film without sound (MP4, or WebM where the browser has no MP4) of anything drawn on a canvas |
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
-| `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `newest.js` | recording a session and watching it back |
+| `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `notes.js`, `newest.js` | recording a session and watching it back |
 | `src/kept-pictures.js` | keeps the pictures of the part in this browser, so that they outlast a reload |
 | `src/project-pictures.js` | puts those pictures into a project file as text, and gets them out again |
 | `src/awake.js` | keeps the screen on while the camera is live |

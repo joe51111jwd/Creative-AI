@@ -149,6 +149,7 @@ test('the notes can be read and changed while watching back', async () => {
   await page.goto(new URL(`review.html?id=${id}`, page.url()).href);
   await until(() => document.querySelector('#name').value === 'Shelf bracket');
   assert.equal(await page.inputValue('#notes'), 'The bend is a sharp corner.');
+  await page.route('**/notes', (r) => r.abort()); // they also save by themselves
   await page.fill('#name', '');
   await page.locator('#name').pressSequentially('Left shelf bracket');
   await page.fill('#notes', '');
@@ -157,7 +158,6 @@ test('the notes can be read and changed while watching back', async () => {
   assert.equal(await page.inputValue('#notes'), 'Both holes go right through.');
   assert.deepEqual([await text('#play'), await text('#clock')], ['Play', '0:00.0']);
 
-  await page.route('**/notes', (r) => r.abort());
   await page.getByRole('button', { name: 'Save notes' }).click();
   await until(() => document.querySelector('#noted').textContent === 'The notes could not be saved.');
   assert.match(await text('#title'), /^Shelf bracket \d/);

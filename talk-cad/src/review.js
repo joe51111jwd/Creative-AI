@@ -2,6 +2,7 @@
 // and for any event, what caused it and what it caused.
 import { fileName } from './model.js';
 import { hasSteps, nameOf, newestModel, readEvents, recordingFile, viewsOf } from './newest.js';
+import { keepNotes } from './notes.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, text) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text });
@@ -62,6 +63,33 @@ const WORDS = {
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,
 };
 
+// ---------- the notes ----------
+
+// Before the rest is read, so that nothing typed meanwhile is written over.
+$('name').value = session.name ?? '';
+$('notes').value = session.notes ?? '';
+const { save, follow, leave } = keepNotes(id, {
+  form: $('about'), name: $('name'), notes: $('notes'), said: $('noted'),
+  onSaved(about) {
+    Object.assign(session, about);
+    entitle();
+    const entry = [...$('which').options].find((o) => o.value === id);
+    if (entry) entry.text = title(session);
+  },
+});
+$('which').onchange = async () => {
+  const next = $('which').value;
+  if (await save()) location.search = `?id=${next}`;
+  else $('which').value = id;
+};
+document.querySelector('header').addEventListener('click', (e) => {
+  const link = e.target.closest('a');
+  if (link && !link.download) follow(e, link);
+});
+addEventListener('pagehide', leave);
+
+// ---------- the recording ----------
+
 // The folder can be removed, or the server stopped, after the list was read.
 const [summary, events] = await Promise.all([
   fetch(`/rec/${id}/summary`).then((r) => (r.ok ? r.json() : stop(r.status === 404 ? GONE : STOPPED))),
@@ -93,23 +121,6 @@ for (const format of ['step', 'stl']) {
   a.download = fileName(project?.part, format);
   a.hidden = !summary.files[`model.${format}`];
 }
-
-// ---------- the notes ----------
-
-$('name').value = session.name ?? '';
-$('notes').value = session.notes ?? '';
-$('about').onsubmit = async (e) => {
-  e.preventDefault();
-  const about = { name: $('name').value.trim(), notes: $('notes').value.trim() };
-  $('noted').textContent = '';
-  const saved = await fetch(`/rec/${id}/notes`, { method: 'POST', body: JSON.stringify(about) }).then((r) => r.ok, () => false);
-  $('noted').textContent = saved ? 'Notes saved.' : 'The notes could not be saved.';
-  if (!saved) return;
-  Object.assign(session, about);
-  entitle();
-  const entry = [...$('which').options].find((o) => o.value === id);
-  if (entry) entry.text = title(session);
-};
 
 // ---------- playing ----------
 

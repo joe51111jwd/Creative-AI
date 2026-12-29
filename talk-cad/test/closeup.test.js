@@ -127,16 +127,18 @@ test('two waiting sides both go in one look, newest first, in place of the close
   assert.equal(looks().length, from + 1, 'no second look for the same sides');
 });
 
-test('sides that do not fit wait for the next look, and the newest keeps its close-up when it is on camera', async () => {
+test('sides that do not fit wait for the next look, those sent are spread over time, and the newest keeps its close-up when it is on camera', async () => {
   const from = await whileBusy(async () => {
-    for (const side of [5, 6, 7, 8]) await show(side);
+    await show(5);
+    await wait(1500); // so 6 is clearly further in time from its neighbours than 7, however fast the computer is
+    for (const side of [6, 7, 8]) await show(side);
   });
   const look = await nextLook(from);
   assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW, MOVED]);
-  assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 8 }, { width: 960, side: 8 }, { width: 1920, side: 7 }, { width: 1920, side: 6 }]);
+  assert.deepEqual(await seen(look, [0, 1, 3, 4]), [{ width: 1920, side: 8 }, { width: 960, side: 8 }, { width: 1920, side: 5 }, { width: 1920, side: 6 }]);
   const next = await nextLook(from + 1);
   assert.deepEqual(labels(next), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
-  assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 5 }, { width: 960, side: 5 }]);
+  assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 7 }, { width: 960, side: 7 }]);
 });
 
 test('a new side that is still in front of the camera is not sent twice', async () => {

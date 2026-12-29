@@ -2198,6 +2198,34 @@ for (const [name, f, volume, seconds] of [
   });
 }
 
+test('a loft whose wall takes up its small corners is hollow at the first try, without the shell', () => {
+  const box = (w, h, r) => ({ kind: 'rect', w, h, r });
+  const trapezoid = (k) => ({ kind: 'path', points: [[-30 * k, -20 * k], [30 * k, -20 * k], [20 * k, 25 * k], [-20 * k, 25 * k]], r: 2 });
+  let [shells, lofts] = [0, 0];
+  const { shell } = Solid.prototype; // inherited, so taking ours off brings it back
+  Solid.prototype.shell = function (...args) { shells++; return shell.apply(this, args); };
+  const { loftWith } = r.Sketch.prototype;
+  r.Sketch.prototype.loftWith = function (...args) { lofts++; return loftWith.apply(this, args); };
+  const made = (from, to) => {
+    [shells, lofts] = [0, 0];
+    const out = taperOf(from, to, { sections: [{ h: 0, shape: from }, { h: 30, shape: to }], hollow: { t: 2, open: ['+Z'] } });
+    clean(out);
+    return out.volume;
+  };
+  try {
+    near(made(box(60, 40, 2), box(70, 50, 2)), 16948, 0.005);
+    assert.deepEqual([shells, lofts], [0, 2]); // the body and the space inside
+    near(made(trapezoid(1), trapezoid(1.2)), 16092, 0.005); // the shell leaves this one nearly solid
+    assert.deepEqual([shells, lofts], [0, 2]);
+    // Past the floor these corners are larger than the wall, so the shell does fit.
+    near(made(box(60, 40, 2), box(70, 50, 8)), 16554, 0.001);
+    assert.equal(shells, 1);
+  } finally {
+    r.Sketch.prototype.loftWith = loftWith;
+    delete Solid.prototype.shell;
+  }
+});
+
 test('a loft between two rectangles keeps its walls, and one without room stays solid', () => {
   const two = hollowLoft([[0, 60, 40], [20, 40, 30]], '-Z');
   clean(two);

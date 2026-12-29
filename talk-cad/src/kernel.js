@@ -3290,15 +3290,46 @@ export function createKernel(r) {
     });
   }
 
+  // The rounded corners of an outline that get smaller when it is moved in: the way each points,
+  // its radius, and half of its turn. Around a hole those are the corners that point into it.
+  function shrinkingCorners(d) {
+    return loops(d).flatMap(({ curves }, k) => {
+      const spots = curves.flatMap((curve) => alongCurve(curve, 1));
+      const area = spots.reduce((sum, [x, y], i) => sum + spots.at(i - 1)[0] * y - x * spots.at(i - 1)[1], 0);
+      return curves.filter((curve) => curve.geomType === 'CIRCLE').flatMap((curve) => {
+        const [a, b] = [curve.tangentAt(0), curve.tangentAt(1)];
+        const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]) * Math.sign(area) * (k ? -1 : 1);
+        if (turn < 0.01) return []; // bends the other way, or is a whole circle
+        const [from, to] = [curve.firstPoint, curve.lastPoint];
+        const rad = Math.hypot(to[0] - from[0], to[1] - from[1]) / (2 * Math.sin(turn / 2));
+        const middle = curve.value((curve.firstParameter + curve.lastParameter) / 2);
+        const [x, y] = unit([middle[0] - (from[0] + to[0]) / 2, middle[1] - (from[1] + to[1]) / 2, 0]);
+        return [{ way: [x, y], rad, half: turn / 2 }];
+      });
+    });
+  }
+
+  // Whether a wall of `t` takes up a rounded corner of a loft anywhere along the space inside. That starts
+  // `t` past a closed end, where a corner that grows from there on may be large enough already.
+  function losesCorners(secs, isOpen, t) {
+    const all = secs.map(({ d }) => shrinkingCorners(d));
+    return all.some((corners, i) => corners.some(({ way, rad }) => {
+      const k = i ? i - 1 : 1;
+      const next = (i === 0 || i === secs.length - 1) && !isOpen(i) && all[k].find((c) => c.way[0] * way[0] + c.way[1] * way[1] > 0.999);
+      return rad + (next ? (next.rad - rad) * Math.min(1, t / Math.abs(secs[k].h - secs[i].h)) : 0) < t + TOL;
+    }));
+  }
+
   // About how far the sections of a loft must move in so that its walls are `t` thick:
   // a wall that slants gets thinner than the move, and so does a dome that is lowered as far as it is narrowed.
   function levelMove(secs, domes, t) {
     const outlines = secs.map(({ d }) => loops(d)[0].curves);
+    const lost = secs.map(({ d }) => shrinkingCorners(new r.Drawing(loops(d)[0])).filter(({ rad }) => rad < t + TOL));
     const flats = outlines.flat().filter((curve) => curve.geomType === 'LINE').flatMap((curve) => {
       const [x, y] = unit([...curve.tangentAt(0), 0]);
       return [[y, -x], [-y, x]];
     });
-    const ways = [...Array.from({ length: 32 }, (_, i) => [Math.cos((i * Math.PI) / 16), Math.sin((i * Math.PI) / 16)]), ...flats];
+    const ways = [...Array.from({ length: 32 }, (_, i) => [Math.cos((i * Math.PI) / 16), Math.sin((i * Math.PI) / 16)]), ...flats, ...lost.flat().map(({ way }) => way)];
     // How far each outline comes in each direction, or NaN where only a sharp corner does: no wall faces that way.
     const reach = outlines.map((curves) => {
       const spots = curves.flatMap((curve) => alongCurve(curve, 16).map((at, i, all) => {
@@ -3311,8 +3342,14 @@ export function createKernel(r) {
         return faces ? far : NaN;
       });
     });
-    const slopes = secs.slice(1).flatMap(({ h }, i) => ways.map((_, k) => Math.abs((reach[i + 1][k] - reach[i][k]) / (h - secs[i].h))));
-    const slant = Math.max(0, ...slopes.filter((v) => !Number.isNaN(v)));
+    const moves = secs.slice(1).flatMap(({ h }, i) => ways.map((way, k) => {
+      const move = t * Math.hypot(1, (reach[i + 1][k] - reach[i][k]) / (h - secs[i].h));
+      const corners = [lost[i], lost[i + 1]].map((list) => list.find((c) => c.way[0] * way[0] + c.way[1] * way[1] > Math.cos(c.half) + 1e-6));
+      if (!corners.every(Boolean)) return move;
+      // The space has a sharp corner there, which goes back further than the sides do, and is nearest halfway round.
+      const halfway = corners.some((c) => c.way[0] * way[0] + c.way[1] * way[1] > 1 - 1e-9);
+      return halfway ? Math.max(...corners.map(({ rad, half }) => rad + (move - rad) * Math.cos(half))) : t;
+    }));
     const arc = (wide, high) => Array.from({ length: 61 }, (_, i) => {
       const turn = (i / 60) * DOME.at(-1) * (Math.PI / 180);
       return [wide * Math.cos(turn), (high * Math.sin(turn)) / Math.sin(DOME.at(-1) * (Math.PI / 180))];
@@ -3338,7 +3375,7 @@ export function createKernel(r) {
         return by;
       });
     });
-    return Math.max(t * Math.hypot(1, slant), ...needs);
+    return Math.max(t, ...moves.filter((v) => !Number.isNaN(v)), ...needs);
   }
 
   // Whether the sections of a loft are turned against each other and their sides run smoothly into one another.
@@ -3501,8 +3538,8 @@ export function createKernel(r) {
       const most = body.faces.reduce((sum, face) => sum + r.measureArea(face) * (!isCap(face) ? by : isOpen(face) ? 0 : t), 0);
       if (volumeOf(body) - volumeOf(space) > most * 1.02) return null;
     }
-    // Sides in one plane, joined into one face, often let the shell work after all.
-    if (!domed && !long.length && !soft) {
+    // Sides in one plane, joined into one face, often let the shell work after all, but not where corners get lost.
+    if (!domed && !long.length && !soft && !losesCorners(secs, (i) => isOpen(ends[i ? 1 : 0].cap), t)) {
       try {
         const joined = body.simplify();
         // Where nothing was joined, carve() has tried the shell on this very body.
@@ -4193,7 +4230,12 @@ export function createKernel(r) {
         if (made) return made;
       }
       if (!coaxial(step) && !domed) {
-        if (!long && twistsSoftly(step.sections.map(({ shape }) => ({ d: drawShape(shape, num) })))) {
+        const secs = step.sections.map(({ h, shape }) => ({ h: num(h), d: drawShape(shape, num) }));
+        const ax = axisOf(step.axis);
+        const opens = [f.open ?? '+Z'].flat().map((side) => axisOf(side).sign * ax.sign);
+        const isOpen = (i) => opens.includes(Math.sign(secs[i].h - secs[i ? 0 : secs.length - 1].h));
+        // Where the wall takes up a rounded corner the shell is slow to fail, or gives a wrong body.
+        if (!long && (losesCorners(secs, isOpen, t) || twistsSoftly(secs))) {
           const made = carveLoft(body, step, at, t, num, true);
           if (made) return made;
         }

@@ -42,6 +42,13 @@ export function leastNeeded(views) {
   return views.indexOf(next);
 }
 
+// The kept picture that has taken the place of this one, or this one itself. Whoever holds on
+// to a picture while the camera goes on (a request, a reminder) asks here for its side.
+export function current(shot) {
+  while (shot?.better) shot = shot.better;
+  return shot;
+}
+
 // Where to cut the close-up: the half-width, half-height window holding the
 // most change, as fractions of the frame. The middle when nothing moved much.
 export function closeWindow(change, cols = SIG_W, rows = SIG_H) {
@@ -305,6 +312,9 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     shot.kept = old?.kept ?? Date.now(); // a better picture does not make the side wait longer
     shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height, ...(old && { replaces: old.id }) });
     if (old) {
+      // Claude knows this side already, so a better picture of it asks for no new look.
+      Object.assign(shot, { sent: old.sent, seen: old.seen });
+      old.better = shot;
       URL.revokeObjectURL(old.url);
       views[views.indexOf(old)] = shot;
     } else views.push(shot);
@@ -338,7 +348,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   function placeFor({ sig, at, sharp }, steady) {
     if (isEmpty(sig)) return null;
     if ([...views, ...coming].every((v) => otherSide(sig, v.sig, steady && at))) return 'new';
-    return views.find((v) => !v.sent && !v.added && sameDetail({ sig, at }, v) && sharp > v.sharp * BETTER) ?? null;
+    return views.find((v) => !v.added && sameDetail({ sig, at }, v) && sharp > v.sharp * BETTER) ?? null;
   }
 
   // Three full-size pictures a second at most. Moving scenes get two of them, so
@@ -370,7 +380,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     shot.sharp = best.sharp;
     shot.at = best.at ?? place.at;
     if (place === 'new') keep(shot);
-    else if (views.includes(place) && !place.sent) keep(shot, place);
+    else if (views.includes(place)) keep(shot, place);
   }
 
   function forgetMovement() {

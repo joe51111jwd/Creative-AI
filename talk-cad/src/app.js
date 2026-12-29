@@ -4,7 +4,7 @@ import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, placedJoints, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
-import { createCamera, cutPiece } from './camera.js';
+import { createCamera, current, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
@@ -701,14 +701,15 @@ const comparable = () => s.part.features.length > 0 && camera.views.length >= 3;
 const newPhotos = () => camera.views.filter((v) => v.added && !v.sent);
 // Whether a picture that is sent stands for this kept side too. Without a live camera
 // each photo was picked by hand, so one that looks much like another still goes itself.
-const shows = (shot, side) => shot === side || ((camera.stream || !side.added || side.sent) && camera.same(shot, side));
+const shows = (shot, side) => current(shot) === current(side) || ((camera.stream || !side.added || side.sent) && camera.same(shot, side));
 
 const samePicture = (a, b) => camera.same(a, b) && camera.same(b, a);
 // The side they said a picture shows. It wins over what Claude sees in it.
 const saidSide = (shot) => (camera.shows(shot) ? named.findLast((n) => samePicture(n, shot))?.side : undefined);
 
+const shownOf = (side) => (shown.get(side) ?? []).map((o) => ({ ...o, shot: current(o.shot) }));
 function rememberSide(side, shot, said) {
-  const old = shown.get(side) ?? [];
+  const old = shownOf(side);
   if (old.some((o) => o.shot === shot)) return;
   // By age, as an answer that words overtook can come after one about a newer picture.
   const same = [...old.filter((o) => o.said === said), { shot, said }].sort((a, b) => a.shot.id - b.shot.id).slice(-SIDE_PICTURES);
@@ -841,7 +842,7 @@ async function pictures(task, said, shots) {
   let reminders = 0;
   for (const side of new Set(said.flatMap((t) => sidesMentioned(t.text)))) {
     if (reminders === REMINDERS || out.length >= room) break;
-    const known = shown.get(side)?.filter((o) => camera.shows(o.shot)) ?? [];
+    const known = shownOf(side).filter((o) => camera.shows(o.shot));
     const best = known.findLast((o) => o.said) ?? known.at(-1);
     if (add(best?.shot, `${SIDE_NAMES[side]}, as they showed it earlier.`, best?.said && side)) reminders++;
   }
@@ -1007,7 +1008,7 @@ async function ask(task, unprompted = false, beside = false) {
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
   const gather = () => pictures(task, said, beside ? [] : shots).catch(() => []);
   let pics = await gather();
-  while (pics.some((p) => takenOut.has(p.shot))) pics = await gather(); // taken out while the others were gathered
+  while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered
   if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
   if (gone()) return;
   mine.report = report; // the pictures waited for the last build
@@ -1585,13 +1586,13 @@ function take(given, mine) {
   if (res.kind === 'empty') {
     // The MODEL picture and the closer cuts have no shot, so they are passed over.
     for (const n of res.numbers) {
-      const shot = mine.pics[n - 1]?.shot;
+      const shot = current(mine.pics[n - 1]?.shot);
       if (shot && !takenOut.has(shot)) camera.drop(shot);
     }
   }
   if (res.kind === 'seen') {
     for (const { picture, ...seen } of res.pictures) {
-      const shot = mine.pics[picture - 1]?.shot;
+      const shot = current(mine.pics[picture - 1]?.shot);
       if (!shot || takenOut.has(shot)) continue;
       const kept = camera.views.filter((v) => shows(shot, v));
       const said = saidSide(shot);
@@ -2138,10 +2139,10 @@ function removePicture() {
   closeMeasure();
   takenOut.add(shot);
   camera.remove(shot);
-  shots = shots.filter((p) => p.shot !== shot);
-  lately = lately.filter((p) => p.shot !== shot);
-  for (const [side, old] of shown) shown.set(side, old.filter((o) => o.shot !== shot));
-  if (latest === shot) latest = null;
+  shots = shots.filter((p) => current(p.shot) !== shot);
+  lately = lately.filter((p) => current(p.shot) !== shot);
+  for (const [side, old] of shown) shown.set(side, old.filter((o) => current(o.shot) !== shot));
+  if (current(latest) === shot) latest = null;
   if (mode === 'photo' && $('still').src === shot.url) {
     const left = camera.views.at(-1);
     if (!left) return leavePhoto();

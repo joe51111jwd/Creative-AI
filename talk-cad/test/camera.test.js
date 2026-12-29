@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, cutPiece, leastNeeded, otherSide, partCells, partLight, partMask, partWindow, sharpness } from '../src/camera.js';
+import { closeWindow, createCamera, current, cutPiece, leastNeeded, otherSide, partCells, partLight, partMask, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -353,7 +353,7 @@ async function stripes(t) {
   return { camera, scene, look };
 }
 
-test('a scene that never stands still is kept, and a sharper picture takes its place until it is sent', async (t) => {
+test('a scene that never stands still is kept, and a sharper picture takes its place', async (t) => {
   const { camera, scene, look } = await stripes(t);
   scene.crisp = 0.4;
   await look(9);
@@ -367,10 +367,62 @@ test('a scene that never stands still is kept, and a sharper picture takes its p
   assert.notEqual(sharp, blurred);
   assert.ok(sharp.sharp > blurred.sharp);
   assert.equal(sharp.kept, kept, 'the side does not wait longer for it');
-  sharp.sent = true;
-  scene.crisp = 3;
+  camera.stop();
+});
+
+test('a sharper picture also replaces one Claude has seen, and the side counts as seen still', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  scene.crisp = 0.4;
   await look(9);
-  assert.deepEqual(camera.views, [sharp], 'Claude has seen it');
+  const [blurred] = camera.views;
+  const { kept } = blurred;
+  const seen = { side: 'front', open: false, pieces: ['base'], sure: true, said: true };
+  Object.assign(blurred, { sent: true, seen });
+  assert.equal(current(blurred), blurred);
+  Object.assign(scene, { crisp: 1, moving: false });
+  await look(6);
+  assert.equal(camera.views.length, 1);
+  const [sharp] = camera.views;
+  assert.notEqual(sharp, blurred);
+  assert.ok(sharp.sharp > blurred.sharp);
+  assert.deepEqual([sharp.sent, sharp.seen, sharp.kept], [true, seen, kept], 'so no new look is asked for');
+  assert.equal(current(blurred), sharp, 'an answer about the old picture finds the new one');
+
+  scene.open = true;
+  await look(8);
+  assert.equal(camera.views.length, 2, 'a new detail has its own place');
+  assert.equal(camera.views[0], sharp);
+  assert.equal(camera.views[1].sent, false);
+  camera.stop();
+});
+
+test('a side that is sent while its sharper picture is being made is still replaced, as sent', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  scene.crisp = 0.4;
+  await look(9);
+  const [blurred] = camera.views;
+  scene.waiting = [];
+  scene.crisp = 1;
+  await look(9);
+  assert.ok(scene.waiting.length, 'one is being made');
+  blurred.sent = true;
+  scene.waiting.forEach((ok) => ok(new Blob(['x'])));
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(camera.views.length, 1);
+  assert.notEqual(camera.views[0], blurred);
+  assert.equal(camera.views[0].sent, true);
+  camera.stop();
+});
+
+test('a photo added by hand is never replaced', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  scene.crisp = 0.4;
+  await look(9);
+  const [photo] = camera.views;
+  Object.assign(photo, { added: true, sent: true });
+  scene.crisp = 1;
+  await look(9);
+  assert.deepEqual(camera.views, [photo]);
   camera.stop();
 });
 

@@ -668,22 +668,25 @@ export function createKernel(r) {
   }
 
   // Says how many copies of a cut do not touch the body. Boxes are compared first;
-  // only a short row is also measured, as that takes longer.
-  function reportMisses(body, list, f, warn) {
+  // only a short row is also measured, as that takes longer. `box` gives the exact box
+  // of the body, which is slow to find when its edges are rounded.
+  function reportMisses(body, box, list, f, warn) {
     if (list.length < 2) return;
-    const whole = body.boundingBox.bounds;
+    const loose = looseBox(body);
     const solids = once(() => body.solids);
     const misses = list.filter((s) => {
-      if (!overlap(whole, s.boundingBox.bounds)) return true;
-      if (list.length > 20) return false;
+      const own = s.boundingBox.bounds;
+      if (!overlap(loose, own)) return true;
+      if (list.length > 20) return !overlap(box(), own);
       try {
         // Solid by solid: measured to a compound, a copy enclosed in it seems to be away from it.
         return !solids().some((b) => s.solids.some((t) => r.measureDistanceBetween(b, t) < TOL));
       } catch {
-        return false; // it cannot be measured, and the cut itself is fine
+        return !overlap(box(), own); // it cannot be measured, and the cut itself is fine
       }
     });
     if (!misses.length) return;
+    const whole = box();
     const [low, high] = misses[0].boundingBox.bounds;
     const center = between(low, high).map((v, k) => {
       // A stepped through hole is far longer than the part: take the middle of what lies beside the part.
@@ -1153,7 +1156,7 @@ export function createKernel(r) {
         out = combine(body, list, 'cut');
         if (Math.abs(before - r.measureVolume(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
-          reportMisses(body, list, f, warn);
+          reportMisses(body, box, list, f, warn);
           return out;
         }
       }
@@ -1169,7 +1172,7 @@ export function createKernel(r) {
       warn('it pointed away from the part, so it was turned round');
     }
     if (r.measureVolume(out) < 1e-6) throw new Error('it removes the whole part');
-    reportMisses(body, list, f, warn);
+    reportMisses(body, box, list, f, warn);
     return out;
   }
 

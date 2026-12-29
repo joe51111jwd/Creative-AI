@@ -1108,6 +1108,34 @@ test('copies of a cut that miss the part are counted, with the centre of the fir
   says('1 of 2 copies do not touch the part, the first one with its centre at [22, 12, 20]', corner, { ...hole, at: [[0, 0, 20], [22, 12, 20]] });
 });
 
+test('copies just outside a body with rounded edges are counted, and its exact box is only found for that', async () => {
+  let exact = 0;
+  const watched = await loadKernel((r) => ({
+    measureVolume: (s) => {
+      if (!Object.hasOwn(s, 'boundingBox')) {
+        Object.defineProperty(s, 'boundingBox', { get: () => (exact++, Reflect.get(Object.getPrototypeOf(s), 'boundingBox', s)) });
+      }
+      return r.measureVolume(s);
+    },
+  }));
+  const rounded = [block(60, 40, 20), { id: 'v', type: 'fillet', r: 8, edges: { dir: 'Z' } }, { id: 'a', type: 'fillet', r: 3, edges: 'all' }];
+  // The quick box of this body reaches to x = 30.66, and the exact one to x = 30.
+  const grooves = (x, count) => ({
+    id: 'g', type: 'extrude', op: 'cut', at: [x, 0, 18], depth: 4, shape: { kind: 'rect', w: 1, h: 50 }, repeat: { linear: { count, step: [-1.5, 0, 0] } },
+  });
+  const looks = (...steps) => {
+    exact = 0;
+    return [watched.build(part([...rounded, ...steps])).problems.map((p) => p.text), exact];
+  };
+  looks(); // the rounding is kept from here on, and each new body is measured once to show its size
+  for (const count of [2, 21]) {
+    const [texts, more] = looks(grooves(30.8, count));
+    assert.deepEqual(texts, [`1 of ${count} copies do not touch the part, the first one with its centre at [30.8, 0, 20]`]);
+    assert.equal(more, 2);
+  }
+  assert.deepEqual(looks(grooves(20, 2)), [[], 1]);
+});
+
 test('a moved row of holes also says which ones still miss', () => {
   const out = kernel.build(part([block(60, 40, 20), { id: 'h', type: 'hole', at: [[0, 0, 50], [200, 0, 50]], d: 5, depth: 4 }]));
   assert.deepEqual(out.problems.map((p) => p.text.split(',')[0]), ['its start point missed the part', '1 of 2 copies do not touch the part']);

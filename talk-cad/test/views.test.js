@@ -210,6 +210,88 @@ test('a spoken zoom holds the view like one by hand', async () => {
   assert.equal(await seen(), LABELS.left);
 });
 
+const focus = () => bench.page.focus('#view');
+const settled = () => bench.page.waitForTimeout(700); // longer than a turn takes
+const key = async (name, times = 1) => {
+  for (let i = 0; i < times; i++) await bench.page.keyboard.press(name);
+};
+const labels = () => bench.page.evaluate(() => [...document.querySelectorAll('.dim')].map((el) => el.style.transform).join());
+
+test('the arrow keys turn the view like a drag, + and - zoom it, and 0 goes back to the corner view', async () => {
+  assert.match(await bench.page.getAttribute('#view', 'aria-label'), /Drag or use the arrow keys to turn it\./);
+  await press('From the corner');
+  await settled();
+  const corner = await labels();
+  // The bottom view has the back edge at the top, so it is reached upright from the back.
+  for (const [from, name, side] of [['Front', 'ArrowLeft', 'right'], ['Front', 'ArrowRight', 'left'], ['Back', 'ArrowUp', 'bottom'], ['Front', 'ArrowDown', 'top']]) {
+    await press(from);
+    await settled();
+    const before = await labels();
+    await focus();
+    await key(name);
+    await settled();
+    assert.notEqual(await labels(), before, `one ${name}`);
+    await key(name, 8);
+    await turnsTo(side, `nine times ${name}`);
+  }
+  await key('ArrowDown', 3);
+  await settled();
+  assert.equal(await seen(), LABELS.top, 'it does not go over the top');
+
+  await press('Front');
+  await settled();
+  await focus();
+  const whole = await reach();
+  for (const [name, times] of [['+', 1.2], ['=', 1.44], ['-', 1.2], ['-', 1]]) {
+    await key(name);
+    await settled();
+    const now = (await reach()) / whole;
+    assert.ok(Math.abs(now / times - 1) < 0.03, `${name}: ${now} times as large, not ${times}`);
+  }
+  await key('0');
+  await settled();
+  assert.equal(await labels(), corner);
+});
+
+test('only the keys the view uses are kept from the page, and Ctrl and Z still undoes', async () => {
+  const before = await labels();
+  const kept = (names, held = {}) => bench.page.evaluate(([names, held]) => names.filter((key) => !document.querySelector('#view').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...held }))), [names, held]);
+  const used = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '0'];
+  for (const held of ['ctrlKey', 'metaKey', 'altKey']) assert.deepEqual(await kept(used, { [held]: true }), [], held);
+  assert.deepEqual(await kept(['Tab', ' ', 'PageDown', 'a', '1']), []);
+  await settled();
+  assert.equal(await labels(), before);
+  assert.deepEqual(await kept(used), used);
+
+  const sizes = await bench.page.locator('.dim').allTextContents();
+  await focus();
+  await key('Control+z');
+  await until(() => !document.querySelector('#redo').disabled);
+  await key('Control+Shift+z');
+  await until(() => document.querySelector('#redo').disabled);
+  await dimsAre(...sizes);
+});
+
+test('a turn with the keys holds the view like one by hand', async () => {
+  await press('Front');
+  await turnsTo('front', 'Front');
+  await settled();
+  await bench.page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 20000;
+  });
+  await focus();
+  await key('ArrowLeft');
+  await key('ArrowRight');
+  await settled();
+  const before = await reach();
+  await answered('that corner is a bit wider', sees('back', { param: 'w', value: 240, source: 'guess' }));
+  await dimsAre('240 mm', '40 mm', '30 mm');
+  await settled();
+  assert.equal(await seen(), LABELS.front);
+  assert.ok((await reach()) > before * 1.5, 'the zoom stayed');
+});
+
 test('saying which side is shown turns the model to it, and Claude still hears it', async () => {
   await bench.page.locator('#angles').getByRole('button', { name: 'Front', exact: true }).click();
   await turnsTo('front', 'Front');

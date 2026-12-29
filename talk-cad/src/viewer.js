@@ -13,6 +13,8 @@ import { restBox, sweptBox } from './sweep.js';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const GLIDE = 450;
 const ZOOM_ENDS = [1 / 4, 16]; // how far a spoken zoom goes, against the zoom that shows the whole part
+const KEY_TURN = Math.PI / 18; // how far one press of an arrow key turns the view
+const KEY_ZOOM = 1.2;
 const HOLD = 20000; // how long the view stays the way the person turned it
 const PAST = 30; // how many pixels past its end a slide comes free
 const TURN = Math.PI / 36; // how far a piece turns at most between two looks at how much room a film needs
@@ -189,6 +191,24 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     dragging = false;
     faceCut();
     if (moved && box) hold();
+  });
+
+  // The arrow keys turn it the way a drag in that direction does.
+  const KEYS = {
+    ArrowLeft: () => turnBy(KEY_TURN, 0),
+    ArrowRight: () => turnBy(-KEY_TURN, 0),
+    ArrowUp: () => turnBy(0, KEY_TURN),
+    ArrowDown: () => turnBy(0, -KEY_TURN),
+    '+': () => zoomBy(KEY_ZOOM),
+    '=': () => zoomBy(KEY_ZOOM),
+    '-': () => zoomBy(1 / KEY_ZOOM),
+    0: () => turn('iso'),
+  };
+  canvas.setAttribute('aria-label', '3D model of the part. Drag or use the arrow keys to turn it.');
+  canvas.addEventListener('keydown', (e) => {
+    if (!box || e.ctrlKey || e.metaKey || e.altKey || !Object.hasOwn(KEYS, e.key)) return;
+    e.preventDefault();
+    if (!dragging && !pull) KEYS[e.key]();
   });
 
   // ---------- dragging a piece ----------
@@ -415,6 +435,25 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     const zoom = factor > 1 ? Math.max(from.zoom, Math.min(from.zoom * factor, most)) : Math.min(from.zoom, Math.max(from.zoom * factor, least));
     glideTo({ ...from, zoom });
     hold();
+  }
+
+  // Moves the eye around the middle of the view: `around` the upright axis, and `down` from the top
+  // to the bottom, where it stops just short of upright as the top and bottom views do.
+  function turnBy(around, down) {
+    const from = heading();
+    const eye = from.pos.clone().sub(from.target);
+    const far = eye.length();
+    const angle = Math.atan2(eye.y, eye.x) + around;
+    const tilt = Math.min(Math.max(Math.acos(eye.z / far) + down, 1e-4), Math.PI - 1e-4);
+    eye.set(Math.sin(tilt) * Math.cos(angle), Math.sin(tilt) * Math.sin(angle), Math.cos(tilt)).multiplyScalar(far);
+    glideTo({ ...from, pos: eye.add(from.target) });
+    hold();
+  }
+
+  // The person turns it to a named view themselves.
+  function turn(name) {
+    look(name);
+    if (box) hold();
   }
 
   function glideTo(to, instant = false) {
@@ -898,7 +937,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   return {
-    show, pose, flash, look, lookAtMoves, zoomBy, sheet, movie, setInside, setApart, putBack,
+    show, pose, flash, look, lookAtMoves, turn, zoomBy, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },
@@ -915,11 +954,6 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     },
     // The shade a group is drawn in, or undefined when it has not been on show.
     shade: (group) => SHADES[shadeOf.get(group)],
-    // The person turns it themselves.
-    turn(name) {
-      look(name);
-      if (box) hold();
-    },
     // The named view on screen or being turned to, or the nearest one after a turn by hand.
     get view() {
       const { pos, target } = heading();

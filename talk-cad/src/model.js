@@ -1299,6 +1299,29 @@ const skipOf = (w, i) => (w[i] === 'of' && (w[i + 1] === 'a' || w[i + 1] === 'an
 // Whether w[i] is the "eighths" of a fraction. A tenth is one only before a unit, as "a tenth hole" is the one after the ninth.
 const isDenom = (w, i) => Object.hasOwn(DENOM, w[i] ?? '') && (DENOM[w[i]] !== 10 || Object.hasOwn(UNIT_WORDS, w[skipOf(w, i + 1)] ?? ''));
 
+// Whether w[i] is a fraction said without "a" before its unit: "quarter inch", "eighth of an inch". "The third in the row" and "the third foot" have none.
+function isBareFraction(w, i) {
+  if (!isDenom(w, i) || w[i].endsWith('s')) return false;
+  const unitAt = skipOf(w, i + 1);
+  if (!Object.hasOwn(UNIT_WORDS, w[unitAt] ?? '') || w[unitAt] === 'in') return false;
+  return unitAt > i + 1 || UNIT_WORDS[w[unitAt]] !== 'ft' || w[i] === 'quarter';
+}
+
+// Whether the "a foot" at w[i] is a size: "a foot long", "a foot and a half longer". "Add a foot", "make a foot wide" and
+// "give it a foot 2 inches high" are about a part of the model.
+const MAKES_NEW = new Set(['add', 'put', 'make']);
+function isFootOfSize(w, i) {
+  if (MAKES_NEW.has(w[i - 1])) return false;
+  const end = w[i + 2] === 'and' ? i + readSize(['one', ...w.slice(i + 1)], 0).next : i + 2;
+  return inKind(w, end) || [DESCRIBES, GROWS, SHRINKS].some((said) => Object.hasOwn(said, w[end] ?? ''));
+}
+
+// Whether the word after the "a" at w[i] is a unit, so that the two are 1 of it.
+function isOneOfUnit(w, i) {
+  const t = w[i + 1];
+  return t === 'inch' || t === 'thou' || t === 'meter' || t === 'metre' || isMetric(t) || (t === 'foot' && isFootOfSize(w, i));
+}
+
 // The digit that a word after "point" stands for, or null. "Oh" is a zero only there and in "oh point five".
 const isOh = (t) => t === 'oh' || t === 'o';
 const digitOf = (t) => (isOh(t) ? 0 : Object.hasOwn(ONES, t ?? '') && ONES[t] < 10 ? ONES[t] : null);
@@ -1370,14 +1393,15 @@ function readFullNumber(w, i) {
   if (value === null) {
     if (w[start] === 'half') return { value: 0.5, next: w[start + 1] === 'an' || w[start + 1] === 'a' ? start + 2 : skipOf(w, start + 1) };
     if ((w[start] === 'a' || w[start] === 'an') && isDenom(w, start + 1)) return { value: 1 / DENOM[w[start + 1]], next: skipOf(w, start + 2) };
-    if ((w[start] === 'an' || w[start] === 'a') && (w[start + 1] === 'inch' || w[start + 1] === 'thou' || isMetric(w[start + 1]))) return { value: 1, next: start + 1 };
+    if ((w[start] === 'an' || w[start] === 'a') && isOneOfUnit(w, start)) return { value: 1, next: start + 1 };
+    if (isBareFraction(w, start)) return { value: 1 / DENOM[w[start]], next: skipOf(w, start + 1) };
     return null;
   }
   // "three eighths", then "two and three quarters", "2 1/2"
   if (isDenom(w, i)) return { value: value / DENOM[w[i]], next: skipOf(w, i + 1) };
   if (frac(w[i]) !== null) return { value: value + frac(w[i]), next: skipOf(w, i + 1) };
   if (w[i] === 'and') {
-    const more = w[i + 1] === 'a' || w[i + 1] === 'an' || w[i + 1] === 'half' || frac(w[i + 1]) !== null || isDenom(w, i + 2) ? readNumber(w, i + 1) : null;
+    const more = w[i + 1] === 'a' || w[i + 1] === 'an' || w[i + 1] === 'half' || frac(w[i + 1]) !== null || isDenom(w, i + 2) || isBareFraction(w, i + 1) ? readNumber(w, i + 1) : null;
     if (more && more.value < 1) return { value: value + more.value, next: more.next };
   }
   return { value, next: i };
@@ -1403,6 +1427,15 @@ function readSize(w, i) {
   if (!Object.hasOwn(UNIT_WORDS, w[next] ?? '')) return { value, unit: null, said: null, next };
   const said = UNIT_WORDS[w[next++]];
   let unit = said;
+  // "A foot and a half", "a metre and a quarter", but "6 feet and a half" may be half an inch more.
+  if (n.value === 1 && (said === 'ft' || said === 'm') && w[next] === 'and') {
+    const part = readNumber(w, next + 1);
+    const end = part && part.value < 1 ? fractionEnd(w, next + 1, part.next, said) : null;
+    if (end !== null) {
+      value += part.value;
+      next = end;
+    }
+  }
   // A size is never stored in metres, feet or thousandths of an inch.
   if (said === 'm') {
     value = +(value * 100).toFixed(6);

@@ -856,14 +856,57 @@ test('a fraction said after millimetres or centimetres belongs to the size', () 
     ['make the wall a millimetre', ['t', 1, 'mm']],
     ['make the wall a millimetre thicker', ['t', 3, 'mm']],
     ['make the wall a tenth of a millimetre thicker', ['t', 2.1, 'mm']],
+    ['make the wall quarter of a millimetre', ['t', 0.25, 'mm']],
     ['the wall is a millimetre and a half and the width is five centimetres and a half', ['t', 1.5, 'mm'], ['w', 5.5, 'cm']],
     ['the wall is a millimetre and a half, the width is 50 mm', ['t', 1.5, 'mm'], ['w', 50, 'mm']],
   ]) assert.deepEqual(edits(said), lines, said);
   for (const said of [
     'make the wall 2 mm and half the width', 'make the wall a millimetre or two', 'make the wall a millimetre or two thicker',
     'make the wall a fraction of a millimetre thicker',
-    'make the wall a thousandth of a millimetre', 'make the wall quarter of a millimetre',
+    'make the wall a thousandth of a millimetre',
   ]) assert.equal(edits(said), null, said);
+});
+
+test('"a foot long", "a metre long" and "quarter inch" are sizes', () => {
+  const read = (said) => readSizes(said).sizes.map((x) => [+x.value.toFixed(9), x.unit]);
+  for (const [said, ...sizes] of [
+    ['a foot long', [12, 'in']],
+    ['a foot in length', [12, 'in']],
+    ['a foot and a half long', [18, 'in']],
+    ['one foot and a half', [18, 'in']],
+    ['a foot and 2 inches long', [14, 'in']],
+    ['a foot and a half inch long', [12.5, 'in']],
+    ['a metre', [100, 'cm']],
+    ['a meter and a half', [150, 'cm']],
+    ['a metre and 20 centimetres', [120, 'cm']],
+    ['a metre and half the width', [100, 'cm'], [0.5, null]],
+    ['quarter inch', [0.25, 'in']],
+    ['eighth of an inch', [0.125, 'in']],
+    ['sixteenth inch', [0.0625, 'in']],
+    ['two and quarter inches', [2.25, 'in']],
+    ['quarter of a foot', [3, 'in']],
+    ['a foot'], ['a foot and a half', [0.5, null]], ['add a foot wide'], ['the third in the row'], ['the third foot'], ['the third hole'], ['an eighth hole', [0.125, null]], ['eighth'],
+  ]) assert.deepEqual(read(said), sizes, said);
+
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: size('Overall length', 250), h: size('Overall height', 30), d: size('Hole diameter', 6) });
+  for (const [said, same] of [
+    ['make it a foot long', 'make it one foot long'],
+    ['make it a foot longer', 'make it one foot longer'],
+    ['make it a meter long', 'make it one meter long'],
+    ['the length is a metre', 'the length is one metre'],
+    ['the hole is quarter inch', 'the hole is a quarter inch'],
+    ['the hole is eighth of an inch', 'the hole is an eighth of an inch'],
+    ['make the holes quarter inch', 'make the holes a quarter inch'],
+    ['make it quarter inch longer', 'make it a quarter inch longer'],
+  ]) {
+    assert.ok(quickEdits(same, p), same);
+    assert.deepEqual(quickEdits(said, p), quickEdits(same, p), said);
+  }
+  for (const said of [
+    'add a foot', 'add a foot under it', 'put a foot under it', 'put a foot on each corner', 'add a foot 2 inches high', 'give it a foot 2 inches high', 'make a foot wide',
+    'add a foot wider than the base', 'the third hole is 5 mm', 'the third in the row is 5 mm', 'make the third foot 5 mm high', 'the hole is third',
+  ]) assert.equal(quickEdits(said, p), null, said);
 });
 
 test('a fraction in digits and tenths "of a" unit are one size', () => {

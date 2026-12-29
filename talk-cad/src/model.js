@@ -1214,6 +1214,12 @@ export function stepsRedone(was, now) {
   return was.features.filter((f) => content(f) !== content(now.features.find((other) => other.id === f.id))).map((f) => f.id);
 }
 
+// Whether any of the steps and joints in `ids` is new since `was` or is made another way. Another name for it, or how far a joint is turned, is no change.
+export function remade(was, now, ids) {
+  const bare = (list = []) => ({ features: list.map((v) => ({ ...asWritten(v), label: undefined, now: undefined })) });
+  return ['features', 'joints'].some((key) => stepsRedone(bare(now[key]), bare(was[key])).some((id) => ids.has(id))); // a step and a joint may have the same id
+}
+
 // Whether words have made something else of a rough sketch, so that a late answer that was to fill it in no longer fits:
 // more than half of its steps are gone or redefined. `byWords` has the ids of the steps that answers to words have redone,
 // and `apart` those that do not count, such as the stand-ins of quick answers.

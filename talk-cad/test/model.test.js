@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withTyped, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4352,6 +4352,27 @@ test('a slower answer does not put a plain number where a size that changed sinc
   assert.deepEqual(sortLate([plate(40, 'h-2')], was, now), { wanted: [], overtaken: true });
   assert.deepEqual(stillWanted([plate('40', 'h-2')], was, now), []);
   for (const line of [plate('w', 18), plate('w-1', 'h')]) assert.deepEqual(stillWanted([line], was, now), [line], 'the size that changed is still used');
+});
+
+test('a new step or joint and one made another way count as remade, but not a size, a turn or a name', () => {
+  const step = (id, more) => ({ id, type: 'extrude', depth: 5, group: id, shape: { kind: 'rect', w: 'w', h: 20 }, ...more });
+  const hoist = { id: 'hoist', group: 'boom', axis: 'Y', at: [0, 0, 40], min: 0, max: 60, now: 0 };
+  const was = { ...emptyPart(), params: { w: { label: 'Width', value: 20, unit: 'mm', source: 'guess' } }, features: [step('mast'), step('boom')], joints: [hoist] };
+  const all = new Set(['mast', 'boom', 'hook', 'hoist', 'slew']);
+  const now = (more) => remade(was, { ...clone(was), ...more }, all);
+
+  assert.equal(now({ params: { w: { ...was.params.w, value: 30 } } }), false);
+  assert.equal(now({ joints: [{ ...hoist, now: 45 }] }), false);
+  const twin = { ...was, joints: [{ ...hoist, id: 'boom' }] };
+  assert.equal(remade(twin, clone(twin), all), false, 'a joint with the id of a step');
+  assert.equal(now({ name: 'Crane', features: [step('mast', { label: 'Tower' }), step('boom')] }), false);
+  assert.equal(now({ features: [step('mast')], joints: [] }), false, 'only taken away');
+
+  assert.equal(now({ features: [...was.features, step('hook')] }), true);
+  assert.equal(now({ features: [step('mast', { depth: 9 }), step('boom')] }), true);
+  assert.equal(now({ joints: [hoist, { ...hoist, id: 'slew', group: 'mast', axis: 'Z' }] }), true);
+  assert.equal(now({ joints: [{ ...hoist, axis: 'X' }] }), true);
+  assert.equal(remade(was, { ...was, features: [...was.features, step('hook')] }, new Set(['mast'])), false, 'someone else added it');
 });
 
 test('a sketch is redesigned once words have removed or redefined more than half of its steps', () => {

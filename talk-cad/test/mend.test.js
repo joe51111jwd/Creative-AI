@@ -69,3 +69,56 @@ test('a sentence spoken during the check is answered first', async () => {
   assert.equal(checks(from).length, 1);
   assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
 });
+
+// A cart of a deck and an axle that stand clear of each other. Its own check is over, as there is nothing to mend.
+const crate = (x) => block('crate', x, { group: 'crate', shape: { kind: 'rect', w: 'crate_length', h: 20 } });
+const long = (value) => ({ param: 'crate_length', value, unit: 'mm', source: 'guess', label: 'Crate length' });
+const slide = (now) => ({ joint: { id: 'crate_slide', type: 'slide', group: 'crate', axis: 'X', min: 0, max: 5, now } });
+async function makeCart() {
+  await bench.page.click('#new');
+  await until(() => !document.querySelector('#steps li'));
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'A deck.' }, block('deck', 0)], [{ say: 'A deck and an axle.' }, block('deck', 0), block('axle', -60, { group: 'axle' })]];
+  await speak('Make me a small cart.');
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await idle();
+  await wait(3000);
+  assert.equal(bench.asked.length - from, 2);
+  return bench.asked.length;
+}
+
+test('a piece added by words that runs through another is checked once', async () => {
+  const from = await makeCart();
+  bench.answers = [[{ say: 'A crate on the cart.' }, long(40), crate(30), { wait: 800 }], repaired, [{ say: 'I moved the crate away.' }, crate(60)]];
+  await speak('It also has to carry a crate.');
+  await checked(from);
+  assert.match(checks(from)[0].prompt, /"crate" and the fixed body run through each other by about 10 mm/);
+  await idle();
+  await wait(3000);
+  assert.equal(checks(from).length, 1);
+  assert.equal(bench.asked.length - from, 3);
+});
+
+test('a piece added by words that is clear of the others is not checked', async () => {
+  const from = await makeCart();
+  bench.answers = [[{ say: 'A crate on the cart.' }, long(40), crate(60)]];
+  await speak('It also has to carry a crate.');
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await idle();
+  await wait(3000);
+  assert.equal(bench.asked.length - from, 1);
+});
+
+test('words that only set a size, move a joint or give a name start no check, also when pieces then overlap', async () => {
+  const from = await makeCart();
+  bench.answers = [[{ say: 'A crate on the cart.' }, long(40), crate(60), slide(0)], [{ say: 'More room now.' }, long(100), slide(3), { rename: 'Bottle cart' }]];
+  await speak('It also has to carry a crate.');
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await idle();
+  await wait(3000);
+  await speak('Twelve bottles should go in there.');
+  await until(() => /More room now/.test(document.querySelector('#log').textContent));
+  await idle();
+  await wait(3000);
+  assert.equal(checks(from).length, 0);
+});

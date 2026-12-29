@@ -5618,11 +5618,12 @@ export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'f
 export const isBought = (f) => f.type === 'bought' && (f.op ?? 'add') === 'add';
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
+const isSolid = (f) => isBody(f) || f.type === 'spring';
+
 // What "show only the lid" leaves: { shown: the steps of that name, rest: those to hide }. Null when the name finds only cuts or roundings, or nothing.
 // For a list of names it is all of them together, and null when any one finds nothing.
 // For { except: names } `shown` is all else that is on screen, which may be nothing. Cuts and roundings with no body left are not in it.
 export function aloneNamed(name, part) {
-  const isSolid = (f) => isBody(f) || f.type === 'spring';
   if (name.except) {
     const left = aloneNamed(name.except, part)?.rest.filter((f) => !f.off);
     if (!left) return null;
@@ -5630,8 +5631,13 @@ export function aloneNamed(name, part) {
     return { shown, rest: part.features.filter((f) => !shown.includes(f)) };
   }
   const found = [name].flat().map((one) => stepsNamed(one, part));
-  if (!found.every((steps) => steps.some(isSolid))) return null;
-  const shown = part.features.filter((f) => found.some((steps) => steps.includes(f)));
+  return found.every((steps) => steps.some(isSolid)) ? aloneSteps(found.flat(), part) : null;
+}
+
+// The same for these steps. Null when there are only cuts or roundings among them.
+export function aloneSteps(steps, part) {
+  if (!steps.some(isSolid)) return null;
+  const shown = part.features.filter((f) => steps.includes(f));
   const groupOf = (f) => f.group ?? '';
   // With all the bodies of its group a piece is whole, so the cuts and roundings in it stay as they are.
   const whole = new Set(shown.map(groupOf).filter((group) => part.features.every((f) => groupOf(f) !== group || shown.includes(f) || !isSolid(f))));

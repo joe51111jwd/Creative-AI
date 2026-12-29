@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, aloneSteps, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceRenamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, renameGroup, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -20,7 +20,7 @@ import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { changesLater, isOfLater, judgeOrder, newOrder, noteOrder } from './order.js';
 import { questionsFrom } from './questions.js';
-import { createPanel, stepName, stepsOfPieces, stepsUsing } from './panel.js';
+import { createPanel, pieceName, stepName, stepsOfPieces, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
@@ -1678,8 +1678,7 @@ function hideSteps(steps, off, names) {
 }
 
 // Shows one piece and hides all the rest, as one edit.
-function showAlone(name) {
-  const { shown, rest } = aloneNamed(name, s.part);
+function showAlone(name, { shown, rest } = aloneNamed(name, s.part)) {
   const back = shown.filter((f) => f.off);
   const gone = rest.filter((f) => !f.off);
   const list = (steps) => steps.map((f) => `"${stepName(f)}"`).join(', ');
@@ -1766,6 +1765,18 @@ function removeClicked() {
   const name = stepName(s.part.features.find((f) => f.id === id));
   say(`Removed: ${name}. Say undo to bring it back.`);
   removeSteps(steps, `I removed the step "${name}" myself. Do not add it again unless I ask.`, groups);
+}
+
+const nameOfPiece = ([f]) => (f.group ? pieceName(f.group) : nameInside(f));
+
+function hideClicked() {
+  const steps = clickedSteps();
+  hideSteps(steps, true, [nameOfPiece(steps)]);
+}
+
+function showClickedAlone() {
+  const steps = clickedSteps();
+  showAlone(nameOfPiece(steps), aloneSteps(steps, s.part));
 }
 
 function drawLooks() {
@@ -1877,6 +1888,12 @@ const straightens = (m) => jointsStraightened(m[1], s.part).length > 0;
 const asList = (names) => names.join(' and the ');
 const allMove = (names) => jointsNamed(asList(names), s.part).length > 0;
 const allNamed = (names) => [...new Set(names.flatMap((name) => stepsNamed(name, s.part)))];
+// The steps of the piece they clicked on. A step of the fixed body counts by itself. Empty without a click.
+const clickedSteps = () => {
+  const id = clickedStep();
+  const group = s.part.features.find((f) => f.id === id)?.group;
+  return s.part.features.filter((f) => f.id === id || (group && f.group === group));
+};
 const eachNamed = (names) => names.every((name) => stepsNamed(name, s.part).length > 0);
 const anySlides = (names) => workingJoints(s.part).some((j) => j.type === 'slide' && allNamed(names).some((f) => f.group === j.group));
 const eachGone = (names) => names.every((name) => !stepsNamed(name, s.part).length);
@@ -1971,7 +1988,7 @@ const COMMANDS = [
   [{ exec: stepsToRedo }, onScreen((steps) => redo(steps))],
   [pieces(/^hide the /, eachNamed), onScreen((names) => hideSteps(allNamed(names), true, names))],
   [/^(?:show(?: me)?|unhide) (?:everything|all(?: (?:the )?(?:hidden )?pieces)?|(?:the )?hidden pieces)$/, onScreen(() => hideSteps(s.part.features, false)), () => s.part.features.some((f) => f.off)],
-  [{ exec: aloneAsked }, onScreen(showAlone)],
+  [{ exec: aloneAsked }, onScreen((name) => showAlone(name))],
   [pieces(/^(?:show|unhide) the /, (names) => eachNamed(names) && allNamed(names).some((f) => f.off)), onScreen((names) => hideSteps(allNamed(names), false, names))], // else "show the back" turns the view
   [/^bring (?:everything back|back everything)$/, onScreen(() => returnPieces(s.part.features, viewer.out)), () => viewer.out.length > 0 || s.part.features.some((f) => f.off)],
   [{ exec: (words, text) => piecesBrought(words, text, canReturn) }, onScreen((names) => returnPieces(allNamed(names), liftedNamed(names), names))],
@@ -2143,6 +2160,8 @@ const WHOLE_COMMANDS = [
   [removing('take out', (names) => canRemove(names) && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
   [pieces(new RegExp(`^(?:${REMOVE}|take out) all (?:of )?the `), (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
   [/^(?:remove|delete|get rid of) this$/, removeClicked, () => clickedStep() !== null && removalOf([clickedStep()], s.part) !== null],
+  [/^hide this(?: (?:piece|part))?$/, hideClicked, () => clickedSteps().length > 0],
+  [/^show (?:me )?only this(?: (?:piece|part))?$/, showClickedAlone, () => aloneSteps(clickedSteps(), s.part) !== null], // a hole alone is nothing to see
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
   [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, movesView(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.

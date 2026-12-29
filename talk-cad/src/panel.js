@@ -14,7 +14,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
-const pieceName = (group) => group.replaceAll('_', ' ') || 'fixed body';
+export const pieceName = (group) => group.replaceAll('_', ' ') || 'fixed body';
 const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
 
 // Shows which piece a row belongs to. With `shades` null there is nothing to tell apart.

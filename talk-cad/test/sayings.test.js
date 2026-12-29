@@ -1046,6 +1046,20 @@ test('"remove this" takes out the step that was clicked on, unless something tha
   for (const words of ['remove this edge', 'remove it', 'remove this and add a hole']) assert.equal(rib(words), false, words);
 });
 
+test('"hide this" and "show only this" are about the piece that was clicked on, and go to Claude without a click', () => {
+  const part = partWith([body, { ...body, id: 'hole', op: 'cut' }, lid]);
+  const [plate, hole, top, none] = ['body', 'hole', lid.id, null].map((clicked) => commandsWith({ part, pieces: 2, clicked }));
+  for (const words of ['Hide this.', 'okay, hide this piece please', 'hide this part']) {
+    for (const runs of [plate, hole, top]) assert.equal(runs(words), 'hideClicked', words);
+    assert.equal(none(words), false, words);
+  }
+  for (const words of ['Show only this.', 'show me only this', 'show only this piece']) {
+    for (const runs of [plate, top]) assert.equal(runs(words), 'showClickedAlone', words);
+    for (const runs of [hole, none]) assert.equal(runs(words), false, words);
+  }
+  for (const words of ['hide this edge', 'hide it', 'hide this and add a hole', 'show this']) assert.equal(top(words), false, words);
+});
+
 const BUTTONS = { Front: 'front', Top: 'top', Side: 'right', Back: 'back', Left: 'left', Bottom: 'bottom', '3D': 'iso' };
 
 test('a new part is started by a whole sentence about everything, also when a piece has a similar name', () => {

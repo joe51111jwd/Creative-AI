@@ -115,6 +115,49 @@ test('"remove this" takes out the hole that was clicked on at once, and Undo bri
   assert.equal(worded().length, before, 'Claude was not asked');
 });
 
+test('"hide this" hides all steps of the piece that was clicked on, and "show only this" all the others', async () => {
+  await bench.page.click('#new');
+  const lid = (id, z, w) => ({ feature: { id, type: 'extrude', group: 'top_lid', at: [0, 0, z], depth: 2, shape: { kind: 'rect', w, h: w } } });
+  bench.answers = [[{ say: 'A box.' }, SIZES[0], block('box', 10), lid('cover', 10, 60), lid('rim', 12, 55), lid('knob', 14, 50)]];
+  await speak('It is a box with a lid.');
+  await dimsAre('60 mm', '60 mm', '16 mm');
+  await idle();
+  await wait(600);
+  const hiddenAre = (...ids) => until((want) => [...document.querySelectorAll('#steps li.off')].map((li) => li.dataset.step).join() === want, ids.join());
+  const says = (want) => until((w) => document.querySelector('#said').textContent.startsWith(w), want);
+  const click = async () => {
+    await bench.page.mouse.click(...(await spot()));
+    await markedAre('Knob width', 'Knob length', 'Knob depth');
+  };
+  const before = worded().length;
+  await click();
+  await speak('Hide this.');
+  await says('The top lid is hidden. Saved files leave it out');
+  await hiddenAre('cover', 'rim', 'knob');
+  await bench.page.click('#undo');
+  await hiddenAre();
+  await dimsAre('60 mm', '60 mm', '16 mm');
+  await wait(600);
+  await click();
+  await speak('Show only this.');
+  await says('Only the top lid is shown.');
+  await hiddenAre('box');
+  await speak('Show everything');
+  await hiddenAre();
+  await wait(1500);
+  assert.equal(worded().length, before, 'Claude was not asked');
+
+  await bench.page.mouse.click(...(await spot(true)));
+  await markedAre();
+  bench.answers = [[{ say: 'Which piece?' }]];
+  await speak('Hide this.');
+  await says('Which piece?');
+  await idle();
+  await hiddenAre();
+  assert.equal(worded().length, before + 1);
+  assert.match(worded().at(-1).prompt, /I hid the top lid myself|I hid everything except the top lid myself/);
+});
+
 test('a click on a step made with plain numbers says those, in mm and in inches', async () => {
   await bench.page.click('#new');
   const pin = { feature: { id: 'pin', label: 'Pin', type: 'cylinder', at: [0, 0, 10], d: 50.8, h: 12.7 } };

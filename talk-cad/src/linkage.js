@@ -11,7 +11,7 @@
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 //   { id, joints: [a, b], follows }    b stands where a table [[place of a, place of b], ...] says, as on a cam. See followed().
 
-import { applyLine, evaluate, formatSize, isFixed, jointAxis, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
+import { applyLine, evaluate, fastenedTo, formatSize, isFixed, jointAxis, movedByTie, paramsUsed, scopeOf, tableOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -373,11 +373,19 @@ function sizesIn(x, part) {
   return sizes.length ? `, with ${sizes.join(', ')}` : '';
 }
 
-function problemsOf(part, linkage) {
+// The joints that move a body, their own or one fastened to it. The others are helpers, such as for a rod with ball ends,
+// which turns two ways at one point: nobody moves those by themselves.
+function joinedBodies({ joints = [], features = [] }) {
+  const moved = new Set(features.filter((f) => !f.off).map((f) => fastenedTo(joints, f.group)));
+  return joints.filter((j) => !isFixed(j) && moved.has(j.group)).map((j) => j.id);
+}
+
+function problemsOf(part, linkage, bodied) {
   const { joints, ties } = linkage;
   try {
     const mechanism = sizedLinkage(part, linkage);
-    return driversOf(mechanism).flatMap(({ id }) => {
+    const real = mechanism.joints.filter((j) => bodied.includes(j.id));
+    return driversOf(mechanism, real.length ? real : mechanism.joints).flatMap(({ id }) => {
       const text = shortfall(mechanism, id);
       return text ? [{ id, level: 'warning', text }] : [];
     });
@@ -395,8 +403,9 @@ export function linkageProblems(part) {
   if (!part.ties?.length) return [];
   const joints = part.joints?.map(({ now, ...joint }) => joint);
   const sizes = [...(joints ?? []), ...part.ties].flatMap((x) => [...paramsUsed(x, part)]);
-  const key = JSON.stringify([joints, part.ties, [...new Set(sizes)].map((name) => [name, part.params[name].value, part.params[name].unit])]);
-  if (key !== last.key) last = { key, problems: linkagesOf(part).flatMap((one) => problemsOf(part, one)) };
+  const bodied = joinedBodies(part);
+  const key = JSON.stringify([joints, part.ties, bodied, [...new Set(sizes)].map((name) => [name, part.params[name].value, part.params[name].unit])]);
+  if (key !== last.key) last = { key, problems: linkagesOf(part).flatMap((one) => problemsOf(part, one, bodied)) };
   return last.problems;
 }
 

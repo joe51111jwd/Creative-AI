@@ -629,6 +629,53 @@ test('problems_of_one_linkage_leave_the_others_out_of_it', () => {
   assert.deepEqual(linkageProblems(both).map((p) => p.id), ['crank_turn']);
 });
 
+// A horn that pushes a flap by a rod with ball ends: the rod turns on a group without a body, for the second way it can tilt.
+const ballRod = (reach = 30) => {
+  const turn = (id, group, axis, at, more) => ({ id, group, axis, at, min: -180, max: 180, now: 0, ...more });
+  const body = (group) => ({ id: `${group}_body`, type: 'box', group, at: [0, 0, 0], size: [5, 5, 5] });
+  return {
+    params: {},
+    features: ['base', 'horn', 'rod', 'flap'].map(body),
+    joints: [
+      turn('horn_turn', 'horn', '+Z', [0, 0, 10], { on: 'base', min: -reach, max: reach }),
+      turn('sw1', 'swivel', '+Y', [20, 0, 10], { on: 'horn' }),
+      turn('sw2', 'rod', '+Z', [20, 0, 10], { on: 'swivel' }),
+      turn('flap_turn', 'flap', '+X', [60, 0, 60], { on: 'base' }),
+    ],
+    ties: [{ id: 'ball', groups: ['rod', 'flap'], at: [60, 30, 10] }],
+  };
+};
+
+test('problems_leave_out_the_helper_joint_of_a_rod_with_ball_ends', () => {
+  const part = ballRod(40);
+  const made = mechanismOf(part);
+  const start = drive(made, still(made), 'horn_turn', -30);
+  assert.deepEqual([start.stuck, drive(made, start.values, 'horn_turn', 30).stuck], [null, null]);
+  assert.deepEqual(linkageProblems(part), []);
+});
+
+test('problems_of_a_rod_with_ball_ends_still_name_the_horn_that_is_allowed_too_much', () => {
+  assert.deepEqual(linkageProblems(ballRod(180)).map((p) => p.id), ['horn_turn']);
+});
+
+test('problems_name_a_joint_without_a_body_once_it_gets_one', () => {
+  const part = ballRod();
+  const ids = () => linkageProblems(part).map((p) => p.id);
+  assert.deepEqual(ids(), []);
+  const block = { id: 'block', type: 'box', group: 'swivel', at: [0, 0, 0], size: [5, 5, 5] };
+  part.features.push(block);
+  assert.deepEqual(ids(), ['sw1']);
+  block.off = true;
+  assert.deepEqual(ids(), []);
+  part.features.push({ ...block, group: 'cap', off: false });
+  part.joints.push({ id: 'cap_fix', group: 'cap', on: 'swivel', type: 'fixed' });
+  assert.deepEqual(ids(), ['sw1'], 'a body fastened to it counts');
+});
+
+test('problems_of_a_linkage_without_any_body_are_told_as_before', () => {
+  assert.deepEqual(linkageProblems({ ...ballRod(), features: [] }).map((p) => p.id), ['sw1']);
+});
+
 test('problems_are_worked_out_again_only_when_joints_ties_or_their_sizes_change', () => {
   const part = locking();
   const first = linkageProblems(part);

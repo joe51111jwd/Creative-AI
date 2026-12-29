@@ -1,3 +1,21 @@
+const CLEAR = 1.5; // how many times more a side must face the camera than the next one
+
+// The side of the part a shot looks at, or null when it shows two about equally.
+// Turns the way to the camera back by `rot`, which scripts/photo.html applies as Rx * Ry * Rz.
+export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
+  const way = eye.map((v, k) => v - look[k]);
+  for (const [k, deg] of rot.entries()) {
+    const [a, b] = [(k + 1) % 3, (k + 2) % 3];
+    const [cos, sin] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    [way[a], way[b]] = [cos * way[a] + sin * way[b], cos * way[b] - sin * way[a]];
+  }
+  const [x, y, z] = way;
+  const [most, next] = [[x > 0 ? 'right' : 'left', x], [y > 0 ? 'back' : 'front', y], [z > 0 ? 'top' : 'bottom', z]]
+    .map(([side, v]) => ({ side, v: Math.abs(v) }))
+    .sort((p, q) => q.v - p.v);
+  return most.v >= CLEAR * next.v ? most.side : null;
+}
+
 const P = (features) => ({ name: 'truth', params: {}, notes: [], features });
 
 export const CASES = [

@@ -22,7 +22,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether, toStudy } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, centerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { TO_TRY, sayingsFor } from './sayings.js';
@@ -167,6 +167,7 @@ let justSaid = null; // the last sentence, with the part from when it was said, 
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const CORRECTING = 20000; // ms in which "no, 4 mm" or "a bit more" is about the size changed last
 let resized = null; // the one size the last sentence changed on the spot, which way and by how much, and the model and undo step from then
+let viewMoved = 0; // when the last sentence turned or zoomed the view, or 0 when it did not
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let removed = null; // the last of those, while it can be brought back, and what was known of it
 let adding = 0; // photos still being opened, which are asked about together
@@ -1389,6 +1390,8 @@ const meansView = () => !claudeAsks() && !camera.live;
 
 // Marks a command that at most changes how the part is shown, so the example stays on screen for it.
 const viewOnly = (run) => Object.assign((m, via) => run(m, via), { viewOnly: true });
+// Marks one that turns or zooms the view, so that "center it" right after it is about the view too.
+const movesView = (run) => Object.assign(viewOnly(run), { movesView: true });
 // Marks a command that takes back, puts back, hides or shows what is on screen, so it works on the example too.
 const onScreen = (run) => Object.assign((m, via) => run(m, via), { onScreen: true });
 
@@ -1398,6 +1401,12 @@ const isPlaying = (m, alone) => Boolean(player) && (alone || !ONLY_ALONE.test(m[
 
 // Not when the part or a step is called something like it, as a step "Exploded view" or a part "Chess pieces": then that may be meant.
 const meansAllPieces = ([words]) => viewer.pieces > 1 && !isNameIn(/exploded view|pieces|model/.exec(words)?.[0] ?? words, s.part);
+
+// Not when the part has a screen of its own, or Claude has just asked about one: then "fit the screen" may be about that.
+const meansScreen = (words) => !words.includes('screen') || (!isNameIn('screen', s.part) && !(claudeAsks() && /\bscreen/i.test(s.ask.text)));
+
+// "Center it" may also mean a hole, or the spot they clicked on.
+const centersView = () => Date.now() - viewMoved <= CORRECTING && meansView() && clickedStep() === null;
 
 // What is said, what it does, and when it counts, if not always. `alone` is false at the start of a longer sentence.
 // These also count at the start of a longer sentence.
@@ -1415,8 +1424,9 @@ const COMMANDS = [
   [/^bring (?:everything back|back everything)$/, onScreen(() => returnPieces(s.part.features, viewer.out)), () => viewer.out.length > 0 || s.part.features.some((f) => f.off)],
   [{ exec: (words, text) => piecesBrought(words, text, canReturn) }, onScreen((names) => returnPieces(allNamed(names), liftedNamed(names), names))],
   [{ exec: (words, text) => piecesBrought(words, text, (names) => removedBefore(names) !== null) }, onScreen(returnNamed)],
-  [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, viewOnly(turnView)],
-  [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, viewOnly((m) => zoomView(m[0]))],
+  [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, movesView(turnView)],
+  [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, movesView((m) => zoomView(m[0]))],
+  [{ exec: (words) => fitAsked(words) && words }, movesView(() => viewer.fit()), meansScreen],
   [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],
   [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],
   [/^((take|pull) (it )?apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
@@ -1443,8 +1453,8 @@ const COMMANDS = [
     stopPlay(); // the angle is added to where the pieces are on screen
     swingPartly(turnedTo(words, s.part));
   }],
-  [{ exec: turnAsked }, viewOnly(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
-  [{ exec: overAsked }, viewOnly(turnView), meansView],
+  [{ exec: turnAsked }, movesView(({ around, down }) => viewer.turnBy(around, down)), meansView], // after "turn it to the left", which is a side, and after the joints
+  [{ exec: overAsked }, movesView(turnView), meansView],
   [/^(show (me )?(how it (works|moves)|it moving|the animation)|how does it (work|move)|play (it|the (animation|movement))|start the (animation|movement)|animate (it|the model)|make it move|let it run)$/, () => (player && !player.groups) || startPlay(), (m, alone) => Boolean(round) && (alone || !ONLY_ALONE.test(m[0]))],
   [{ exec: playAsked }, playAlone, () => Boolean(round)],
   [/^(stop( it| playing| moving)?|pause( it)?|(stop|pause) the (animation|movement)|hold it there)$/, stopPlay, isPlaying],
@@ -1508,9 +1518,10 @@ const WHOLE_COMMANDS = [
   [pieces(/^(?:remove|delete|get rid of|take out) all (?:of )?the /, (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
   [/^(?:remove|delete|get rid of) this$/, removeClicked, () => clickedStep() !== null && removalOf([clickedStep()], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".
-  [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, viewOnly(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
+  [{ exec: (words) => (/^from /.test(words) ? viewAsked(words) : null) }, movesView(turnView), () => !claudeAsks() || !/\b(?:from|where|which)\b/i.test(s.ask.text)],
   // The names on the buttons under the 3D view. "Right" is on none of them, and mostly means yes.
-  [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, viewOnly(turnView), meansView],
+  [{ exec: (words) => (/^(front|back|top|bottom|left|side|3[- ]?d)$/.test(words) ? viewAsked(`${words} view`) : null) }, movesView(turnView), meansView],
+  [{ exec: (words) => centerAsked(words) && words }, movesView(() => viewer.fit()), centersView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   [ASKS_SAYINGS, () => showSayings(true)],
   [ASKS_CHECK, () => ask('check'), ownModel],
@@ -1544,7 +1555,7 @@ function commandIn(text, commands, alone = true) {
     const said = asOpenOrClose(words, s.part);
     for (const [pattern, run, when] of commands) {
       const m = pattern.exec(said, text); // a name is taken from the text, with its capitals
-      if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };
+      if (m && (!when || when(m, alone))) return { words, viewOnly: Boolean(run?.viewOnly), movesView: Boolean(run?.movesView), onScreen: Boolean(run?.onScreen), run: (via) => run(m, via) };
     }
   }
   return null;
@@ -1591,7 +1602,7 @@ function commandAfter(text) {
 // While it still plays, only the view can be changed.
 function keepsExample(text) {
   const { command, rest } = splitCommand(text);
-  return Boolean(command?.viewOnly || (command?.onScreen && mode === 'idle')) && (rest === null || keepsExample(rest));
+  return Boolean(command?.viewOnly || (command?.onScreen && mode === 'idle')) && (rest === null || keepsExample(rest) || (command.movesView && centerAsked(plainWords(rest))));
 }
 
 // Whether all of a sentence changes known sizes of the example on screen or moves a step of it, which needs no part of their own.
@@ -1631,6 +1642,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
   const { command, rest } = splitCommand(text);
+  if (!filler) viewMoved = command?.movesView ? Date.now() : 0;
   if (!filler) whichFile = 0; // answered, or they went on to something else
   if (command) {
     why = trace('command', { text: command.words }, why);

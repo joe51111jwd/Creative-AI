@@ -481,6 +481,13 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     hold();
   }
 
+  // Shows the whole part, or all of a movement the view was fitted around, from the direction it is seen from.
+  function fit() {
+    if (!box) return;
+    fitTo(room ?? seen(), null, false);
+    hold();
+  }
+
   // The person turns it to a named view themselves.
   function turn(name) {
     look(name);
@@ -968,7 +975,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   return {
-    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, sheet, movie, setInside, setApart, putBack,
+    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, fit, sheet, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

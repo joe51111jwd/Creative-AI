@@ -181,6 +181,15 @@ export function turnAsked(plain) {
   return { around: side === 'left' ? far : -far, down: 0 };
 }
 
+const ON_SCREEN = '(?:on|in) the (?:screen|view)';
+const FIT_ASKED = new RegExp(`^(?:zoom to fit|fit (?:(?:it|the (?:whole )?model) ${ON_SCREEN}|the screen)|zoom (?:all the way out|out all the way)|cent(?:er|re) (?:the view|(?:it|the (?:whole )?model) ${ON_SCREEN}))$`);
+
+// Whether a whole sentence, in plain words, asks to see all of the model from where it is seen now.
+export const fitAsked = (plain) => FIT_ASKED.test(tidy(plain));
+
+// The same for "center it", which means the view only when nothing else can be meant, as it may be a hole.
+export const centerAsked = (plain) => /^cent(?:er|re) it$/.test(tidy(plain));
+
 // Whether a whole sentence, in plain words, asks to see the model cut open.
 export function insideAsked(plain, name = '') {
   return INSIDE_ASKED.some((pattern) => {

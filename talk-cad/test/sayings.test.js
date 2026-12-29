@@ -16,15 +16,15 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [] }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0 }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile,
+    ...model, ...sides, asksLast, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
-    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy') },
+    viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy'), fit: () => called.push('fit') },
     rec: { mark: () => called.push('mark') },
     recorder: { on: recording },
     mode,
@@ -267,6 +267,25 @@ test('several pieces are hidden, shown or removed in one sentence, or none when 
   assert.deepEqual(splits('Hide the lid and zoom in'), ['hide the lid', 'zoom in']);
   assert.deepEqual(splits('Hide the lid and make it wider'), ['hide the lid', 'make it wider']);
   assert.deepEqual(splits('Hide the lid and the spring and show me the back'), ['hide the lid and the spring', 'show me the back']);
+});
+
+test('"zoom to fit" and its like show the whole model, and "center it" only right after the view was turned or zoomed', () => {
+  const state = STATES[0];
+  const { runs, commandIn } = appWith(state);
+  for (const words of ['Zoom to fit.', 'fit it on the screen', 'Fit the screen', 'fit the model on the screen', 'zoom all the way out', 'okay, zoom out all the way please', 'center the view', 'centre the view', 'center the model on the screen']) {
+    assert.equal(runs(words), 'fit', words);
+    assert.ok(commandIn(words).viewOnly, words);
+  }
+  for (const words of ['center it', 'center the hole', 'fit the lid', 'make it fit the screen', 'zoom to fit the hole']) assert.equal(runs(words), false, words);
+  const phone = { ...state, part: partWith([body, { ...body, id: 'screen' }]) };
+  assert.equal(commandsWith(phone)('fit the screen'), false, 'the part has a screen');
+  assert.equal(commandsWith({ ...state, asks: 'What should the screen do?' })('fit the screen'), false, 'an answer');
+
+  const after = { ...state, viewMoved: Date.now() };
+  assert.equal(commandsWith(after)('Center it.'), 'fit');
+  for (const more of [{ viewMoved: Date.now() - 60000 }, { clicked: 'body' }, { asks: 'Where should the hole go?' }, { mode: 'live', live: true }]) assert.equal(commandsWith({ ...after, ...more })('center it'), false, JSON.stringify(more));
+  for (const words of ['zoom in', 'show me the back', 'turn it a bit to the right', 'zoom to fit']) assert.ok(commandIn(words).movesView, words);
+  assert.ok(!commandIn('show me the inside').movesView);
 });
 
 test('one piece is shown alone by its name, or as the one named last', () => {

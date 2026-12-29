@@ -84,6 +84,45 @@ test('"flip it over" shows the bottom, and the top the next time, without a requ
   assert.equal(bench.asked.length, 0);
 });
 
+test('"zoom to fit" shows the whole model again from the same direction, and so does "center it" right after a zoom', async () => {
+  await bench.page.evaluate(async () => {
+    const { Vector3 } = await import('/vendor/three.js');
+    const { project } = Vector3.prototype;
+    Vector3.prototype.project = function (camera) {
+      window.eye = camera;
+      return project.call(this, camera);
+    };
+  });
+  // Which way it looks, and how far from the middle the outermost corner of the model is: 1 is the edge of the pane.
+  const look = async () => {
+    await settled();
+    return bench.page.evaluate(async () => {
+      const { Vector3 } = await import('/vendor/three.js');
+      const { eye } = window;
+      const corners = [-20, 20].flatMap((x) => [-10, 10].flatMap((y) => [0, 9].map((z) => new Vector3(x, y, z).project(eye))));
+      return { way: eye.getWorldDirection(new Vector3()).toArray(), reach: Math.max(...corners.flatMap(({ x, y }) => [Math.abs(x), Math.abs(y)])) };
+    });
+  };
+  await press('Front');
+  await settled();
+  await type('turn it right 30 degrees');
+  await look();
+  const { way } = await look();
+  for (const words of ['zoom to fit', 'center it']) {
+    await type('zoom in more');
+    await type('zoom in more');
+    const close = await look();
+    assert.ok(close.reach > 1, `zoomed in, the model reaches past the pane: ${close.reach}`);
+    await type(words);
+    const whole = await look();
+    assert.ok(whole.reach < 1 && whole.reach > 0.5, `${words}: the whole model is in view: ${whole.reach}`);
+    assert.ok(whole.way.every((v, i) => Math.abs(v - way[i]) < 1e-3), `${words}: ${whole.way} is not ${way}`);
+  }
+  await wait(1500); // longer than it waits before asking about words
+  await idle();
+  assert.equal(bench.asked.length, 0);
+});
+
 test('"turn the crank 90 degrees" still turns the crank', async () => {
   await type('turn the crank 90 degrees');
   await until(() => !document.querySelector('#undo').disabled);

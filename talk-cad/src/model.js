@@ -5382,6 +5382,130 @@ export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, quest
   return { name, steps: steps.map((f) => ({ ...f, at: movedAt(f.at ?? [0, 0, 0], k, by) })), value, unit, way: before ?? after };
 }
 
+// ---------- how many copies a step has ----------
+
+// "There should be 6 feet" as "there should be 6 feet_", so that readSizes() takes no name of a step for a unit.
+const withoutUnits = (text) => words(text).map((t) => (Object.hasOwn(UNIT_WORDS, t) ? `${t}_` : t)).join(' ');
+const MANY_INSTEAD = new RegExp(`^(?:make|make it|make that|there should be|${WISHES}) # (?<thing>.+) instead of #$`);
+const ASKS_LENGTH = /\b(?:long|wide|high|tall|deep|thick|big|large|far|size|length|width|height|depth|thickness|diameter)\b/;
+
+// The count that a sentence asks for, or null: { thing, to } for a new one, with `was` in "four feet instead of six", or { thing, by } for "two more feet".
+function countAsked(spoken, question) {
+  if (/\?\s*$/.test(spoken)) return null;
+  const { words: w, sizes } = readSizes(withoutUnits(withoutStart(plainWords(spoken), question)));
+  if (!sizes.length || sizes.length > 2 || sizes.some(({ value, unit }) => unit || !Number.isInteger(value))) return null;
+  const numberAt = new Map(sizes.map((size) => [size.from, size]));
+  const sentence = bareSentence(w.flatMap((t, i) => (numberAt.has(i) ? ['#'] : sizes.some(({ from, to }) => i > from && i < to) ? [] : [t])).map((t) => t.replace(/_$/, '')));
+  const [{ value }, second] = sizes;
+  if (second) {
+    const { thing } = MANY_INSTEAD.exec(sentence)?.groups ?? {};
+    return thing ? { thing, to: value, was: second.value } : null;
+  }
+  const { more, less } = COUNT_BY.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  if (more ?? less) return { thing: more ?? less, by: more ? value : -value };
+  const { thing } = (!sentence.startsWith('#') && HOW_MANY.exec(sentence)?.groups) || {}; // a bare "6 feet" may be a length
+  if (!thing || (Object.hasOwn(UNIT_WORDS, thing) && ASKS_LENGTH.test(plain(question)))) return null;
+  return { thing, to: value };
+}
+
+// The one step whose id or label ends in these words, or null when another one of its kind has them in its name too. The "Foot holes" are no feet.
+function stepCounted(thing, part) {
+  const said = pieceWords(thing);
+  const namesOf = (f) => [f.id, f.label ?? ''].map((name) => plain(name.replace(/\d+/g, ' ')).split(' '));
+  const endsSo = (own) => own.length >= said.length && said.every((t, i) => sameButPlural(own.at(i - said.length), t));
+  const has = (own) => said.every((t) => own.some((other) => sameButPlural(other, t)));
+  const [step, ...more] = said.length ? part.features.filter((f) => namesOf(f).some(endsSo)) : [];
+  if (!step || more.length) return null;
+  const alike = part.features.some((f) => f !== step && cutsAway(f) === cutsAway(step) && [...namesOf(f), [f.type]].some(has));
+  return alike ? null : step;
+}
+
+// The count of a step that is repeated once, round a full circle or in a row, when it is a plain number, or else null.
+function plainCount(f, scope) {
+  const [rep, ...more] = [f.repeat ?? []].flat();
+  const { count } = rep?.linear ?? rep?.circle ?? {};
+  if (more.length || spotsOf(f).length > 1 || !Number.isInteger(count)) return null;
+  return rep.circle && Math.abs(evaluate(rep.circle.angle ?? 360, scope) - 360) > 1e-6 ? null : count;
+}
+
+function withCount(f, count) {
+  const again = (rep) => (rep.linear ? { ...rep, linear: { ...rep.linear, count } } : { ...rep, circle: { ...rep.circle, count } });
+  return { ...f, repeat: Array.isArray(f.repeat) ? f.repeat.map(again) : again(f.repeat) };
+}
+
+// The other steps cut at each copy of `step`, such as the screw holes through the feet, which need the same count.
+// Null when something else is repeated there, or when the cuts would not follow the copies.
+function cutsAtCopies(step, count, part, scope) {
+  const spots = (f) => {
+    try {
+      return standsAt(f, scope) ?? [];
+    } catch {
+      return []; // a size it uses is not there; the engine reports it
+    }
+  };
+  const [now, next] = [step, withCount(step, count)].map(spots);
+  if (!now.length || !next.length) return null;
+  const size = sizesAcross(step, scope);
+  const across = size.across.filter((v) => v !== undefined);
+  const reach = across.length ? Math.max(...across) / 2 : 1;
+  // Something of another height that only passes over a copy is not at it. A cut right through has no height.
+  const reachAlong = (f) => (f.depth === 'through' || step.depth === 'through' ? Infinity : ((size.long ?? Infinity) + (sizesAcross(f, scope).long ?? Infinity)) / 2 + 1);
+  const isAt = (f) => {
+    const far = reachAlong(f);
+    return (a, b) => {
+      const apart = a.mid.map((v, k) => v - b.mid[k]);
+      const along = dot(apart, b.dir);
+      return Math.abs(along) <= far && Math.hypot(...apart.map((v, k) => v - along * b.dir[k])) <= reach;
+    };
+  };
+  const follow = (f, copies) => {
+    const theirs = spots(f);
+    return theirs.length === copies.length && theirs.every((spot, i) => isAt(f)(spot, copies[i]));
+  };
+  const there = part.features.filter((f) => {
+    const theirs = f === step || f.off ? [] : spots(f);
+    return theirs.length > 1 && theirs.some((spot) => now.some((copy) => isAt(f)(spot, copy)));
+  });
+  const fits = (f) => cutsAway(f) && plainCount(f, scope) !== null && follow(f, now) && follow(withCount(f, count), next);
+  return there.every(fits) ? there : null;
+}
+
+// What "there should be 6 feet", "make four feet instead of six" or "add two more feet" does to a step that is repeated round a full circle, which
+// stays full, or in a row, which keeps its spacing: { name, count, steps: as they are after it, along: the names of the cuts that go with it }.
+// Null when it is not clear which step is meant, when it has no plain count or has that many already, and when more would have to change.
+// After a yes or no `question` a "yeah" is its answer, see withoutStart(). After one for a length, "make it 6 feet" gives that.
+export function stepsCounted(spoken, part, question = '') {
+  const asked = countAsked(spoken, question);
+  const step = asked && !countsOf(asked.thing, part) ? stepCounted(asked.thing, part) : null;
+  if (!step || step.off) return null;
+  const inOther = (f) => step.group && f.group !== step.group && groupsIn(f).includes(step.group); // a copy of the whole piece has them too
+  if (part.features.some((f) => inOther(f) || ((f.group ?? '') === (step.group ?? '') && [f.edges ?? []].flat().some((e) => e?.near)))) return null;
+  try {
+    const scope = scopeOf(part);
+    const now = plainCount(step, scope);
+    const count = asked.to ?? now + asked.by;
+    if (now === null || count < 1 || count === now || (asked.was ?? now) !== now) return null;
+    const cuts = cutsAtCopies(step, count, part, scope);
+    return cuts && { name: pieceWords(asked.thing).join(' '), count, steps: [step, ...cuts].map((f) => withCount(f, count)), along: cuts.map((f) => plain(f.label || f.id)) };
+  } catch {
+    return null; // a place or size that can't be read
+  }
+}
+
+// "Six feet", "One foot", "24 ribs".
+function manySaid(count, name) {
+  const all = name.split(' ');
+  const last = all.pop();
+  const [single] = Object.entries(IRREGULAR).find(([, many]) => many === last) ?? [isPlural(last) ? last.replace(/ies$/, 'y').replace(/(?<=[sxz]|ch|sh)es$|(?<=[^y])s$/, '') : last];
+  return [count <= 12 ? Object.keys(ONES)[count] : count, ...all, count === 1 ? single : plural(single)].join(' ');
+}
+
+export function countedSaid({ name, count, along }) {
+  const said = [name, ...along].map((thing) => manySaid(count, thing));
+  const list = said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : said[0];
+  return `${list[0].toUpperCase()}${list.slice(1)} now.`;
+}
+
 // Whether `steps`, as stepsMoved() gives them, stand anywhere else than now. The same place can be written in two ways, as "w/2" and "w - w/2".
 export function reallyMoves(steps, part) {
   const scope = scopeOf(part);

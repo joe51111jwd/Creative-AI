@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -8631,6 +8631,70 @@ test('a thing and a number change its thickness at once only when no other size 
   }
   assert.deepEqual(editsOf(stapler)('make the base 60 mm wide'), [['base_w', 60]]);
   assert.deepEqual(quickEdits('the base is 25 mm', stapler, 'mm', ['base_h'])?.map((l) => [l.param, l.value]), [['base_h', 25]], 'Claude asked for the thickness');
+});
+
+test('"there should be 6 feet" gives a step that is repeated another count at once', () => {
+  const around = (count, more) => ({ circle: { count, axis: 'Z', center: [0, 0, 0], ...more } });
+  const inRow = (count, step = [12, 0, 0]) => ({ linear: { count, step, centered: true } });
+  const partOf = (features, params = {}) => ({ ...emptyPart(), params, features });
+  const read = (part, said, question) => {
+    const kept = structuredClone(part);
+    const found = stepsCounted(said, part, question);
+    assert.deepEqual(part, kept, 'the part itself stays');
+    return found && [found.steps.map((f) => [f.id, [f.repeat].flat()[0].linear?.count ?? [f.repeat].flat()[0].circle.count]), countedSaid(found)];
+  };
+
+  const feet = { id: 'feet', type: 'cylinder', at: [40, 0, 0], d: 16, h: 8, repeat: around(6, { angle: 360 }) };
+  const stool = partOf([{ id: 'seat', type: 'cylinder', at: [0, 0, 8], d: 100, h: 12 }, feet], { long: guess('Overall length', 100) });
+  for (const [said, count, answer] of [
+    ['There should be 4 feet.', 4, 'Four feet now.'],
+    ['make it 8 feet', 8, 'Eight feet now.'],
+    ['Make four feet instead of six.', 4, 'Four feet now.'],
+    ['no, I want five feet', 5, 'Five feet now.'],
+    ['Okay, add two more feet, please.', 8, 'Eight feet now.'],
+    ['one more foot', 7, 'Seven feet now.'],
+    ['remove five feet', 1, 'One foot now.'],
+    ['there should be twenty-four feet', 24, '24 feet now.'],
+  ]) assert.deepEqual(read(stool, said), [[['feet', count]], answer], said);
+  assert.deepEqual(stepsCounted('there should be 4 feet', stool).steps, [{ ...feet, repeat: around(4, { angle: 360 }) }], 'the circle stays full');
+  for (const said of ['make it 6 feet long', 'make it 6 feet wide', 'make it 8 feet 2 inches', '8 feet', 'make four feet instead of five', 'there are 6 feet', 'remove six feet', 'there should be 0 feet', 'there should be 4.5 feet', 'should there be 4 feet?', 'there should be 4 ribs', 'I want 4 rubber feet', 'I want 4 feet of wire']) assert.equal(read(stool, said), null, said);
+  assert.equal(read(stool, 'make it 8 feet', 'How long is the seat?'), null, 'an answer in feet');
+  assert.deepEqual(quickEdits('make it 6 feet long', stool)?.map((l) => [l.param, l.value, l.unit]), [['long', 72, 'in']]);
+  assert.equal(read(partOf([stool.features[0]]), 'make it 6 feet'), null, 'no feet, so it is the unit');
+
+  const ribs = { ...block('rib_1', [0, 0, 5], 3, 20, 10), label: 'Cooling ribs', repeat: [inRow(5)] };
+  const plate = partOf([block('plate', [0, 0, 0], 90, 40, 5), ribs]);
+  assert.deepEqual(read(plate, 'I want six ribs'), [[['rib_1', 6]], 'Six ribs now.']);
+  assert.deepEqual(read(plate, 'make it 3 cooling ribs'), [[['rib_1', 3]], 'Three cooling ribs now.']);
+  assert.deepEqual(stepsCounted('I want six ribs', plate).steps, [{ ...ribs, repeat: [inRow(6)] }], 'the spacing stays');
+
+  for (const [why, repeat, more] of [
+    ['a grid', [inRow(5), inRow(2, [0, 25, 0])]],
+    ['a mirrored row', [inRow(5), { mirror: 'Y' }]],
+    ['a list of places', undefined, { at: [[0, 0, 5], [12, 0, 5]] }],
+    ['a row at several places', inRow(5), { at: [[0, -10, 5], [0, 10, 5]] }],
+    ['a named count', inRow('n')],
+    ['a part of a circle', around(5, { angle: 90 })],
+    ['a hidden step', inRow(5), { off: true }],
+  ]) assert.equal(read(partOf([plate.features[0], { ...ribs, repeat, ...more }], { n: { ...guess('Fins', 5), unit: '' } }), 'I want six ribs'), null, why);
+  assert.equal(read(partOf([...plate.features, block('side_rib', [40, 0, 5], 3, 9, 10)]), 'I want six ribs'), null, 'two steps are called so');
+  assert.equal(read(partOf(plate.features, { n: { ...guess('Rib count', 5), unit: '' } }), 'I want six ribs'), null, 'a size has that count');
+});
+
+test('the holes through what is counted get the same count', () => {
+  const repeat = (count) => ({ circle: { count, axis: 'Z', angle: 360 } });
+  const base = { id: 'base', type: 'cylinder', at: [0, 0, 5], d: 110, h: 30 };
+  const feet = { id: 'feet', type: 'cylinder', at: [58, 0, 0], d: 18, h: 5, repeat: repeat(4) };
+  const holes = { id: 'foot_holes', type: 'hole', axis: '-Z', at: [58, 0, 5], d: 4.5, depth: 'through', repeat: repeat(4) };
+  const above = { id: 'arm_screws', type: 'hole', axis: '-Z', at: [[58, 0, 200], [30, 0, 200]], d: 3, depth: 4 };
+  const counted = (features, said = 'there should be 6 feet') => stepsCounted(said, { ...emptyPart(), features });
+  const both = counted([base, feet, holes, above]);
+  assert.deepEqual(both.steps, [{ ...feet, repeat: repeat(6) }, { ...holes, repeat: repeat(6) }]);
+  assert.equal(countedSaid(both), 'Six feet and six foot holes now.');
+  assert.equal(counted([base, feet, { ...holes, at: [30, 0, 5] }]).steps.length, 1, 'holes elsewhere stay');
+  assert.equal(counted([base, feet, holes], 'there should be 6 foot holes'), null, 'the feet would stay behind');
+  assert.equal(counted([base, feet, { ...holes, at: [[58, 0, 5], [0, 58, 5], [-58, 0, 5], [0, -58, 5]], repeat: undefined }]), null, 'holes in a list of places');
+  assert.equal(counted([base, feet, { ...feet, id: 'pads', at: [58, 0, -2], h: 2 }]), null, 'pads under the feet');
 });
 
 test('the wall of a box is not as wide as the box', () => {

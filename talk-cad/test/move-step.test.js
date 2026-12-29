@@ -55,4 +55,25 @@ test('"move the holes 5 mm to the left" moves them at once, and one Undo puts th
   assert.equal(wordsSent(), sent, 'none of it went to Claude');
 });
 
+test('"there should be 6 feet" changes how many there are at once, and one Undo brings the old count back', async () => {
+  await bench.page.reload();
+  await until(() => document.querySelectorAll('#steps li').length === 2);
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  const feet = { id: 'feet', type: 'cylinder', at: [15, 0, -5], d: 6, h: 6, repeat: { circle: { count: 4, axis: 'Z', angle: 360 } } };
+  bench.answers = [[{ feature: feet }, { say: 'It has four feet.' }]];
+  await speak('It stands on small round feet.');
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  await idle();
+  const [before, sent] = [await part(), wordsSent()];
+  await speak('There should be 6 feet.');
+  await saidIs('Six feet now.');
+  await idle();
+  assert.deepEqual((await part()).features, [...before.features.slice(0, 2), { ...before.features[2], repeat: { circle: { ...feet.repeat.circle, count: 6 } } }]);
+  await speak('Undo.');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.features[2].repeat.circle.count === 4);
+  assert.deepEqual(await part(), before);
+  assert.equal(wordsSent(), sent, 'none of it went to Claude');
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

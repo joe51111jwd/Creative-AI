@@ -7,6 +7,7 @@
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
+//   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
 // A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
 // is that wide whatever the gap, and what is wider than that sits in the material around it. An entry that is a function takes the "len" of the step.
 
@@ -14,7 +15,7 @@
 // body lies towards -X, with `end` mm of it on the other side.
 //   ears: { len: over both, under: from the bottom of the body to their underside, t }
 //   screws: { d, apart: from one ear to the other, across: between the two in one ear, 0 for a single one }
-function servo({ body: [len, wide, high], end, ears, screws, boss, shaft }) {
+function servo({ body: [len, wide, high], end, ears, screws, boss, shaft, weight, stall }) {
   const middle = end - len / 2;
   const block = (long, from, to) => [[middle - long / 2, -wide / 2, from], [middle + long / 2, wide / 2, to]];
   const beside = screws.across ? [-screws.across / 2, screws.across / 2] : [0];
@@ -28,6 +29,8 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft }) {
     ],
     screws: { d: screws.d, at: [-1, 1].flatMap((side) => beside.map((y) => [middle + (side * screws.apart) / 2, y])), from: -high, to: boss.h + shaft.h },
     shaft: shaft.d,
+    weight,
+    stall,
   };
 }
 
@@ -58,7 +61,7 @@ function horn({ sits, plate, t, hub, head, screws }) {
 // A stepper motor with its shaft along Z. "at" is the middle of its front face, where the boss and the shaft come out.
 //   flange: how thick the front is where nuts fit behind its corners, which are `notch` wide. Without it the body is a plain block.
 //   screws: { d, apart, deep }    shaft: { d, h: from the front face }
-function stepper({ wide, long, flange = long, notch, boss, shaft, screws }) {
+function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight }) {
   const block = (x, y, from, to) => ({ box: [[-x, -y, from], [x, y, to]], seat: true });
   const half = wide / 2;
   const behind = flange < long ? [[half, half - notch], [half - notch, half]].map(([x, y]) => block(x, y, -long, -flange)) : [];
@@ -72,6 +75,7 @@ function stepper({ wide, long, flange = long, notch, boss, shaft, screws }) {
     ],
     screws: { d: screws.d, clear: CLEAR[screws.d], at: apart.flatMap((x) => apart.map((y) => [x, y])), from: -screws.deep, to: shaft.h },
     shaft: shaft.d,
+    weight,
   };
 }
 
@@ -154,37 +158,45 @@ const PARTS = {
   // gives the body as 22.2 x 11.8, 32.2 over the ears and 16 to their underside, and
   // https://www.friendlywire.com/projects/ne555-servo-safe/SG90-datasheet.pdf 29 for the height with the shaft.
   // The other sizes have no number there: they are read off the drawing or usual for this servo, so measure yours.
+  // Both give 9 g and a stall torque of 1.8 kgf cm, at 4.8 V.
   'servo micro': servo({
     body: [22.2, 11.8, 22.5], end: 5.9, ears: { len: 32.2, under: 16, t: 2.5 },
     screws: { d: 2, apart: 27.8, across: 0 }, boss: { d: 11.6, h: 4 }, shaft: { d: 4.8, h: 2.5 },
+    weight: 9, stall: 1.8,
   }),
   // TowerPro MG996R. https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf gives the body as 40.7 long (40.3 in
   // the drawing), 20 wide and 36.6 high, 53.6 over the ears, 26.6 to their underside and 42.9 for the height with the shaft.
   // The other sizes are read off the drawing or usual for this servo. The screw holes are open at the ends of the ears, as drawn.
+  // It gives 55 g, and a stall torque of 9.4 kgf cm at 4.8 V and 11 at 6 V.
   'servo standard': servo({
     body: [40.7, 20, 36.6], end: 10.35, ears: { len: 53.6, under: 26.6, t: 2.6 },
     screws: { d: 4.4, apart: 49.5, across: 10 }, boss: { d: 17, h: 1.7 }, shaft: { d: 5.9, h: 4.6 },
+    weight: 55, stall: 9.4,
   }),
   // Stepper motors as Pololu sells them. NEMA sets the front only, and the same front comes with longer and shorter bodies.
   // The corners are square here and the flat side of the shaft is left out.
+  // The weights are those on https://www.pololu.com/product/1209, 2267 and 1476.
   // SY35ST36-1004A. https://www.pololu.com/file/0J689/SY35ST36-1004A.pdf
   'stepper nema14': stepper({
     wide: 35.2, long: 36, boss: { d: 22, h: 2 }, shaft: { d: 5, h: 21 }, screws: { d: 3, apart: 26, deep: 3.5 },
+    weight: 180,
   }),
   // SY42STH38-1684A. https://www.pololu.com/file/0J714/SY42STH38-1684A.pdf has no number for the height of the boss: 2 is usual.
   'stepper nema17': stepper({
     wide: 42.3, long: 38, boss: { d: 22, h: 2 }, shaft: { d: 5, h: 24 }, screws: { d: 3, apart: 31, deep: 4.5 },
+    weight: 285,
   }),
   // SY57STH41-1006A. https://www.pololu.com/file/0J627/SY57STH41-1006A.pdf rounds the shaft to 6.3: it is a quarter inch, says
   // https://www.pololu.com/product/1476. The width of the notches behind the corners is read off the drawing.
   'stepper nema23': stepper({
     wide: 56.4, long: 41, flange: 5, notch: 10, boss: { d: 38.1, h: 1.6 }, shaft: { d: 6.35, h: 20.6 }, screws: { d: 5, apart: 47.1, deep: 5 },
+    weight: 450,
   }),
   // DC gear motors. "at" is the middle of the shaft in the face the motor is mounted by.
   // N20 micro metal gear motor, all ratios but 1000:1, which is 3.5 longer. The size without an encoder, page 8 of
   // https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors_rev-6-2.pdf. The depth of the screw holes, which is the front plate,
   // and the start of the flat on the shaft are read off the drawing. The gearbox is a full block here, the motor has square
-  // corners, and the two terminals, which reach 0.6 further back, are left out.
+  // corners, and the two terminals, which reach 0.6 further back, are left out. The weight is that on https://www.pololu.com/product/1093.
   'gearmotor N20': {
     solids: [
       { box: [[-6, -5, -9], [6, 5, 0]], seat: true },
@@ -196,6 +208,7 @@ const PARTS = {
     hollows: [{ box: [[-2, 1, 1], [2, 2, 10]] }],
     screws: { d: 1.6, clear: CLEAR[1.6], at: [[-4.5, 0], [4.5, 0]], from: -0.8, to: 10 },
     shaft: 3,
+    weight: 9.5,
   },
   // Yellow TT motor, 1:48, as SparkFun sells it: DG01D. https://cdn.sparkfun.com/datasheets/Robotics/DG01D.pdf
   // "at" is on the face without the locating pin, and the motor lies towards -X. The clip that holds it stands out in front of that face.
@@ -358,4 +371,14 @@ export function boxAround({ solids }) {
     return box ?? [[...at.map((v, k) => v - half[k]), from], [...at.map((v, k) => v + half[k]), to]];
   });
   return [Math.min, Math.max].map((pick) => [0, 1, 2].map((k) => pick(...corners.map((c) => c[k]))));
+}
+
+/** About where the centre of the weight of a part is, as if its boxes and cylinders were all of one material. */
+export function middleOf({ solids }) {
+  const parts = solids.map(({ box, d, af, at, from, to }) => {
+    if (box) return { size: [0, 1, 2].reduce((all, k) => all * (box[1][k] - box[0][k]), 1), mid: box[0].map((v, k) => (v + box[1][k]) / 2) };
+    return { size: (to - from) * (af ? (af * af * Math.sqrt(3)) / 2 : (Math.PI * d * d) / 4), mid: [...at, (from + to) / 2] };
+  });
+  const whole = parts.reduce((sum, { size }) => sum + size, 0);
+  return [0, 1, 2].map((k) => parts.reduce((sum, { size, mid }) => sum + size * mid[k], 0) / whole);
 }

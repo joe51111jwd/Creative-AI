@@ -15,6 +15,7 @@ import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
+import { loadProblems } from './load.js';
 import { evaluate, isBought, isFixed, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { findPivots } from './pivot.js';
@@ -10916,6 +10917,15 @@ export function createKernel(r) {
     }
   }
 
+  // Finds the servos that are too weak for what their hinge carries. Weighing that is slow, so it is only done when there is such a servo.
+  function* findWeak(part) {
+    try {
+      return loadProblems(part, masses);
+    } catch {
+      return []; // a piece cannot be weighed, and the part itself is fine
+    }
+  }
+
   // Finds the pins that a hinge turns in a hole without room for it. What was bought has its real size, so its walls are left out.
   function* findNoRoom(groups, chains, told, part) {
     if (!part.joints?.length) return [];
@@ -11986,7 +11996,7 @@ export function createKernel(r) {
   // id of each step just before it is built, and `onRow` is called before several go in at once,
   // which `singly` rules out. With `later`, copies and letters that miss the part, parts
   // that stick out, groups that run through each other, springs without room, steps that add
-  // nothing, groups in several pieces, groups that nothing holds and hinges beside their pieces are not looked for, and `pieces` is left out:
+  // nothing, groups in several pieces, groups that nothing holds, hinges beside their pieces and servos that are too weak are not looked for, and `pieces` is left out:
   // check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
@@ -12203,6 +12213,14 @@ export function createKernel(r) {
       if (text) problems.push({ id: f.id, level: 'warning', text });
     }
     keep(chains, changed);
+    // An intersect that misses leaves a body with nothing in it, which cannot be measured.
+    for (const made of groups.values()) made.solid ??= made.body?.solids.length || made.body?.faces.length ? made.body : null;
+    const full = [...groups].filter(([group, made]) => (made.solid || made.springs.length) && !part.aside?.includes(group));
+    const printed = withoutBought(part);
+    masses = once(() => (printed === part ? massesOf(full) : besides(() => {
+      build(printed, { forFile: true });
+      return masses();
+    })));
     if (!forFile) {
       check = function* () {
         const told = new Set();
@@ -12218,6 +12236,7 @@ export function createKernel(r) {
           ...yield* findFloating(groups, part),
           ...yield* findAstray(groups, part),
           ...yield* findNoRoom(groups, chains, told, part),
+          ...yield* findWeak(part),
         ];
       };
     }
@@ -12225,9 +12244,6 @@ export function createKernel(r) {
     const { turn, joints } = turns(part, num, problems);
     const stretch = stretchSprings(groups, part.features, turn, problems);
     const turned = (group, s) => stretch.get(s)?.solid() ?? turn.get(group)?.move(s) ?? s;
-    // An intersect that misses leaves a body with nothing in it, which cannot be measured.
-    for (const made of groups.values()) made.solid ??= made.body?.solids.length || made.body?.faces.length ? made.body : null;
-    const full = [...groups].filter(([group, made]) => (made.solid || made.springs.length) && !part.aside?.includes(group));
     // Only the exports need the turned bodies, so they are not made before one asks.
     shown = once(() => {
       const bodies = full.map(([group, made]) => ({
@@ -12241,11 +12257,6 @@ export function createKernel(r) {
       const rest = full.map(([group, made]) => ({ group, made }));
       return { bodies, body: together([...solids, ...springs]), solid: together(solids), springs, rest, placed: joints };
     });
-    const printed = withoutBought(part);
-    masses = once(() => (printed === part ? massesOf(full) : besides(() => {
-      build(printed, { forFile: true });
-      return masses();
-    })));
     if (!full.length) return { empty: true, problems, ghosts: {} };
     if (forFile) return { empty: false, problems };
 

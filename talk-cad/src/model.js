@@ -6755,7 +6755,7 @@ export function weightAsked(plain, part) {
   return { name, group };
 }
 
-const PLA = 1.24 / 1000; // g per mm3
+export const PLA = 1.24 / 1000; // g per mm3
 const GRAMS_PER_OUNCE = 28.349523125;
 
 // What the bought parts in some steps, or in what those copy, are called together: "motors and screws". Empty when there are none.

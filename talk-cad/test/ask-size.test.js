@@ -55,6 +55,29 @@ test('a unit the page does not show gets an answer with no request, and "make it
   assert.equal(bench.asked.length + bench.quick.length, before);
 });
 
+test('a plain number of a step is told in the unit of the page, with no request', async () => {
+  const feet = { id: 'feet', type: 'cylinder', at: [20, 10, -5], d: 12.7, h: 5 };
+  const holes = { id: 'table_holes', type: 'hole', axis: '-Z', at: [-20, 0, 3], d: 4.5, depth: 'through' };
+  const part = { name: 'Stand', named: true, params: { wall: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'said' } }, features: [block, feet, holes], joints: [], notes: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await until(() => document.querySelectorAll('#steps li').length === 3);
+  const before = bench.asked.length + bench.quick.length;
+  await type('show it in millimetres');
+  for (const [words, answer] of [
+    ['How tall are the feet?', 'The feet height is 5 mm.'],
+    ['how big are the table holes', 'The table holes diameter is 4.5 mm.'],
+    ['what is the diameter of the feet in inches', 'The feet diameter is 1/2 in.'],
+  ]) {
+    await type(words);
+    await said(answer);
+  }
+  await type('show it in inches');
+  await type('how wide are the feet');
+  await said('The feet diameter is 1/2 in.');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+});
+
 test('a size of a part made from words alone was chosen', async () => {
   await type('show it in millimetres');
   await type('new part');

@@ -1220,6 +1220,17 @@ test('a question about a known size is answered on the page, also right after Cl
   assert.equal(commandsWith({ ...state, part: { ...state.part, features: [] } })('how thick is the wall'), false, 'there is no model yet');
 });
 
+test('a question about a plain number of a step is answered on the page, and an unclear one goes to Claude', () => {
+  const [state] = STATES;
+  const feet = { id: 'feet', type: 'cylinder', at: [8, 0, 0], d: 18, h: 5 };
+  const hole = { id: 'table_holes', type: 'hole', at: [8, 0, 5], d: 4.5, depth: 'through' };
+  const now = { ...state, part: partWith([body, feet, hole, { ...hole, id: 'side_holes', d: 3 }]) };
+  for (const words of ['How tall are the feet?', 'how big are the table holes', 'what is the diameter of the feet in inches']) assert.equal(commandsWith(now)(words), 'sayPlainSize', words);
+  for (const words of ['how big are the holes', 'how big are the feet', 'how tall are the feet and make them 8 mm']) assert.equal(commandsWith(now)(words), false, words);
+  assert.equal(commandsWith(now)('how thick is the wall'), 'sayKnownSize');
+  assert.equal(commandsWith({ ...now, example: true })('how tall are the feet'), false, 'the example is not their part');
+});
+
 test('asking for units switches them, or says which there are, unless the words may be an answer or belong to a size', () => {
   const [state] = STATES;
   const { runs, commandAfter } = appWith(state);

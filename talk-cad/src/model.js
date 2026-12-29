@@ -157,16 +157,18 @@ const shapeLabel = (f, key) => {
 
 const TOOTHED = { gear: ['teeth', 'module', 'od', 'h', 'bore', 'play'], rack: ['teeth', 'module', 'w', 'back', 'play'] };
 
-// The main dimensions of a step that are plain numbers, not named sizes or sums, the most telling first: [{ path, label, value, unit }].
-// They are in mm, and only a count has a `unit`, which is ''.
-export function plainSizes(feature) {
+// The main dimensions of a step, the most telling first: [{ path, label, value, unit }]. A `value` may also be the name of a size, a sum or "through".
+function mainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
   return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(TOOTHED[type] ?? ['d', 'h', 'depth', 't', 'r', 'roller']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
-    .filter(([, , value]) => Number.isFinite(value) && value > 0)
+    .filter(([, , value]) => (Number.isFinite(value) && value > 0) || typeof value === 'string')
     .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }
+
+// Those that are plain numbers, not named sizes or sums. They are in mm, and only a count has a `unit`, which is ''.
+export const plainSizes = (feature) => mainSizes(feature).filter(({ value }) => Number.isFinite(value));
 
 // The step with `value` in the field at `path`, or the step itself when it has no such field.
 function withField(step, path, value) {
@@ -6765,6 +6767,8 @@ function asQuestion(plain) {
   return asked.replace(/'s(?= )/g, (s, at) => (at === 'what'.length ? s : '')); // "the wall's thickness"
 }
 
+const firstGroups = (patterns, said) => patterns.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
+
 function sizeAskedIn(plain, part) {
   const said = asQuestion(plain);
   const many = HOW_MANY_ARE.exec(said)?.groups;
@@ -6772,7 +6776,7 @@ function sizeAskedIn(plain, part) {
     const counts = countsOf(many.piece, part);
     return counts?.length === 1 ? counts[0] : null;
   }
-  const asks = (patterns) => patterns.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
+  const asks = (patterns) => firstGroups(patterns, said);
   const [apart, away] = [asks(HOW_FAR_APART), asks(HOW_FAR_FROM_EDGE)];
   const lengths = apart ? spacingsOf(apart.thing, part, apart.centers) : away ? edgeDistancesOf(away.thing, away.sides.split(' ').filter(Boolean), part) : [];
   if (lengths.length) return lengths.length === 1 ? lengths[0] : null;
@@ -6786,6 +6790,64 @@ function sizeAskedIn(plain, part) {
   // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
   const inFull = meant[2].every((t) => isOverall(t) || named.some((other) => sameButPlural(other, t)));
   return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
+}
+
+// The one step on show that is called just this, "foot" for "feet" too. Null when another one may go by that name, as a "Large hole" or any step
+// of type "hole" does for "the hole".
+function stepCalled(name, part) {
+  const said = plain(name).split(' ');
+  const isSaid = (list) => list.length === said.length && list.every((t, i) => sameButPlural(t, said[i]));
+  const namesOf = (f) => [f.id, f.label].filter(Boolean);
+  const called = stepsNamed(name, part).length ? name : part.features.flatMap(namesOf).find((own) => isSaid(plain(own).split(' ')));
+  const steps = called ? stepsNamed(called, part) : [];
+  const mayBe = (own) => isSaid(plain(own).replace(/(?: \d+)+$/, '').split(' ').slice(-said.length));
+  return steps.length === 1 && !steps[0].off && !part.features.some((f) => f !== steps[0] && [...namesOf(f), f.type].some(mayBe)) ? steps[0] : null;
+}
+
+// The labels of mainSizes() that a kind of size may stand for, besides the one that is just that.
+const ALSO_CALLED = { thickness: [WALL, 'belt thickness'], height: ['letter height', 'bar height'], diameter: ['outer diameter'] };
+const isLabelled = (label, kind) => label === kind || Boolean(ALSO_CALLED[kind]?.includes(label));
+
+// Whether "how big" is about the diameter of a step.
+const isDrilled = (f) => f.type === 'hole' || (f.type === 'cylinder' && f.op === 'cut' && [f.id, f.label ?? ''].some((name) => /\bholes?\b/.test(plain(name))));
+
+// The main sizes of a step that "how tall", "how big" and so on may ask for.
+function sizesFor(word, f) {
+  const all = mainSizes(f);
+  if (word === 'big' || word === 'large') return isDrilled(f) ? all.filter(({ label }) => label === 'diameter') : all;
+  const goesIn = word === 'deep' && f.type === 'cylinder' && f.op === 'cut';
+  const kinds = goesIn ? ['height'] : TOO_MUCH[word];
+  const fits = all.filter(({ label }) => kinds.some((kind) => isLabelled(label, kind)));
+  // The "height" of a cylinder that lies down or leans is not how tall it stands.
+  const lies = !goesIn && kinds.includes('height') && (/[XY]/.test(f.axis) || f.rot);
+  return lies && fits.some(({ path }) => path.length === 1) ? [] : fits;
+}
+
+// The step and the kind of size in "diameter of the feet" and "feet diameter": the ways to split it that name a step.
+function stepAndKind(piece, part) {
+  const all = piece.split(' ');
+  const ways = all.slice(1).flatMap((_, i) => {
+    const [before, after] = [all.slice(0, i + 1), all.slice(i + 1)];
+    const behind = after[0] === 'of' ? [[after.slice(after[1] === 'the' ? 2 : 1), before]] : [];
+    return [...behind, [before, after]];
+  });
+  return ways.filter(([name]) => name.length).map(([name, kind]) => ({ f: stepCalled(name.join(' '), part), kind: kind.join(' ') })).filter(({ f }) => f);
+}
+
+// What a question such as "how tall are the feet" asks for when a step holds that size as a plain number: { step, label, value, unit }.
+// For when sizeAsked() finds no size with a name. Null for anything else, and when more than one step or size fits or the size is no plain number.
+export function plainSizeAsked(plain, part) {
+  const said = asQuestion(plain);
+  const big = firstGroups(HOW_BIG, said);
+  const { piece } = big ?? WHAT_IS.exec(said)?.groups ?? {};
+  if (!piece) return null;
+  const step = big && stepCalled(piece, part);
+  const fits = big
+    ? (step ? sizesFor(big.word ?? 'big', step).map((size) => ({ step, ...size })) : [])
+    : stepAndKind(piece, part).flatMap(({ f, kind }) => mainSizes(f).filter(({ label }) => isLabelled(label, kind)).map((size) => ({ step: f, ...size })));
+  const [found] = fits;
+  if (fits.length !== 1 || !Number.isFinite(found.value) || (found.step.d2 !== undefined && found.label === 'diameter')) return null; // a cone has two
+  return { step: found.step, label: found.label, value: found.value, unit: found.unit ?? 'mm' };
 }
 
 // What a whole sentence such as "how many feet are there" asks for when no size counts them: the `name` it gives them and the `count` that

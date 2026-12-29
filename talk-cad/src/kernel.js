@@ -10639,7 +10639,7 @@ export function createKernel(r) {
       outer: outer[i],
       walls: w,
       rim: closed ? null : edge[i],
-      wall: once(() => (closed ? w : w.cut(edge[i]))),
+      wall: once(() => (closed ? w : takeOut(w, edge[i], false))), // replicad's own cut works everything out twice
       space: spaceAt(i),
       rooms: once(() => spaceAt(i)().solids),
     }] : []));
@@ -10647,12 +10647,12 @@ export function createKernel(r) {
 
   // The solid as the later steps of its group leave it. Cuts only make it smaller, so its
   // first box holds for all of them, and a loose box at worst lets in a cut that misses.
-  const trim = (solid, later) => {
+  const trim = (solid, later, cut = (s, near) => combine(s, near, 'cut')) => {
     const box = once(() => looseBox(solid));
     return later.reduce((s, m) => {
       if (m.op === 'intersect') return m.solids().reduce((a, t) => a.intersect(t), s);
       const near = m.solids().filter((_, i) => overlap(box(), boxesOf(m)[i]));
-      return near.length ? combine(s, near, 'cut') : s;
+      return near.length ? cut(s, near) : s;
     }, solid);
   };
 
@@ -10744,6 +10744,13 @@ export function createKernel(r) {
     });
   }
 
+  // What a cut leaves of a small piece that is only looked at. Tidying up the faces, as combine() does, takes most of its time.
+  function quickCut(s, near) {
+    const covered = (edge) => near.some((t) => r.measureDistanceBetween(r.makeVertex(edge.pointAt(0.5).toTuple()), t) < TOL);
+    const isGood = (out) => (out.solids.length ? staysWithin(s, out) : s.edges.slice(0, LOOKS).every(covered));
+    return firstGood([() => takeOut(s, near, false)], isGood) ?? combine(s, near, 'cut');
+  }
+
   // It sticks out where a stretch of it inside the wall joins what is in the
   // space inside to what is outside. The later steps only take material away: what is
   // not in all three places before them is not after them either. What was found in each
@@ -10756,7 +10763,7 @@ export function createKernel(r) {
     const inside = pieces(sharedPart(solid, body.space()));
     if (!inside.length) return false;
     const left = (list, cuts) => list.flatMap((s) => {
-      const rest = trim(s, cuts);
+      const rest = trim(s, cuts, quickCut);
       return rest === s ? [s] : pieces(rest);
     });
     const within = left(left(sunk, body.later), later);
@@ -10995,6 +11002,32 @@ export function createKernel(r) {
   const DEPTHS = 8;
   const CLOSE = 0.07;
 
+  // The stretches of thin lines that lie in a body. Cutting them with all of a detailed body is slow, so they are
+  // split where they meet the faces near them, and one point tells for each stretch whether it lies inside.
+  function linesIn(lines, body) {
+    const oc = r.getOC();
+    const room = looseBox(lines);
+    const [from, tools, splitter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc.BRepAlgoAPI_Splitter()];
+    try {
+      const near = body.solids.flatMap((s) => s.faces).filter((face) => overlap(looseBox(face), room));
+      for (const { wrapped } of near) tools.Append(wrapped);
+      let split = lines;
+      if (near.length) {
+        from.Append(lines.wrapped);
+        splitter.SetArguments(from);
+        splitter.SetTools(tools);
+        splitter.Build();
+        split = r.cast(splitter.Shape());
+        const long = r.measureLength(lines);
+        if (!(Math.abs(r.measureLength(split) - long) < long * 1e-5)) return lines.intersect(body, { simplify: false });
+      }
+      const inside = (p) => holdsPoint(meshOf(body), p) ?? body.solids.some((s) => r.measureDistanceBetween(r.makeVertex(p), s) < TOL);
+      return r.makeCompound(split.edges.filter((edge) => inside(edge.pointAt(0.5).toTuple())).map((edge) => edge.clone()));
+    } finally {
+      [splitter, from, tools].forEach((x) => x.delete());
+    }
+  }
+
   // The id of the step whose solid the sleeve lies in, or null when it has room.
   function solidAround(sleeve, lines, groups, made) {
     const bulk = (list) => list.reduce((sum, s) => sum + r.measureVolume(s), 0);
@@ -11004,7 +11037,7 @@ export function createKernel(r) {
     const common = (a, b) => a.intersect(b, { simplify: false });
     // How long the lines still are when the steps `later` have cut them.
     const left = (some, later) => (r.measureLength(some) > TOL ? r.measureLength(trim(some, later)) : 0);
-    const inside = new Map(near.map(({ group, body }) => [group, common(lines, body)]));
+    const inside = new Map(near.map(({ group, body }) => [group, linesIn(lines, body)]));
     const share = [...inside.values()].reduce((sum, s) => sum + r.measureLength(s), 0) / full;
     const held = once(() => new Map(near.map(({ group, body }) => [group, pieces(sleeve.intersect(body))])));
     const sunken = Math.abs(share - SUNK) > CLOSE ? share > SUNK : bulk([...held().values()].flat()) > SUNK * r.measureVolume(sleeve);
@@ -11272,7 +11305,11 @@ export function createKernel(r) {
   function looseLetters(steps, body) {
     const pieces = body.solids.map((solid) => ({ solid, box: solid.boundingBox.bounds }));
     const loose = new Set();
-    const found = steps.flatMap(({ f, letters: { added } }) => {
+    const found = steps.flatMap(({ f, solid, letters: { added } }) => {
+      // Making the letters one by one is slow, and none is a piece when no piece fits in the box around the text.
+      const [low, high] = boxesOf(solid).reduce(join);
+      const around = [low.map((v) => v - TOL), high.map((v) => v + TOL)];
+      if (!pieces.some(({ box }) => holds(around, box))) return [];
       const chars = textShapes(f.shape).flatMap((text) => lettersOf(text, added.num)).filter(({ shape }) => {
         const own = alone(f, shape, added.num, added.box).flatMap((s) => s.solids);
         const mine = own.flatMap((s) => {

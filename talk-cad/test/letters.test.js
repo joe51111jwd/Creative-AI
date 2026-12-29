@@ -456,6 +456,9 @@ test('raised letters beside the plate are named, and none when all are on it', (
   const loose = said(slab(60, 30), words('HELLO WORLD', {}, 12));
   assert.deepEqual(loose.filter(([id]) => id), [['words', missing('"H", "E", "L" and "D"')]]);
   assert.deepEqual(said(slab(100, 30), words('HELLO WORLD')), []);
+  const beside = { ...slab(60, 30), id: 'beside', at: [0, 100, 0] };
+  assert.deepEqual(said(slab(100, 30), beside, words('HELLO WORLD')).filter(([id]) => id), [], 'another piece is loose, and no letter');
+  assert.deepEqual(said(slab(60, 30), beside, words('HELLO WORLD', {}, 12)).filter(([id]) => id), loose.filter(([id]) => id));
   assert.deepEqual(said(words('AB', { at: [0, 0, 0] })).filter(([id]) => id), [], 'there is no body to miss');
 });
 

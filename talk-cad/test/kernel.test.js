@@ -4637,8 +4637,7 @@ test('a spring is compared again only when it or what is around it changes', (t)
   assert.equal(warnings(), 1);
   assert.equal(mock.callCount(), 0);
   p.features[0].hollow = { t: 1, open: ['+Z'] };
-  assert.equal(warnings(), 0);
-  assert.ok(mock.callCount() > 0);
+  assert.equal(warnings(), 0); // compared again, or it would still be there
 });
 
 test('a spring close to the limit is measured exactly', () => {
@@ -4669,6 +4668,8 @@ test('a fine spring in a body with many cuts is compared by thin lines, and only
   const calls = look();
   assert.ok(calls.length > 0);
   assert.ok(calls.every((simplify) => simplify === false)); // never the whole sleeve
+  // The lines are held against the faces near them, and only cut with the solids of single steps.
+  assert.ok(mock.calls.every((c) => c.arguments[0].faces.length < 30));
   const far = { id: 'knob', type: 'cylinder', at: [30, 0, 11.5], d: 4, h: 6 };
   assert.deepEqual(look(far), []);
   staysIn([...steps, { id: 'bore', type: 'hole', axis: '+X', at: [-40, 0, 6], d: 4.5, depth: 'through' }]);

@@ -18,6 +18,7 @@ const STEPS = table({
   spring: 'd! wire! h! turns! legs angle to',
   thread: 'd! pitch! h! depth! gap',
   gear: 'teeth! module! h! bore! play turn inside',
+  cam: 'tie! d! h! roller!',
   rack: 'face! teeth! module! w! back! play',
   bought: 'part! gap len',
   loft: 'sections! ruled dome',
@@ -67,7 +68,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'part'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'part', 'tie'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;

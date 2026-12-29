@@ -141,6 +141,7 @@ test('every field the kernel looks for on a step is known', async () => {
     spring: { d: 10, wire: 1, h: 20, turns: 5 },
     thread: { d: 10, pitch: 2, h: 5, depth: 1 },
     gear: { teeth: 12, module: 2, h: 8, bore: 6 },
+    cam: { tie: 'lift', group: 'wheel', d: 20, h: 5, roller: 6 },
     rack: { axis: '+X', face: '+Y', teeth: 6, module: 2, w: 8, back: 6 },
     bought: { part: 'servo micro' },
     loft: { sections: [{ h: 0, shape: rect }, { h: 5, shape: rect }] },
@@ -160,7 +161,9 @@ test('every field the kernel looks for on a step is known', async () => {
         return f[name];
       },
     });
-    const { problems } = kernel.build({ name: 't', params: {}, notes: [], features: [
+    const joints = [{ id: 'turn', group: 'wheel', axis: '+Z', at: [0, 0, 0], min: 0, max: 360, now: 0 }, { id: 'slide', type: 'slide', group: 'rod', axis: '+X', min: 0, max: 9, now: 0 }];
+    const ties = [{ id: 'lift', joints: ['turn', 'slide'], follows: [[0, 0], [180, 4], [360, 0]] }];
+    const { problems } = kernel.build({ name: 't', params: {}, notes: [], ...(type === 'cam' && { joints, ties }), features: [
       { id: 'base', type: 'extrude', depth: 5, shape: rect },
       { id: 'other', type: 'extrude', group: 'source', depth: 5, shape: { ...rect, w: 8, h: 4 } },
       watched,

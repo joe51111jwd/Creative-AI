@@ -124,7 +124,7 @@ function steepAt(table, i) {
 
 // Where a table puts the second joint when the first stands at `x`, and how far it moves there per unit of the first.
 // Past its ends the table starts again from where it got to, so that a Geneva wheel moves on with every turn.
-function followed(table, x) {
+export function followed(table, x) {
   const [[start, low], [end, high]] = [table[0], table.at(-1)];
   const round = Math.floor((x - start) / (end - start));
   const place = x - round * (end - start);

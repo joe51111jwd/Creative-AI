@@ -4,6 +4,7 @@
 import { beltLengths, beltOutline } from './belt.js';
 import { keepsAway } from './clear.js';
 import { boughtPart, hasLength, openingFor } from './bought.js';
+import { camDrive, camOutline } from './cam.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
@@ -83,6 +84,7 @@ const mm = (v) => `${+v.toFixed(2)} mm`;
 const FLIP = Symbol('flip'); // on a shape whose texts are drawn mirrored, see readable()
 const ONLY = Symbol('only'); // on a text of which just the letter at this place is drawn, see alone()
 const BLOCK = Symbol('block'); // on a text around a wall that is drawn as one block larger by this much, see blocksAround()
+const DRIVE = Symbol('drive'); // on a cam: { wrong, drive }, the movement it has to make or why there is none
 const HALF_ON = Symbol('halfOn'); // on a hollow sweep of which just the half away from this side is made, see thinHalf()
 const isGiven = (v) => (v ?? null) !== null;
 /** Whether a "hollow" leaves its walls closed all round. */
@@ -1695,6 +1697,31 @@ export function createKernel(r) {
     return r.basicFaceExtrusion(face, new r.Vector(ax.dir.map((x) => x * h)));
   }
 
+  // The outline comes from the table of its tie, laid out for the pose with every joint at 0.
+  function camSolid(f, at, ax, num, warn) {
+    const { wrong, drive } = f[DRIVE];
+    if (wrong) throw new Error(wrong);
+    const [asked, h, roller] = [f.d, f.h, f.roller].map(num);
+    if (!(h > 0)) throw new Error('cam thickness must be more than 0');
+    if (isGiven(f.rot)) throw new Error('a cam cannot have "rot": its joint and its tie decide how it lies');
+    if (size(cross(ax.dir, drive.dir)) > TOL) throw new Error('its "axis" must run along the axis of the joint that turns it');
+    if (size(cross(add(at, drive.at, -1), drive.dir)) > TOL) throw new Error('its "at" must lie on the axis of the joint that turns it');
+    const { d, points: outline } = camOutline({ table: drive.table, d: asked, roller });
+    if (d > asked) {
+      warn(`its table is too steep for a smallest diameter of ${mm(asked)}, where the outline would cross itself, so it was made with ${mm(d)}: `
+        + `set "d" to that and the follower ${mm((d - asked) / 2)} further out, or use a smaller roller or a table that rises over more degrees`);
+    }
+    const { u, n } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const flat = outline.map(([x, y]) => add(drive.out.map((k) => k * x), drive.side, y)).map((p) => [dot(p, u), dot(p, v)]);
+    const curve = smoothCurve([...flat, flat[0]], undefined, true);
+    const pen = r.draw(flat[0]);
+    // In two halves, as OpenCascade cannot cut through a face that closes on itself smoothly.
+    for (const half of curve.splitAt([(curve.firstParameter + curve.lastParameter) / 2])) pen.saveCurve(half);
+    pen.pointer = flat[0];
+    return prism(pen.close(), ax, at, h);
+  }
+
   // The bar runs along its axis with the teeth to its face, and "at" is its middle on the pitch line.
   function rackSolid(f, at, ax, num) {
     if (!isGiven(f.face)) throw new TypeError('"face" is missing');
@@ -2476,6 +2503,8 @@ export function createKernel(r) {
           return threadSolid(f, at, ax.dir, num);
         case 'gear':
           return gearSolid(f, at, ax, num);
+        case 'cam':
+          return camSolid(f, at, ax, num, warnOnce);
         case 'rack':
           return rackSolid(f, at, ax, num);
         case 'bought':
@@ -11718,6 +11747,13 @@ export function createKernel(r) {
     // A copy is made again when any step of the group it is made from changes, and a pocket when one does that counts for its room
     // and is more than a mark, see roomOf() and pocketKeys().
     const sourceFor = (f) => {
+      if (f.type === 'cam') {
+        try {
+          return { wrong: null, drive: camDrive(f, part) };
+        } catch (err) {
+          return { wrong: reason(err) };
+        }
+      }
       const refused = { copy: () => copyRefused(f, part.features), pocket: () => noPocket(f, part, chains) }[f.type];
       if (!refused) return null;
       const wrong = refused();
@@ -11755,7 +11791,7 @@ export function createKernel(r) {
         return from.body;
       });
       try {
-        const body = step(from.body, f, key, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
+        const body = step(from.body, f.type === 'cam' ? { ...f, [DRIVE]: source } : f, key, num, (text) => entry.problems.push({ id: f.id, level: 'warning', text }), (list, more) => {
           entry.tools = list;
           entry.solid = { id: f.id, key, group, op: isCut(f) ? 'cut' : (f.op ?? 'add'), roomFor: roomMadeBy(f), ...more };
         }, (list) => {
@@ -11827,6 +11863,7 @@ export function createKernel(r) {
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const source = sourceFor(f);
       const sourceKeys = () => {
+        if (f.type === 'cam') return source.drive;
         const from = source.chain;
         if (f.type !== 'pocket' || source.wrong || !from) return from?.map((e) => e.key);
         try {

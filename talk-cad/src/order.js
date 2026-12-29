@@ -27,7 +27,7 @@ function keysOf(line) {
 function needsOf(it) {
   const moves = [it.moves ?? []].flat().flatMap((m) => m?.together ?? [m]).map((m) => m?.joint);
   const joints = [it.joints ?? [], moves].flat();
-  return [...groupsIn(it).map((g) => `group:${g}`), ...joints.map((id) => `joint:${id}`), `step:${it.outside}`];
+  return [...groupsIn(it).map((g) => `group:${g}`), ...joints.map((id) => `joint:${id}`), `step:${it.outside}`, `tie:${it.tie}`];
 }
 
 // All that a line changes on the part, as [key, gone].

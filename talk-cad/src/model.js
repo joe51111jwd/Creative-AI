@@ -16,7 +16,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'rack', 'bought', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'cam', 'rack', 'bought', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -115,8 +115,8 @@ export function scopeOf(part) {
   return scope;
 }
 
-// The "to" of a spring is the name of a group, and that of a curve in a path is a point.
-const namesGroup = (key, value) => key === 'to' && typeof value === 'string';
+// The "to" of a spring is the name of a group, and that of a curve in a path is a point. The "tie" of a cam is the id of one.
+const namesOther = (key, value) => ['to', 'tie'].includes(key) && typeof value === 'string';
 
 // Names of the sizes a step depends on.
 export function paramsUsed(feature, part) {
@@ -125,7 +125,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'on', 'of', 'for', 'outside', 'side', 'text', 'case', 'part'].includes(k) && !(k === 'along' && !Array.isArray(x)) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'on', 'of', 'for', 'outside', 'side', 'text', 'case', 'part'].includes(k) && !(k === 'along' && !Array.isArray(x)) && !namesOther(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -139,6 +139,7 @@ const OWN_LABELS = {
   spring: { h: 'length' },
   thread: { h: 'length', depth: 'ridge height' },
   gear: { teeth: 'number of teeth', module: 'module', od: 'outer diameter', bore: 'bore', play: 'play' },
+  cam: { d: 'smallest diameter', h: 'thickness', roller: 'roller diameter' },
   rack: { teeth: 'number of teeth', module: 'module', w: 'width', back: 'back height', play: 'play' },
   fillet: { d: 'radius' },
   chamfer: { r: 'width', d: 'width' },
@@ -161,7 +162,7 @@ export function plainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
-  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(TOOTHED[type] ?? ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
+  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(TOOTHED[type] ?? ['d', 'h', 'depth', 't', 'r', 'roller']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
     .filter(([, , value]) => Number.isFinite(value) && value > 0)
     .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }
@@ -518,7 +519,7 @@ function scalePlain(v, ratio, inText) {
   if (!v || typeof v !== 'object') return v;
   const isPlace = (k) => k === 't' && v.shape; // how far along a sweep a section is; elsewhere "t" is a wall
   const isReal = (k) => ['gap', 'len'].includes(k) && v.type === 'bought'; // the part keeps its size, and so does the room around it
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) || isReal(k) || namesGroup(k, x) ? x : scalePlain(x, ratio, inText)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) || isReal(k) || namesOther(k, x) ? x : scalePlain(x, ratio, inText)]));
 }
 
 // Finer than the sizes people see, so that faces which met still meet.
@@ -911,7 +912,7 @@ function renameSizes(v, sizes) {
   }
   if (Array.isArray(v)) return v.map((x) => renameSizes(x, sizes));
   if (!v || typeof v !== 'object') return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, isPlain(k, x) || namesGroup(k, x) ? x : renameSizes(x, sizes)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, isPlain(k, x) || namesOther(k, x) ? x : renameSizes(x, sizes)]));
 }
 
 // Whether one line of an answer about one piece may go onto the part, so that it
@@ -1404,6 +1405,7 @@ function holdsTogether(part, now, params) {
   const moves = part.motion?.moves.flatMap((m) => m.together ?? [m]) ?? [];
   return [...part.features, ...joints, ...(part.ties ?? [])].every((v) => [...paramsUsed(v, { params })].every((name) => Object.hasOwn(part.params, name))) &&
     part.features.every((f) => f.type !== 'copy' || hasGroup(part, f.of) || !hasGroup(now, f.of)) &&
+    part.features.every((f) => !f.tie || part.ties?.some((t) => t.id === f.tie) || !now.ties?.some((t) => t.id === f.tie)) &&
     part.features.every((f) => !f.outside || isStep(part, f.outside) || !isStep(now, f.outside)) &&
     new Set(joints.map((j) => j.group)).size === joints.length &&
     (part.ties ?? []).every((t) => (t.joints ? t.joints.every(isJoint) : t.groups.some((g) => hasJoint(joints, g)))) &&

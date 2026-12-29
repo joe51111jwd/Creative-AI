@@ -1,12 +1,16 @@
-// Tells when a screw moves further or less per turn than its own thread, or the wrong way, worked out from the sizes alone: no DOM and no kernel.
+// Tells when a screw moves further or less per turn than its own thread, or the wrong way,
+// and when a nut runs off the end of its screw, worked out from the sizes alone: no DOM and no kernel.
 
-import { chainOf, mechanismOf } from './linkage.js';
+import { chainOf, drive, mechanismOf, SLACK } from './linkage.js';
 import { fromAxis } from './meshing.js';
-import { evaluate, isFixed, scopeOf, standsAt } from './model.js';
+import { evaluate, fastenedTo, isBought, isFixed, scopeOf, standsAt } from './model.js';
+import { restOf } from './motion.js';
+import { around, partOf } from './shaft-check.js';
 
 const WITHIN = 0.01; // of the right size
 const PARALLEL = 0.9999; // the cosine between two axes
 const OFF = 0.1; // of the pitch that a thread may lie beside the axis
+const HAIR = 0.1; // mm of thread that may be missing
 
 const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
 const short = (v) => +v.toPrecision(4);
@@ -62,7 +66,111 @@ function tieFaults(tie, part, scope) {
   return warning(screw.id, `joint "${screw.id}" moves "${nut.id}" by tie "${tie.id}" with a ratio of ${short(ratio)}, ${why}: send "ratio":"${right}"`);
 }
 
-// What to say in the build report about screws whose travel does not fit their thread. One without a "rise"
+const SCREW = { thread: (f) => f.op !== 'cut', bought: /^lead screw (?!nut)/ };
+const NUT = { thread: (f) => f.op === 'cut', bought: /^lead screw nut / };
+
+// Where a thread or a bought part is along its own axis, from the place that standsAt() gives.
+function runOf(f, scope) {
+  if (f.type === 'thread') return [{ from: -evaluate(f.h, scope) / 2, to: evaluate(f.h, scope) / 2 }];
+  const { solids } = partOf(f, scope);
+  return [{ from: Math.min(...solids.map((s) => s.from)), to: Math.max(...solids.map((s) => s.to)) }];
+}
+
+// The piece that a group is part of, with all that is fastened to it: '' for what stands still.
+function pieceOf(joints, group) {
+  const last = fastenedTo(joints, group);
+  return joints.some((j) => j.group === last) ? last : '';
+}
+
+// The one thread of a kind, SCREW or NUT, that a piece has around `axis`, as { f, span }, with `span` from where to where it runs
+// along that. Null when there is none, or more than one, as it can't be told then which of them holds.
+function runOn(axis, piece, kind, part, scope) {
+  const steps = part.features.filter((f) => !f.off);
+  const own = steps.filter((f) => pieceOf(part.joints, f.group) === piece);
+  const isKind = (f) => (f.type === 'thread' ? kind.thread(f) : isBought(f) && kind.bought.test(f.part));
+  if (own.some((f) => f.type === 'copy' && steps.some((s) => isKind(s) && s.group === f.of))) return null;
+  const found = own.filter(isKind).flatMap((f) => around(f, axis, scope, runOf).map(({ span }) => ({ f, span })));
+  return found.length === 1 ? found[0] : null;
+}
+
+// How far a piece has gone along `axis` from where it was modelled, by the joints in `chain`. Null when one of them takes it off that axis.
+function goneAlong(axis, chain, values) {
+  const ways = chain.map((j) => {
+    const along = dot(j.dir, axis.dir);
+    if (Math.abs(along) < PARALLEL || (j.type !== 'slide' && fromAxis(j.at, axis) > HAIR)) return null;
+    return along * (j.type === 'slide' ? values[j.id] : ((j.rise ?? 0) * values[j.id]) / 360);
+  });
+  return ways.includes(null) ? null : ways.reduce((sum, v) => sum + v, 0);
+}
+
+// What is missing of the thread at both ends of the way that the hinge `id` can really go, when less than half of the nut is still on it there.
+function lengthFaults(id, [screwPiece, nutPiece], part, scope) {
+  const axis = mechanismOf({ ...part, joints: part.joints.filter((j) => j.id === id), ties: [] }).joints[0];
+  const screw = runOn(axis, screwPiece, SCREW, part, scope);
+  const nut = screw && runOn(axis, nutPiece, NUT, part, scope);
+  if (!nut) return [];
+  if ([screw, nut].every(({ f }) => f.type === 'thread') && !fits(evaluate(nut.f.pitch, scope), evaluate(screw.f.pitch, scope))) return [];
+
+  const mechanism = mechanismOf(part);
+  const { joints } = mechanism;
+  const loose = { ...mechanism, joints: joints.map((j) => (j.id === id || isFixed(j) ? j : { ...j, min: j.min - SLACK, max: j.max + SLACK })) };
+  const rest = restOf(mechanism);
+  const [screwChain, nutChain] = [screwPiece, nutPiece].map((piece) => chainOf(joints, piece));
+  const [low, high] = screw.span;
+  const half = (nut.span[1] - nut.span[0]) / 2;
+  const ends = [axis.min, axis.max].map((to) => {
+    const { values } = drive(loose, rest, id, to);
+    const [byScrew, byNut] = [[screwChain, nutChain], [nutChain, screwChain]].map(([chain, other]) => goneAlong(axis, chain.filter((j) => !other.includes(j)), values));
+    return byScrew === null || byNut === null ? null : { at: values[id], middle: nut.span[0] + half + byNut - byScrew };
+  });
+  if (ends.includes(null) || ends[1].at - ends[0].at < SLACK) return [];
+
+  // Half of the nut is on the thread as long as its middle is, unless the thread is shorter than that.
+  const middles = ends.map((end) => end.middle);
+  const long = Math.max(Math.max(high, ...middles) - Math.min(low, ...middles), half);
+  const up = (v) => Math.ceil(v * 10 - 1e-6) / 10;
+  const perDegree = (middles[1] - middles[0]) / (ends[1].at - ends[0].at);
+  return ends.flatMap(({ at, middle }, i) => {
+    const missing = Math.max(middle - high, low - middle, half - (high - low));
+    if (missing <= HAIR) return [];
+    const side = middle > (low + high) / 2 ? 1 : -1;
+    const k = axis.dir.reduce((most, v, n) => (Math.abs(v) > Math.abs(axis.dir[most]) ? n : most), 0);
+    const end = `${side * axis.dir[k] > 0 ? '+' : '-'}${'XYZ'[k]}`;
+    const stop = ends[0].at + ((side > 0 ? high : low) - middles[0]) / perDegree;
+    const limit = (i ? Math.floor(stop + 1e-6) : Math.ceil(stop - 1e-6)) || 0;
+    const canStop = high - low >= half && limit > ends[0].at && limit < ends[1].at;
+    const length = `make "${screw.f.id}" longer at that end, with "${screw.f.type === 'thread' ? 'h' : 'len'}":${up(long)} in all`;
+    return warning(id, `joint "${id}" runs the nut "${nut.f.id}" off the ${end} end of the thread of "${screw.f.id}": at ${short(at)} degrees, the ${i ? 'upper' : 'lower'} end of its way, `
+      + `${up(missing)} mm of thread are missing for half of the nut to be on it: ${length}${canStop ? `, or send "${i ? 'max' : 'min'}":${limit} for the joint` : ''}`);
+  });
+}
+
+// A screw that goes through its nut as it turns. The other way round it is a lid, which is meant to come off.
+const riseLengthFaults = (j, part, scope) => lengthFaults(j.id, [j.group, j.on].map((group) => pieceOf(part.joints, group)), part, scope);
+
+// A hinge and a slide that are tied: one of the two pieces turns in place and the other slides along it, or the turning one is carried
+// by the slide and goes through what that slides on. Either may be the screw.
+function tieLengthFaults({ joints: ids }, part, scope) {
+  const pair = ids.map((id) => part.joints?.find((j) => j.id === id));
+  if (pair.some((j) => !j || isFixed(j))) return [];
+  const [hinge, slide] = [pair.find((j) => j.type !== 'slide'), pair.find((j) => j.type === 'slide')];
+  if (!hinge || !slide || hinge.rise !== undefined) return [];
+  const [turning, sliding, under, base] = [hinge.group, slide.group, hinge.on, slide.on].map((group) => pieceOf(part.joints, group));
+  if (under !== sliding && under !== base) return [];
+  const other = under === sliding ? base : sliding;
+  return [[turning, other], [other, turning]].flatMap((pieces) => lengthFaults(hinge.id, pieces, part, scope));
+}
+
+// The first of these checks that has something to say, as a length can't be told from a travel that is wrong.
+const firstOf = (...checks) => (...args) => {
+  for (const faultsOf of checks) {
+    const faults = faultsOf(...args);
+    if (faults.length) return faults;
+  }
+  return [];
+};
+
+// What to say in the build report about screws whose travel does not fit their thread or its length. One without a "rise"
 // or a nut may be held in place, so nothing is said of it.
 export function screwProblems(part) {
   const hinges = part.joints?.filter((j) => j.type !== 'slide' && j.rise !== undefined && !isFixed(j)) ?? [];
@@ -76,5 +184,5 @@ export function screwProblems(part) {
       return []; // a size that cannot be worked out: linkageProblems() or the kernel tells
     }
   });
-  return [...look(hinges, riseFaults), ...look(ties, tieFaults)];
+  return [...look(hinges, firstOf(riseFaults, riseLengthFaults)), ...look(ties, firstOf(tieFaults, tieLengthFaults))];
 }

@@ -1008,6 +1008,17 @@ for (const [check, [right, wrong], reason, partWith] of FITS) {
   });
 }
 
+test('machine_with_a_screw_that_leaves_its_fixed_nut_fails_without_a_tie', async () => {
+  const line = async (h) => (await machineCheck(made({
+    features: [thread('screw', { at: [0, 0, 70 - h], h }), thread(undefined, { id: 'nut_thread', op: 'cut', gap: 0.3, at: [0, 0, 60], h: 10 })],
+    joints: [turning('screw', [0, 0, 0], { rise: 2, min: 0, max: 10800 })],
+  }))).lines.find((l) => l.check === 'screws move as their thread does');
+  assert.equal((await line(65)).passed, true);
+  const short = await line(50);
+  assert.equal(short.passed, false);
+  assert.match(short.reason, /15 mm of thread are missing/);
+});
+
 test('machine_with_a_joint_on_a_piece_that_is_missing_fails', async () => {
   const check = 'every joint is carried by a piece that exists';
   const features = [block('base', '', [0, 0, 0], 100), block('lower', 'upper', [0, 0, 10]), block('end', 'hand', [0, 0, 20])];

@@ -6401,7 +6401,7 @@ const HOW_FAR_FROM_EDGE = [
   new RegExp(`^how far(?: away)? (?:is|are) ${THE}(?<thing>.+?)(?: away)? from ${THE_EDGE}$`),
   new RegExp(`^how far(?: away)? from ${THE_EDGE} (?:is|are) ${THE}(?<thing>.+)$`),
 ];
-const HOW_MANY_ARE = /^how many (?<piece>.+) are there$/;
+const HOW_MANY_ARE = /^how many (?<piece>.+) (?:are there|does it have)$/;
 // Other ways to ask the same, each with the question above that it stands for. "Tell me about the wall" asks for more than a size.
 const ASKED_AS = [
   [new RegExp(`^tell me (how .+?) (${THE}.+) (is|are)$`), '$1 $3 $2'], // "tell me how thick the wall is"
@@ -6464,6 +6464,53 @@ function sizeAskedIn(plain, part) {
   // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
   const inFull = meant[2].every((t) => isOverall(t) || named.some((other) => sameButPlural(other, t)));
   return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
+}
+
+// What a whole sentence such as "how many feet are there" asks for when no size counts them: the `name` it gives them and the `count` that
+// the one step of that name makes with its places and copies. Null for anything else, when other steps may be meant too, and when the count is not sure.
+export function copiesAsked(plainSaid, part) {
+  const { piece } = HOW_MANY_ARE.exec(withoutAfter(plainSaid))?.groups ?? {};
+  if (!piece || !isPlural(piece) || countsOf(piece, part)) return null;
+  const said = pieceWords(piece);
+  const has = (list, t) => list.some((other) => sameButPlural(other, t));
+  const named = (f) => [f.id, f.label ?? ''].map(wordsInName);
+  const shown = part.features.filter((f) => !f.off && !['fillet', 'chamfer', 'shell'].includes(f.type));
+  // The last word tells what a thing is: "lid_ribs" are ribs and no lids.
+  const steps = shown.filter((f) => named(f).some((list) => said.every((t) => has(list, t)) && sameButPlural(list.at(-1), said.at(-1))));
+  if (steps.length !== 1) return null;
+  const [step] = steps;
+  const mayBeToo = (f) => (cutsAway(f) === cutsAway(step) && named(f).some((list) => said.every((t) => has(list, t))))
+    || (f.group && f.group !== step.group && said.every((t) => has(wordsInName(f.group), t)))
+    || (said.length === 1 && has(kindsOf(f), said[0]));
+  if (shown.some((f) => f !== step && (mayBeToo(f) || (f.type === 'copy' && f.of === step.group))) || step.shape?.also) return null;
+  const count = copiesOf(step, part);
+  return count > 1 ? { name: piece, count } : null; // one solid with such a name may be several things drawn at once
+}
+const wordsInName = (name) => plain(name).split(' ').filter((t) => !/^\d+$/.test(t));
+
+// What a step makes, whatever its name is.
+function kindsOf(f) {
+  const isRound = f.type === 'cylinder' || f.shape?.kind === 'circle';
+  return [f.type, ...wordsInName(String(f.part ?? '')), ...(cutsAway(f) || ['gear', 'rack'].includes(f.shape?.kind) ? [f.shape?.kind ?? ''] : []), ...((cutsAway(f) && isRound) || f.shape?.holes ? ['hole'] : [])];
+}
+
+// How many solids a step makes, or null when that cannot be worked out. The engine leaves out a copy that fills the same space
+// as another one, so when two stand in one place, or two holes right through lie on one line, the count is not sure.
+function copiesOf(f, part) {
+  let places;
+  try {
+    places = standsAt(f, scopeOf(part));
+  } catch {
+    return null;
+  }
+  if (!places?.every(({ mid }) => mid.every(Number.isFinite))) return null;
+  const isThrough = f.type === 'hole' && (f.depth ?? 'through') === 'through';
+  const isSame = (a, b) => {
+    const apart = a.mid.map((v, i) => v - b.mid[i]);
+    const along = isThrough && Math.abs(dot(a.dir, b.dir)) > ALONG ? dot(apart, a.dir) : 0;
+    return Math.hypot(...apart.map((v, i) => v - along * a.dir[i])) < 1e-3;
+  };
+  return places.some((a, i) => places.slice(0, i).some((b) => isSame(a, b))) ? null : places.length;
 }
 
 // "How much can the arm lift" is about a weight.

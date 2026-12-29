@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -7560,6 +7560,50 @@ test('a question about one known size or count finds it by name', () => {
   assert.equal(two('what is the hole diameter'), 'd');
   assert.equal(two('how wide is the large hole'), 'l');
   assert.equal(two('how many left ribs are there'), 'a');
+});
+
+test('things that no size counts are counted from the copies their step makes', () => {
+  const body = { id: 'body', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 200, h: 100 } };
+  const asks = (params, ...features) => (words) => copiesAsked(plainWords(words), { ...withParams(params), features: [body, ...features] });
+  const count = (words, ...features) => asks({}, ...features)(words)?.count ?? null;
+  const circle = (n, more) => ({ circle: { count: n, axis: 'Z', center: [0, 0, 0], ...more } });
+  const feet = { id: 'feet', type: 'cylinder', at: [58, 0, 0], d: 18, h: 5, repeat: circle(4, { angle: 360 }) };
+  const ribs = { id: 'lid_ribs', type: 'extrude', at: [0, 10, 5], depth: 8, shape: { kind: 'rect', w: 2, h: 40 }, repeat: { linear: { count: 'n+1', step: [12, 0, 0], centered: true } } };
+  const holes = { id: 'm4', label: 'Mounting holes', type: 'hole', d: 4, depth: 'through', at: [[-90, -40, 5], [90, -40, 5], [90, 40, 5], [-90, 40, 5]] };
+  const vents = { id: 'vents', type: 'extrude', op: 'cut', at: [0, 0, 0], depth: 5, shape: { kind: 'slot', len: 20, w: 3 }, repeat: [{ linear: { count: 5, step: [6, 0, 0] } }, { linear: { count: 3, step: [0, 30, 0] } }] };
+  const all = asks({ n: { label: 'Gaps', value: 6, unit: '', source: 'said' } }, feet, ribs, holes, vents);
+
+  for (const words of ['How many feet are there?', 'how many feet does it have', 'how many feet are there right now']) assert.deepEqual(all(words), { name: 'feet', count: 4 }, words);
+  assert.equal(all('how many ribs are there').count, 7);
+  assert.equal(all('how many vents does it have').count, 15);
+  for (const words of ['how many holes are there', 'how many mounting holes does it have']) assert.equal(all(words).count, 4, words);
+  assert.equal(count('how many pegs are there', { ...feet, id: 'peg', at: [[20, 10, 0], [30, 10, 0]], repeat: [{ mirror: 'X' }, { mirror: 'Y' }] }), 8);
+  for (const words of ['how many lids are there', 'how many feet should there be', 'how many knobs are there', 'how many feet are there and add one', 'how many left feet are there', 'how many foot are there']) assert.equal(all(words), null, words);
+
+  // Other steps may be meant too.
+  const ask = 'how many holes are there';
+  assert.equal(count(ask, holes, { ...holes, id: 'cable_hole', label: undefined, at: [0, 0, 5] }), null);
+  assert.equal(count(ask, holes, { id: 'bore', type: 'cylinder', op: 'cut', d: 20, h: 5 }), null, 'a round cut is a hole by any name');
+  assert.equal(count(ask, holes, { ...body, id: 'flange', shape: { ...body.shape, holes: [{ kind: 'circle', d: 5 }] } }), null);
+  assert.equal(count('how many mounting holes are there', holes, { ...holes, id: 'cable_hole', label: undefined }), 4);
+  assert.equal(count('how many feet are there', feet, { ...feet, id: 'foot_left', repeat: undefined }), null);
+  assert.equal(count('how many feet are there', { ...feet, group: 'base' }, { id: 'twin', type: 'copy', of: 'base', group: 'twin', mirror: 'X' }), null);
+  assert.equal(count('how many feet are there', feet, { id: 'feet_edges', type: 'fillet', r: 1 }), 4);
+
+  // A step that is switched off does not count.
+  assert.equal(count('how many feet are there', { ...feet, off: true }), null);
+  assert.equal(count(ask, holes, { ...holes, id: 'cable_hole', off: true }), 4);
+
+  // The count is not sure.
+  assert.equal(count('how many feet are there', { ...feet, repeat: undefined }), null, 'one solid');
+  assert.equal(count('how many feet are there', { ...feet, repeat: circle('missing') }), null);
+  assert.equal(count('how many feet are there', { ...feet, repeat: [circle(4), { mirror: 'X' }] }), null, 'the copies fall together');
+  assert.equal(count(ask, { ...holes, at: [0, 0, 5], repeat: { mirror: 'Z' } }), null, 'the same holes from below');
+  assert.equal(count('how many feet are there', { ...feet, shape: { kind: 'rect', w: 5, h: 5, also: [{ kind: 'circle', d: 5 }] } }), null);
+
+  const counted = withParams({ n: { label: 'Rib count', value: 6, unit: '', source: 'said' } });
+  assert.equal(sizeAsked('how many ribs does it have', counted), 'n');
+  assert.equal(copiesAsked('how many ribs does it have', { ...counted, features: [ribs] }), null, 'the size answers');
 });
 
 test('a size is also found when someone says "tell me" or asks what was made', () => {

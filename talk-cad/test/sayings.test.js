@@ -1221,6 +1221,14 @@ test('a question about how far a piece goes is answered on the page, also on the
   assert.equal(commandsWith(STATES[0])('how far does the lid open'), false, 'nothing moves');
 });
 
+test('a question about how many copies a step makes is answered on the page', () => {
+  const feet = { id: 'feet', type: 'cylinder', at: [58, 0, 0], d: 18, h: 5, repeat: { circle: { count: 4, axis: 'Z' } } };
+  const state = { ...ARM, part: { ...ARM.part, features: [...ARM.part.features, feet] } };
+  for (const said of ['How many feet are there?', 'how many feet does it have']) assert.equal(commandsWith(state)(said), 'sayCopies', said);
+  assert.equal(commandsWith(state)('how many feet does it have and add one more'), false);
+  assert.equal(commandsWith(ARM)('how many feet are there'), false, 'no such step');
+});
+
 test('a question about two joints is answered on the page, and listed only when one hinge carries another', () => {
   const words = 'how far is it from the shoulder to the elbow';
   const listed = (state) => listedIn(state).filter((said) => said.startsWith('how far is it from'));

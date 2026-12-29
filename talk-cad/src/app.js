@@ -1,8 +1,8 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
+import { cannotAsk, connectClaude, errorCopy, resetTime, usedUp } from './claude.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
-import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
@@ -43,6 +43,7 @@ const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
+const USED_UP = 5 * 60000; // and while the plan's usage limit holds
 const TOGETHER = 4; // most pieces that are worked out at the same time
 const READ = 60; // to read one character of what was said
 const READ_LEAST = 2500; // shortest that a sentence stays before 'Looking' takes its place
@@ -82,11 +83,12 @@ let refused = null; // the step their own change broke, and the sentence that sa
 let claude = null;
 let blocked = ''; // why Claude cannot be asked at all: it stays on screen until a request succeeds
 let nextTry = 0; // when it may be asked again while blocked
+let pause = 0; // from one try to the next while blocked
 let tryTimer = 0;
 const connecting = connectClaude().then((c) => {
   claude = c;
   draw();
-  if (building) block(c?.state);
+  if (building) block({ code: c?.state });
 });
 let building = !recorder || store.get(`${STORE}-record-only`) !== true;
 let why = null; // the event behind whatever happens next
@@ -884,10 +886,9 @@ async function ask(task, unprompted = false) {
     }
     if (mine === turn) notCompared(mine);
     failedTask = wanted;
-    if (e.code === 'usage_limit') unblock(); // it is signed in after all
-    if (!block(e.code)) problem(errorCopy(e), true);
+    if (!block(e)) problem(errorCopy(e), true);
     if (blocked) {
-      nextTry = Date.now() + SIGNED_OUT;
+      nextTry = Date.now() + Math.min(pause, resetTime(e.message)?.wait ?? pause);
       tryLater(wanted);
     }
     if (mine === aside) return dropAside();
@@ -969,10 +970,11 @@ function keepModel(mine, part) {
   viewer.sheet(hasInside(part)).then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
 }
 
-// Signed out, or not installed: every request would fail, so what they say waits.
-function block(code) {
-  if (!cannotAsk(code)) return false;
-  blocked = errorCopy({ code });
+// Signed out, not installed, or the plan is used up: every request would fail, so what they say waits.
+function block(e) {
+  if (!cannotAsk(e.code) && !usedUp(e)) return false;
+  pause = usedUp(e) ? USED_UP : SIGNED_OUT;
+  blocked = errorCopy(e);
   problem(blocked);
   return true;
 }
@@ -990,7 +992,7 @@ function tryLater(task) {
 function tryAgain() {
   const waiting = s.talk.some((t) => t.fresh);
   nextTry = 0;
-  if (blocked && !waiting && !failedTask) return claude?.check?.().then((state) => cannotAsk(state) || unblock());
+  if (blocked && !waiting && !failedTask) return claude?.check ? claude.check().then((state) => cannotAsk(state) || unblock()) : unblock();
   ask(waiting ? 'talk' : (failedTask ?? 'talk'));
 }
 
@@ -1807,7 +1809,7 @@ async function startRecording(carryOn) {
       unblock();
       failedTask = null;
     }
-    if (building) claude?.check?.().then(block);
+    if (building) claude?.check?.().then((code) => block({ code }));
     requests = 0;
     why = null;
     await recorder.start({

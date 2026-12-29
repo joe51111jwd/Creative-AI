@@ -55,7 +55,6 @@ export async function connectClaude() {
 const COPY = {
   missing: 'The model cannot build yet: Claude Code is not installed on this computer. In Terminal, run “curl -fsSL https://claude.ai/install.sh | bash”, then “claude” to sign in, then press Try again.',
   signed_out: 'The model cannot build yet: Claude Code is signed out on this computer. In Terminal, run “claude” and sign in, then press Try again.',
-  usage_limit: 'You have reached your Claude usage limit for now. The recording carries on.',
   not_granted: 'Claude was not allowed for this page. Allow it from the page’s permissions to keep modelling.',
   sampling_disabled: 'Claude is not available on this account.',
   rate_limited: 'Too many requests just now. Wait a moment, then press Try again.',
@@ -67,4 +66,30 @@ const COPY = {
 };
 // Nothing can be answered until the person has done something about it.
 export const cannotAsk = (code) => code === 'missing' || code === 'signed_out';
-export const errorCopy = (e) => (e?.reason === 'usage_limit' ? 'You have reached your Claude usage limit for now.' : (COPY[e?.code] ?? 'The connection to Claude dropped. Nothing was lost; press Try again.'));
+export const usedUp = (e) => e?.code === 'usage_limit' || e?.reason === 'usage_limit';
+
+// When the message says the limit ends, such as "resets 3pm (Europe/Paris)" or "resets at 15:00":
+// the time in its own words, and how many ms away that is, or null in a time zone unknown here.
+export function resetTime(message, now = Date.now()) {
+  const m = /\b[Rr]esets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?:\s*([AaPp][Mm])\b)?(?:\s*\(([^)]+)\)|\s+([A-Z]{3,4}|[A-Z]\w+\/\w+)\b)?/.exec(message ?? '');
+  if (!m || !(m[2] || m[3])) return null;
+  const [, hour, minute = '00', half] = m;
+  const zone = m[4] ?? m[5];
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const text = `${hour}${m[2] ? `:${minute}` : ''}${half ? half.toLowerCase() : ''}${zone && zone !== here ? ` (${zone})` : ''}`;
+  const h = half ? (hour % 12) + (/p/i.test(half) ? 12 : 0) : Number(hour);
+  try {
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone ?? here, hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(now);
+    const [hours, minutes, seconds] = ['hour', 'minute', 'second'].map((type) => Number(clock.find((p) => p.type === type).value));
+    const away = (h - hours) * 3600 + (minute - minutes) * 60 - seconds;
+    return { text, wait: ((away + 86400) % 86400) * 1000 };
+  } catch {
+    return { text, wait: null };
+  }
+}
+
+export function errorCopy(e) {
+  if (!usedUp(e)) return COPY[e?.code] ?? 'The connection to Claude dropped. Nothing was lost; press Try again.';
+  const back = resetTime(e.message);
+  return `You have reached your Claude usage limit for now.${back ? ` It is back at ${back.text}.` : ''}${e.code === 'usage_limit' ? ' The recording carries on.' : ''}`;
+}

@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ask } from '../scripts/ask.mjs';
+import { errorCopy, resetTime } from '../src/claude.js';
 import { emptyPart } from '../src/model.js';
 import { buildPrompt, GUIDE } from '../src/prompt.js';
 
@@ -25,6 +26,8 @@ process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   fs.writeFileSync(${JSON.stringify(dir)} + '/' + process.pid + '.json', JSON.stringify({ args: process.argv.slice(2), sent: JSON.parse(sent) }));
   if (sent.includes('Warn first.')) console.log('warning: something');
   if (sent.includes('Then fail.')) return;
+  const refusal = /Refuse: (.*?)"/.exec(sent)?.[1];
+  if (refusal) return console.log(JSON.stringify({ type: 'result', is_error: true, result: refusal }));
   if (sent.includes('Hang.')) return process.on('SIGTERM', () => {}) && setInterval(() => {}, 1000);
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
   const answer = () => {
@@ -128,4 +131,38 @@ test('a line that is not JSON is passed over', async () => {
 
 test('a line that is not JSON explains a failure', async () => {
   await assert.rejects(ask({ prompt: 'Warn first. Then fail.' }), { message: 'warning: something' });
+});
+
+for (const [message, code] of [
+  ["You've hit your limit, resets 3pm", 'usage_limit'],
+  ['5-hour limit reached ∙ resets 3pm', 'usage_limit'],
+  ['Claude AI usage limit reached', 'usage_limit'],
+  ['This request would exceed your rate limit', 'rate_limited'],
+  ['Too many requests', 'rate_limited'],
+  ['The answer exceeded the output token limit', 'failed'],
+]) {
+  test(`"${message}" counts as ${code}`, async () => {
+    await assert.rejects(ask({ prompt: `Refuse: ${message}` }), { code, message });
+  });
+}
+
+test('the page says when the usage limit ends, if the message does', () => {
+  const copy = (message) => errorCopy({ code: 'usage_limit', message });
+  assert.equal(copy("You've hit your limit, resets 3pm"), 'You have reached your Claude usage limit for now. It is back at 3pm. The recording carries on.');
+  assert.match(copy('limit reached, resets at 15:00'), /It is back at 15:00\./);
+  assert.match(copy('limit reached, resets 3:30PM (Nowhere/Else)'), /It is back at 3:30pm \(Nowhere\/Else\)\./);
+  for (const message of [undefined, 'usage limit reached', 'limit reached, resets Jan 5, 3pm', 'limit reached, resets 5 days from now']) {
+    assert.equal(copy(message), 'You have reached your Claude usage limit for now. The recording carries on.');
+  }
+});
+
+test('the time until the limit ends follows the time zone of the message', () => {
+  const now = Date.UTC(2026, 0, 5, 14, 30, 10);
+  const wait = (message) => resetTime(message, now).wait / 1000;
+  assert.equal(wait('resets 3pm (UTC)'), 1790);
+  assert.equal(wait('resets at 15:00 UTC'), 1790);
+  assert.equal(wait('resets 10am (America/New_York)'), 1790);
+  assert.equal(wait('resets 2pm (UTC)'), 24 * 3600 - 1810);
+  assert.equal(wait('resets 12am (UTC)'), 9.5 * 3600 - 10);
+  assert.equal(resetTime('resets 3pm (Nowhere/Else)', now).wait, null);
 });

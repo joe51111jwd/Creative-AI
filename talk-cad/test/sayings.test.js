@@ -16,10 +16,10 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0 }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], viewMoved = 0, micOn = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, CORRECTING: 20000,
+    ...model, ...sides, asksLast, earlierAsked, earlierParts: { besides: () => earlier }, TO_TRY, shelved: null, part, round, player, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example },
     camera: { live },
     turnView: (view) => called.push(`turn ${view}`),
@@ -69,7 +69,7 @@ const STATES = [
   { part: partWith([body]), pieces: 1, earlier: [{ name: 'Phone stand' }] },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
   { part: partWith([body, lid]), pieces: 2, units: 'in' },
-  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true },
+  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true, micOn: true },
   { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, mode: 'live', waiting: [{ who: 'person', text: 'add a hole', fresh: true }] },
   { part: model.emptyPart(), pieces: 0 },
   { part: model.emptyPart(), pieces: 0, example: true },
@@ -129,11 +129,21 @@ test('a group is listed only when it has something to say', () => {
   assert.deepEqual(groups(7), ['Sizes', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
 });
 
+test('"mute" and the like turn the mic off, only as the whole sentence', () => {
+  const { runs, splits } = appWith(STATES[3]);
+  for (const words of ['stop listening', 'mic off', 'Mute.', 'mute the mic', 'Okay, mute the microphone please', 'mute yourself', 'don’t listen', 'do not listen']) assert.equal(runs(words), 'turnMicOff', words);
+  for (const words of ['mute button on the left side', 'a mute switch', 'mute the mic hole', "don't listen to that", 'mute and volume buttons on the side', 'mute, volume and power buttons']) {
+    assert.equal(runs(words), false, words);
+    assert.equal(splits(words), null, words);
+  }
+});
+
 const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.some(({ examples }) => examples.includes(words)) ? [i] : []));
 
 test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
+  assert.deepEqual(having('stop listening'), [3]);
   assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4, 12]);

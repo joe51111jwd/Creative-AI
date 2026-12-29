@@ -319,6 +319,10 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     newPart() {
       if (live) noneSeen();
     },
+    // Whether the recording has their voice, also with the mic button off.
+    get keepsVoice() {
+      return Boolean(live?.hasMic);
+    },
     // `broke` is when listening ended without them asking. An 'off' may follow for the same end, so only 'on' clears it.
     words(state, reason, broke) {
       if (!live) return;

@@ -25,7 +25,7 @@ test('the button opens the list, and Escape, a press outside and a second press 
     await page.click('#what-to-say');
     await opens();
     assert.match(await text('#sayings'), /make the wall 3 mm[\s\S]*show it in inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
-    assert.doesNotMatch(await text('#sayings'), /open it|pull it|take it apart|light o|never mind|mark that/);
+    assert.doesNotMatch(await text('#sayings'), /open it|pull it|take it apart|light o|never mind|mark that|stop listening/);
     assert.equal(await page.getAttribute('#what-to-say', 'aria-expanded'), 'true');
     await close();
     await closes();
@@ -41,6 +41,14 @@ test('typing "show it in inches" changes the size boxes, asks Claude nothing and
   await type('use mm');
   await width('60 mm');
   await bench.page.waitForTimeout(500);
+  assert.equal(bench.asked.length, 0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
+});
+
+test('typing "mute" says how to turn the mic on, and leaves the example alone', async () => {
+  await type('mute');
+  await until(() => document.querySelector('#said').textContent === 'The mic is off. Press Mic to turn it on again.');
+  await bench.page.waitForTimeout(300); // a request would go out after 100 ms
   assert.equal(bench.asked.length, 0);
   assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
 });
@@ -255,6 +263,38 @@ test('the open list follows the playing', async () => {
   assert.doesNotMatch(await text('#sayings'), /show me how it works/);
   await page.press('#play', 'Enter');
   await until(() => !/slower/.test(document.querySelector('#sayings').textContent));
+});
+
+test('"stop listening" is listed only while the mic is on', async () => {
+  const { page } = bench;
+  assert.match(await text('#sayings'), /stop listening/);
+  await page.press('#mic', 'Enter');
+  await until(() => document.querySelector('#mic').textContent === 'Mic off' && !/stop listening/.test(document.querySelector('#sayings').textContent));
+  await page.press('#mic', 'Enter');
+  await until(() => document.querySelector('#mic').textContent === 'Mic on' && /stop listening/.test(document.querySelector('#sayings').textContent));
+  await opens();
+});
+
+test('"mute the mic" turns it off and says how to turn it on, and a mute button goes to Claude', async () => {
+  const { page } = bench;
+  await until(() => !/^(0:00)?$/.test(document.querySelector('.clock')?.textContent ?? '')); // from then on the page knows that the recording has a microphone
+  const before = bench.asked.length + bench.quick.length;
+  await speak('mute the mic');
+  await until(() => document.querySelector('#mic').textContent === 'Mic off');
+  assert.equal(await text('#said'), 'The mic is off, but your voice is still being recorded. Press Mic to turn it on again.');
+  await page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(bench.asked.length + bench.quick.length, before);
+
+  await page.click('#mic');
+  await until(() => document.querySelector('#mic').textContent === 'Mic on' && !document.querySelector('#said').textContent.startsWith('The mic is off'));
+  bench.answers = [[{ say: 'A mute button.' }]];
+  await speak('Mute button on the left side');
+  await until(() => document.querySelector('#said').textContent === 'A mute button.');
+  await idle();
+  assert.equal(await text('#mic'), 'Mic on');
+  assert.match(bench.asked.at(-1).prompt, /Mute button on the left side/);
+  await speak('what can you do');
+  await opens();
 });
 
 test('it leaves the camera and the model in sight, and the next sentence closes it', async () => {

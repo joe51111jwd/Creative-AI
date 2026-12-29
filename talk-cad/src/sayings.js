@@ -18,6 +18,7 @@ export const SAYINGS = [
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Checking', examples: ['check it'], when: 'model' },
   { group: 'Reading aloud', examples: ['read aloud', 'stop reading'] },
+  { group: 'Mic', examples: ['stop listening'], when: 'listening' },
   { group: 'Light', examples: [{ words: 'light on', when: 'dark' }, { words: 'light off', when: 'lit' }] },
   { group: 'Name', examples: ['rename it to phone stand'], when: 'steps' },
   { group: 'Saving', examples: ['save it as an STL', { words: ({ piece }) => `save the ${piece} as an STL`, when: 'piece' }, 'save the project'], when: 'steps' },

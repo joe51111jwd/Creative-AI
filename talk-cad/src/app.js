@@ -243,6 +243,7 @@ const camera = createCamera($('video'), {
 const keptPictures = createKeptPictures(() => ({ mark: picturesOf, views: camera.views }));
 const measure = createMeasure({ canvas: $('measure-canvas'), onChange: drawReading });
 
+let micOn = false; // as the Mic button shows it
 const voice = createVoice({
   local: () => Boolean(recorder) && !building,
   onStart() {
@@ -264,6 +265,11 @@ const voice = createVoice({
     $('mic').setAttribute('aria-pressed', String(state === 'on'));
     $('mic').textContent = state === 'on' ? 'Mic on' : state === 'starting' || state === 'pack' ? 'Mic starting' : 'Mic off';
     trace('mic', { state, reason });
+    if (micOn !== (state === 'on')) {
+      micOn = state === 'on';
+      drawSayings();
+    }
+    if (micOn && MIC_OFF.includes($('said').textContent)) say('');
     const broke = Boolean(state === 'off' && reason && !['stopped', 'viewer_stopped', 'aborted'].includes(reason));
     rec?.words(state, reason, broke);
     if (broke && building) say(micCopy(reason));
@@ -290,6 +296,12 @@ const micCopy = (reason) => {
   if (/limit|max|duration/.test(reason)) return 'The mic reached its time limit. Press Mic to go on.';
   return 'The mic stopped. Press Mic to go on, or type below.';
 };
+
+const MIC_OFF = ['The mic is off. Press Mic to turn it on again.', 'The mic is off, but your voice is still being recorded. Press Mic to turn it on again.'];
+function turnMicOff() {
+  voice.stop();
+  say(MIC_OFF[rec?.keepsVoice ? 1 : 0]);
+}
 
 const panel = createPanel({
   unit: () => s.units,
@@ -1347,6 +1359,7 @@ function drawSayings() {
     earlier: earlierParts.besides(s.part).length > 0,
     picture: pictureOn(),
     recording: Boolean(recorder?.on),
+    listening: micOn,
     dark: live && !lit(),
     lit: live && lit(),
     inches,
@@ -1550,7 +1563,7 @@ const WHOLE_COMMANDS = [
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
-  [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
+  [/^(stop listening|(don't|do not) listen|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off|mute( (yourself|the (mic|microphone)))?)$/, viewOnly(() => turnMicOff())],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
   [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],

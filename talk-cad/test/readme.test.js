@@ -39,7 +39,7 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
   const turning = { ...part, features: [{ id: 'crank', group: 'crank' }], joints: [{ ...part.joints[0], id: 'crank_hinge', group: 'crank' }] };
   const known = (words) => fileAsked(words) || pieceFileAsked(words, part) || viewAsked(words) || turnAsked(words) || overAsked(words) || fitAsked(words) || centerAsked(words) || insideAsked(words) || sideShown(words) || openedPartly(words, part) || slidTo(words, sliding) || turnedTo(words, turning) || patterns.some((p) => p.test(asOpenOrClose(words, part)));
   assert.ok(!known('open sesame'));
-  for (const name of ['Turn it', 'Open it', 'Look inside', 'Take it apart', 'Hear it', 'Save it']) {
+  for (const name of ['Turn it', 'Open it', 'Look inside', 'Take it apart', 'Hear it', 'Mute it', 'Save it']) {
     const said = [...entries.find((e) => e.name === name).text.matchAll(/"([^"]+)"/g)].map(([, words]) => words);
     assert.ok(said.length > 1, name);
     for (const words of said) assert.ok(known(plainWords(words)), `${name}: "${words}"`);

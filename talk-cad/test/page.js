@@ -38,6 +38,7 @@ export const bench = {
 };
 
 // Run in the page: a camera that shows picture `window.side` until told otherwise.
+// From 4 on each side is a made-up pattern, for tests that need more than the four pictures.
 export function steadyCamera() {
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 960 });
@@ -46,7 +47,14 @@ export function steadyCamera() {
   navigator.mediaDevices.getUserMedia = async (want) => {
     if (!want.video) return real(want);
     await Promise.all(pictures.map((p) => p.decode()));
-    setInterval(() => canvas.getContext('2d').drawImage(pictures[window.side], 0, 0, 1280, 960), 50);
+    setInterval(() => {
+      const g = canvas.getContext('2d'); // only now, or the stream begins with an empty picture
+      if (pictures[window.side]) return g.drawImage(pictures[window.side], 0, 0, 1280, 960);
+      for (let i = 0; i < 48; i++) {
+        g.fillStyle = Math.abs(Math.sin((window.side + 1) * 78.233 + i * 12.9898) * 43758.5453) % 1 > 0.5 ? '#fff' : '#000';
+        g.fillRect((i % 8) * 160, Math.floor(i / 8) * 160, 160, 160);
+      }
+    }, 50);
     return canvas.captureStream(20);
   };
 }

@@ -42,6 +42,7 @@ const SIDE_PICTURES = 3; // kept of each side, of those they named and of those 
 const AGAIN = [3000, 10000, 30000]; // until a look that failed is tried again: the first time, the second, and from then on
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
+const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
@@ -122,7 +123,8 @@ let adding = 0; // photos still being opened, which are asked about together
 let shown = new Map(); // the last pictures of each side, and whether they named it or Claude did
 let named = []; // what each picture they named a side for looks like, with that side
 // steps: how many answers have changed since the last comparison; changed: whether a size or a step has at all
-const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false });
+// told: whether they know that the looks have stopped
+const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false, told: false });
 let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
@@ -653,7 +655,7 @@ function sawSomething() {
   const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   const due = camera.stream && !owed && !auto.over && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
   const fresh = look && !due;
-  if (!fresh && !due && (auto.checked || !comparable())) return;
+  if (!fresh && !due && (auto.checked || !comparable())) return tellPaused();
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
     const talking = turn ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
@@ -665,9 +667,23 @@ function sawSomething() {
     if (fresh) {
       auto.count++;
       auto.idle++; // until it changes something
+      auto.told = false;
     }
     ask(fresh ? 'look' : 'check', true, beside);
   }, owed || due ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
+}
+
+// Says once per pause that a new side waits only because the looks have stopped.
+// Until its turn comes, whatever is being asked, said or read goes first.
+function tellPaused() {
+  const stopped = auto.idle >= IDLE_LOOKS || auto.count >= MOST_LOOKS;
+  if (auto.told || !stopped || auto.over || finishing || !building || !claude || blocked || mode !== 'live' || !camera.live || !waiting()) return;
+  if (turn || aside || crew.length || midPhrase() || s.talk.some((t) => t.fresh) || lineTaken()) {
+    auto.timer = setTimeout(sawSomething, RETRY);
+    return;
+  }
+  auto.told = true;
+  say(PAUSED);
 }
 
 // A sentence whose picture is known not to show the part gets the last one before it that does.
@@ -1594,10 +1610,14 @@ function say(text) {
   $('said').textContent = text;
 }
 
-// Waits while a sentence is still being read, or a question or the way out of a broken step stands on that line.
-function offerLight() {
+// Whether a sentence is still being read, or a question or the way out of a broken step stands on that line.
+function lineTaken() {
   const now = $('said').textContent;
-  if (offeredLight || lit() || mode !== 'live' || finishing || Date.now() < readUntil || now.endsWith('?') || (refused && now === refused.text)) return;
+  return Date.now() < readUntil || now.endsWith('?') || Boolean(refused && now === refused.text);
+}
+
+function offerLight() {
+  if (offeredLight || lit() || mode !== 'live' || finishing || lineTaken()) return;
   offeredLight = true;
   say(TOO_DARK);
 }

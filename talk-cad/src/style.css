@@ -84,6 +84,11 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 @keyframes dots { 0% { content: '' } 25% { content: '.' } 50% { content: '..' } 75% { content: '...' } }
 #corner { display: flex; gap: 6px } #stage #corner button { background: #14171ad9 } #stage #corner button:hover { background: #14171a }
 #stage[data-mode=measure] :is(#video, #still) { visibility: hidden }
+/* The screen as a ring light: as much white as leaves the picture usable, the same in light and dark mode. */
+#stage[data-mode=live][data-light] { background: #fff }
+#stage[data-mode=live][data-light] #video { inset: 18%; width: 64%; height: 64% }
+#stage[data-light] #ask { background: #14171a; color: #fff }
+#stage[data-light] #views button { border-color: #14171a }
 #problem { position: relative; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #5c1c03 }
 #problem span { flex: 1 }
 #tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0 }

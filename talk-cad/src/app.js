@@ -36,7 +36,7 @@ const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
-const TOO_DARK = 'It is hard to see. Shine a light on it, or hold it closer to a lamp.';
+const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
@@ -448,6 +448,7 @@ const COMMANDS = [
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
   [/^(stop listening|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off)$/, () => voice.stop()],
+  [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],
   [/^(use|switch to|change to) (inches|inch)$/, () => setUnits('in')],
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
   [/^show me the (front|top|back|left|bottom)( side)?( view)?( of the model)?$/, (m) => viewer.turn(m[1])],
@@ -1294,7 +1295,7 @@ function say(text) {
 // Waits while a sentence is still being read, or a question or the way out of a broken step stands on that line.
 function offerLight() {
   const now = $('said').textContent;
-  if (offeredLight || mode !== 'live' || finishing || Date.now() < readUntil || now.endsWith('?') || (refused && now === refused.text)) return;
+  if (offeredLight || lit() || mode !== 'live' || finishing || Date.now() < readUntil || now.endsWith('?') || (refused && now === refused.text)) return;
   offeredLight = true;
   say(TOO_DARK);
 }
@@ -1407,9 +1408,23 @@ function setMode(m) {
   stage.dataset.mode = m;
   $('tools').hidden = m === 'idle' || m === 'playing' || m === 'measure';
   $('flip').hidden = m !== 'live';
+  $('light').hidden = m !== 'live';
+  if (mode !== 'live') setLight(false);
   $('stop').hidden = m !== 'live' && m !== 'photo';
   $('measure').hidden = m !== 'measure';
   $('skip').hidden = m !== 'playing';
+}
+
+// A white frame around the camera picture, for the screen to light the part with.
+const lit = () => 'light' in stage.dataset;
+function setLight(on) {
+  stage.toggleAttribute('data-light', on);
+  $('light').setAttribute('aria-pressed', String(on));
+  if (on && $('said').textContent === TOO_DARK) say('');
+}
+function askLight(on) {
+  if (on && mode !== 'live') return say('The light works while the camera is on.');
+  setLight(on);
 }
 
 // Allowing the camera reloads the page once.
@@ -1856,6 +1871,7 @@ $('aloud').onclick = (e) => {
   if (on) speak(s.ask.text || 'I will read out what to measure next.');
   else hush();
 };
+$('light').onclick = () => setLight(!lit());
 $('retry').onclick = tryAgain;
 $('known').oninput = readKnown;
 $('measure').onsubmit = (e) => {

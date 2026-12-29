@@ -4731,6 +4731,46 @@ test('a move by a rough distance, as in "about 5 mm" or "over 5 mm", goes as far
   for (const said of ['lower the height by about 5 mm', 'raise the height by maybe 5 mm']) assert.equal(moved(said, named), null, `${said}, which is about the size`);
 });
 
+test('a move said as a wish, as in "the hole needs to go 5 mm to the left" or "put the hole 5 mm higher", goes as the plain one', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const step = (id, group, more) => ({ id, type: 'extrude', at: [1, 2, 30], ...(group && { group }), ...more });
+  const plate = { ...emptyPart(), params: { h: size('Height', 40) }, features: [step('body'), step('hole', '', { type: 'hole' }), step('rib')] };
+  const box = { ...emptyPart(), params: { rib_h: size('Rib height', 9) }, features: [step('shell_body'), step('drain', '', { type: 'hole', label: 'Drain hole', at: ['w/2', 0, 'h'] }), step('bar', 'rib', { depth: 'rib_h' }), step('seat', 'seat')] };
+  const moved = (said, part = plate, unit = 'mm') => stepsMoved(said, part, unit, 100);
+
+  for (const [part, name] of [[plate, 'hole'], [box, 'drain hole']]) {
+    for (const [plain, wishes] of Object.entries({
+      'move the # 5 mm to the left': ['the # needs to go 5 mm to the left', 'the # should be 5 mm to the left', 'The # has to go about 5 mm to the left.', 'put the # 5 mm to the left', 'the # should be 5 mm further to the left', 'yeah, the # needs to be moved over 5 mm to the left'],
+      'move the # 5 mm left': ['the # should be 5 mm further left', 'the # must be 5 mm farther left', 'put the # 5 mm further left'],
+      'move the # right by 5 mm': ['the # needs to go right by 5 mm', 'the # should be further right by 5 mm'],
+      'move the # 5 mm higher': ['the # has to be 5 mm higher', 'the # should be 5 mm higher', 'put the # 5 mm higher', 'okay, can you put the # 5 mm higher, please?'],
+      'move the # 5 mm lower': ['the # should be 5 mm lower', 'put the # 5 mm lower'],
+      'move the # half an inch back': ['the # needs to go half an inch back', 'the # should move half an inch back'],
+      'move the # 5 mm up': ['the # needs to go 5 mm up', 'the # should be 5 mm further up'],
+    })) {
+      const expected = moved(plain.replace('#', name), part);
+      assert.ok(expected, plain);
+      for (const said of wishes) assert.deepEqual(moved(said.replace('#', name), part), expected, said.replace('#', name));
+    }
+    for (const said of ['the # should be 5 mm from the left', 'put the # 5 mm from the left', 'the # should be 5 mm to the left of the rib', 'should the # be 5 mm higher?', 'the # should be 5 mm higher?', 'does the # need to go 5 mm to the left?', 'the # should not be 5 mm higher', "the # doesn't need to go 5 mm to the left",
+      'the # should be over 5 mm to the left', 'the # needs to go 5 mm down', 'the # should be 5 mm', 'the # should be 5 mm wider', 'the # should be 5 mm deep', 'the # needs to go to the left', 'the # should be higher', 'the # should be 5 degrees to the left']) assert.equal(moved(said.replace('#', name), part), null, said.replace('#', name));
+    assert.equal(moved(`the ${name} needs to go 5 mm to the left`, { ...part, features: [...part.features, step('more', '', { label: name })] }), null, 'two of that name');
+  }
+  assert.deepEqual(moved('the hole needs to go 5 mm to the left').steps[0].at, [-4, 2, 30]);
+  assert.deepEqual(moved('put the hole 5 mm higher').steps[0].at, [1, 2, 35]);
+  assert.deepEqual(moved('the hole needs to go 1 to the right', plate, 'in').steps[0].at, [26.4, 2, 30], 'the unit of the page');
+
+  for (const part of [plate, box]) {
+    for (const said of ['the rib should be 5 mm higher', 'the rib has to be 5 mm lower', 'the rib needs to go 5 mm up']) assert.equal(moved(said, part), null, `${said}, which may be about its height`);
+    assert.deepEqual(moved('the rib needs to go 5 mm to the left', part)?.steps[0].at, [-4, 2, 30]);
+    assert.deepEqual(moved('put the rib 5 mm higher', part)?.steps[0].at, [1, 2, 35]);
+  }
+  const hinged = { ...box, joints: [{ id: 'hinge', group: 'seat', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
+  assert.ok(moved('the seat should be 5 mm further back', box));
+  assert.equal(moved('the seat should be 5 mm further back', hinged), null, 'on a hinge');
+  assert.equal(moved('put the seat back 5 mm', { ...box, features: [...box.features, step('pad', 'seat_back')] }), null, 'the piece may be the seat back');
+});
+
 test('a move that is not clear, or takes more than the step itself, is left to Claude', () => {
   const step = (id, group, more) => ({ id, type: 'extrude', at: [0, 0, 0], ...(group && { group }), ...more });
   const features = [step('body'), step('holes', '', { type: 'hole' }), step('cover', 'lid'), step('knob', 'lid'), step('seat', 'seat'), step('pad', 'seat_back')];

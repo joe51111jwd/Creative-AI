@@ -324,6 +324,7 @@ export function createKernel(r) {
     return boxes.get(shape);
   }
 
+  const ringWith = new WeakMap(); // copy -> { dir, center } it was turned around, one and the same for all copies of one solid
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
   const sleeveOf = new WeakMap(); // spring -> gives the sleeve around it, where the spring is
   const links = new WeakMap(); // spring with "to" or "legs" -> { id, to, dir, h, spring, frame }, see linkSprings()
@@ -1766,7 +1767,14 @@ export function createKernel(r) {
         const sweep = num(rep.circle.angle ?? 360);
         const step = fullCircle(sweep) ? sweep / n : sweep / Math.max(n - 1, 1);
         if (n > 200) throw new Error('too many copies');
-        for (const s of out) for (let i = 0; i < n; i++) next.push(s.clone().rotate(step * i, center, ax.dir));
+        for (const s of out) {
+          const ring = { dir: ax.dir, center };
+          for (let i = 0; i < n; i++) {
+            const copy = s.clone().rotate(step * i, center, ax.dir);
+            ringWith.set(copy, ring);
+            next.push(copy);
+          }
+        }
       } else if (rep.mirror) {
         const at = num(rep.at ?? 0);
         const across = AXES[axisOf(rep.mirror).letter];
@@ -1924,15 +1932,14 @@ export function createKernel(r) {
     return n >= RING ? { n, dir: axisOf(rep.axis).dir, center: (rep.center ?? [0, 0, 0]).map(num) } : null;
   }
 
+  // Whether a body is round and has faces that are slow to cut: a cut through flat and straight ones is quick anyway.
+  const slowAndRound = (body, ring) => body.faces.some((face) => !['PLANE', 'CYLINDRE'].includes(face.geomType)) && sameAllRound(body, ring);
+
   // Whether a body is the same all round an axis: nowhere does a face look sideways, seen from there.
   // A few points tell for these kinds of face, taken unevenly so that they don't all lie on a mirror plane.
-  // The kinds that are slow to cut are asked for too, as a cut through flat and straight ones is quick anyway.
-  function slowAndRound(body, { dir, center }) {
+  function sameAllRound(body, { dir, center }) {
     if (body.solids.length !== 1) return false;
-    const kinds = body.faces.map((face) => face.geomType);
-    const quick = ['PLANE', 'CYLINDRE'];
-    if (kinds.every((kind) => quick.includes(kind))) return false;
-    if (!kinds.every((kind) => [...quick, 'CONE', 'SPHERE', 'TORUS', 'REVOLUTION_SURFACE'].includes(kind))) return false;
+    if (!body.faces.every((face) => ['PLANE', 'CYLINDRE', 'CONE', 'SPHERE', 'TORUS', 'REVOLUTION_SURFACE'].includes(face.geomType))) return false;
     try {
       return body.faces.every((face) => [[0.13, 0.21], [0.38, 0.83], [0.59, 0.47], [0.91, 0.66]].every(([u, v]) => {
         const on = face.pointOnSurface(u, v);
@@ -6256,6 +6263,22 @@ export function createKernel(r) {
     return body.rim && comesOut && staysOut() ? false : null;
   }
 
+  // Leaves out copies turned around the axis of a round body: what holds for the first of them holds for all.
+  function unlike(pairs) {
+    const seen = new Map(); // body -> ring -> whether the body and all later steps are round about it
+    return pairs.filter(([{ solid, later }, body]) => {
+      const ring = ringWith.get(solid);
+      if (!ring) return true;
+      if (!seen.has(body)) seen.set(body, new Map());
+      const rings = seen.get(body);
+      if (rings.has(ring)) return !rings.get(ring)();
+      rings.set(ring, once(() => [
+        body.outer, body.walls, ...(body.rim ? [body.rim] : []), ...[...later, ...body.later].flatMap((m) => m.solids()),
+      ].every((s) => sameAllRound(s, ring))));
+      return true;
+    });
+  }
+
   // It sticks out where a stretch of it inside the wall joins what is in the
   // space inside to what is outside. The later steps only take material away: what is
   // not in all three places before them is not after them either. Trimming a whole
@@ -6325,7 +6348,7 @@ export function createKernel(r) {
           try {
             const near = mine.solids().flatMap((s) => its.bodies().filter((b) => overlap(s.box, b.box)).map((b) => [s, b]));
             // Of two hollow steps, the smaller one is the part inside.
-            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && near.some((two) => clearlyOut(...two) ?? sticksOut(...two));
+            out = near.length > 0 && !(m.bodies && mine.bulk() > its.bulk()) && unlike(near).some((two) => clearlyOut(...two) ?? sticksOut(...two));
           } catch {
             out = false; // the shapes cannot be compared, and the part itself is fine
           }

@@ -52,7 +52,9 @@ function trianglesApart(s, t, gap) {
     const [p, q] = [s, t].map((abc) => abc.map((v) => dot(v, n)));
     return Math.min(...p) - Math.max(...q) >= gap || Math.min(...q) - Math.max(...p) >= gap;
   };
-  return parts(cross(e[0], e[1])) || parts(cross(f[0], f[1])) || e.some((a) => f.some((b) => parts(cross(a, b))));
+  const [n, m] = [e, f].map((edges) => cross(edges[0], edges[1]));
+  return parts(n) || parts(m) || e.some((a) => f.some((b) => parts(cross(a, b))))
+    || e.some((a) => parts(cross(a, n))) || f.some((b) => parts(cross(b, m))); // past an edge, in the plane of its own triangle
 }
 
 // The triangles on either side of the middle of a list, along its longest side.

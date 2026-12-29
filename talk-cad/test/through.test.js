@@ -43,6 +43,18 @@ test('surfaces are apart only where they surely do not meet', () => {
   assert.equal(surfacesApart(solid([-5, -5, -5], [50, 40, 30]), outer), false, 'it goes around the other');
 });
 
+test('a gap is seen whichever way two bodies are turned', () => {
+  const turned = (list, deg) => {
+    const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
+    return meshed(list.map((abc) => abc.map(([x, y, z]) => [x * c - y * s, x * s + y * c, z])));
+  };
+  const post = solid([-5, -5, 0], [5, 5, 20]);
+  for (let deg = 0; deg < 360; deg += 15) {
+    assert.equal(surfacesApart(turned(box([8, -1, 0], [20, 1, 20]), deg), post), true, `clear at ${deg}`);
+    assert.equal(surfacesApart(turned(box([4, -1, 0], [20, 1, 20]), deg), post), false, `in it at ${deg}`);
+  }
+});
+
 test('a thin pipe that goes slanted through the wall is found, one that ends in the wall is not', () => {
   // A square pipe of 6 mm with walls of 1 mm, 35 degrees off the way the wall faces.
   const pipe = (from, to) => {

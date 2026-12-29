@@ -218,6 +218,55 @@ test.slow('added copies whose boxes overlap go in at once, with the same result 
   }
 });
 
+// A ring of fins on a round body. Each stands in its wall without coming through.
+const drum = { id: 'drum', type: 'cylinder', d: 50, h: 40 };
+const cup = { ...drum, hollow: { t: 3, open: '+Z' } };
+const finRing = (count, more = {}, circle = {}) => ({ id: 'fins', type: 'extrude', at: [29, 0, 0], depth: 40, shape: { kind: 'rect', w: 12, h: 2 }, repeat: { circle: { count, ...circle } }, ...more });
+
+test('a ring of fins around a round body takes less than two seconds of processor time', async (t) => {
+  const own = await loadKernel();
+  own.build(part([cup, finRing(5, { round: 0.4 })])); // the engine warms up
+  for (const [name, features, volume] of [
+    ['on a hollow one', [cup, finRing(24)], 41493],
+    ['rounded, on a solid one', [drum, finRing(24, { round: 0.5 })], 97595],
+    ['48 on a solid one', [drum, finRing(48)], 116965],
+  ]) {
+    const from = process.cpuUsage();
+    const out = own.build(part(features));
+    const { user, system } = process.cpuUsage(from);
+    const took = (user + system) / 1e6;
+    t.diagnostic(`${name}: ${took.toFixed(2)} s`);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, volume, 1e-3);
+    assert.ok(took < 2, `${name}: ${took} s`);
+  }
+});
+
+test('copies around a hollow body are not each compared with its wall by exact shapes', (t) => {
+  const intersect = t.mock.method(_3DShape.prototype, 'intersect');
+  const compared = (features) => {
+    intersect.mock.resetCalls();
+    clean(kernel.build(part(features)));
+    return intersect.mock.callCount();
+  };
+  const ball = { id: 'ball', type: 'sphere', d: 60, hollow: { t: 3, open: [] } };
+  assert.ok(compared([cup, finRing(12, { at: [28, 0, 0] })]) <= 2, 'up to the inside of the wall');
+  assert.ok(compared([ball, finRing(12, { at: [33, 0, -5], depth: 10 })]) <= 2, 'on a ball');
+  assert.ok(compared([cup, finRing(5, {}, { angle: 200 })]) <= 2, 'part of the way round');
+  const drain = { id: 'drain', type: 'hole', axis: '+Y', at: [0, -25, 20], d: 6, depth: 10 };
+  assert.equal(compared([cup, finRing(12), drain]), 0, 'with a hole in one side');
+});
+
+test('copies around another axis than that of the hollow body are each looked at', () => {
+  // The first fin only just reaches the wall, and the one across from it comes through.
+  const out = kernel.build(part([cup, finRing(8, {}, { center: [2, 0, 0] })]));
+  assert.deepEqual(out.problems.map((p) => p.text), ['"fins" sticks out through the wall of "drum"']);
+  const box = { id: 'box', type: 'extrude', depth: 40, shape: { kind: 'rect', w: 50, h: 50 }, hollow: { t: 3, open: ['+Z'] } };
+  assert.deepEqual(kernel.build(part([box, finRing(4)])).problems.map((p) => p.text), []);
+  assert.deepEqual(kernel.build(part([box, finRing(4, { at: [24, 0, 0] })])).problems.map((p) => p.text), ['"fins" sticks out through the wall of "box"']);
+});
+
 test.slow('repeat keeps copies that only share their outer box, and drops real twins', () => {
   const vol = (f, repeat) => {
     const out = kernel.build(part([{ id: 'a', type: 'extrude', depth: 5, ...f, repeat }]));

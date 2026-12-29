@@ -101,7 +101,7 @@ let timer = 0;
 let waitingSince = 0;
 let failedTask = null;
 let latest = null; // the newest picture Claude was given
-let aside = null; // a look at the pictures that words have overtaken, still being thought through
+let aside = null; // a look at the pictures that goes on beside the words: overtaken by them, or begun during them
 let crew = []; // the pieces being worked out side by side, each with a request of its own
 let judging = null; // the question whether a check made the model better, which nothing they say waits for
 let checkWanted = false; // they asked for a comparison while a request was running
@@ -630,9 +630,11 @@ function forgetSides() {
 }
 
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
-// since words can overtake it. Once a few sides are in and nothing new comes, it
-// waits for a quiet moment and checks the shape against all of them, one time per part.
-// After many changed steps a check goes before the waiting sides, and then a side goes first again.
+// since words can overtake it. While words are being answered or about to be sent, the
+// look starts beside them, as if they had overtaken it already. Once a few sides are in
+// and nothing new comes, it waits for a quiet moment and checks the shape against all of
+// them, one time per part. After many changed steps a check goes before the waiting sides,
+// beside the words too, or the sides would wait for it, and then a side goes first again.
 // Looks that keep changing nothing stop until the person asks for something.
 // Without a live camera only added photos count, and those go on until all were sent.
 function sawSomething() {
@@ -647,14 +649,16 @@ function sawSomething() {
   if (!fresh && !due && (auto.checked || !comparable())) return;
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
-    if (turn || aside || judging || crew.length || (adding && !camera.stream) || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh || due ? BETWEEN : 9000)))) return sawSomething();
+    const talking = turn ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
+    const beside = talking && (fresh || due) && !owed && building && claude && !blocked && s.part.features.length > 0;
+    if (aside || judging || crew.length || ((turn || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
     if (!fresh && !due && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) {
       auto.count++;
       auto.idle++; // until it changes something
     }
-    ask(fresh ? 'look' : 'check', true);
+    ask(fresh ? 'look' : 'check', true, beside);
   }, owed || due ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
 
@@ -687,7 +691,7 @@ function takenAfter(side) {
 }
 const seenAs = ({ side, open, sure }) => `seen as the ${side}${open === undefined ? '' : open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
 
-async function pictures(task, said) {
+async function pictures(task, said, shots) {
   const out = [];
   const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
   const add = (shot, text, side = shot && saidSide(shot)) => {
@@ -829,29 +833,31 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
 
 // Words are acted on at once, with just the picture each sentence ended on.
 // Working in everything the pictures show takes far longer, so that is asked
-// for apart from them.
-async function ask(task, unprompted = false) {
+// for apart from them. A look that starts `beside` them leaves everything about the words alone.
+async function ask(task, unprompted = false, beside = false) {
   if (task === 'check' && !unprompted && building && (turn || aside || judging || crew.length)) {
     checkWanted = true;
     return say('I will compare it after this.');
   }
-  clearTimeout(timer);
+  if (!beside) clearTimeout(timer);
   if (building && !claude) await connecting;
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
-  if (turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
+  if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
   if (building && blocked && Date.now() < nextTry) return tryLater(task);
   if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside();
   dropJudge();
   leaveExample();
-  problem('');
+  if (!beside) {
+    problem('');
+    waitingSince = 0;
+  }
   const { steps, changed } = auto;
   const early = task === 'check' && unprompted && steps >= MANY_STEPS;
   if (task === 'check') {
     checkWanted = false;
     Object.assign(auto, { checked: true, steps: 0, changed: false, sideFirst: true });
   }
-  waitingSince = 0;
   failedTask = null;
   const wanted = task;
   const said = unprompted ? [] : s.talk.filter((t) => t.fresh);
@@ -864,18 +870,22 @@ async function ask(task, unprompted = false) {
   if (task === 'look' || task === 'fill') auto.sideFirst = false;
   if (task === 'fill' && !auto.pieces && byPiece()) claude?.ahead?.(TOGETHER + 1); // and one for words
   const quick = task === 'rough' || task === 'words';
-  const mine = (turn = {
+  const mine = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
-  });
+  };
+  if (beside) aside = mine;
+  else turn = mine;
   const gone = () => !going(mine);
-  for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
-  if (building) busy(true);
+  if (!beside) { // the words may be about to bring back a step they have just removed
+    for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
+    if (building) busy(true);
+  }
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
-  const pics = await pictures(task, said).catch(() => []);
+  const pics = await pictures(task, said, beside ? [] : shots).catch(() => []);
   if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
   if (gone()) return;
   mine.report = report; // the pictures waited for the last build
@@ -964,7 +974,7 @@ async function ask(task, unprompted = false) {
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
   const more = ok && (s.talk.some((t) => t.fresh) || shots.length);
   if (more) schedule();
-  if (!more || owed) sawSomething();
+  sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
   checkIfWanted();
 }

@@ -54,12 +54,13 @@ async function nextLook(from) {
   await soon(() => looks().length > from, 'the waiting side is studied');
   return looks()[from];
 }
-// Keeps Claude busy with words for a while, so that sides pile up.
-async function whileBusy(words, run) {
+// Keeps Claude busy with a look at the camera for a while, so that sides pile up: words would not hold them up.
+async function whileBusy(run) {
   await idle();
-  bench.answers = [[{ wait: 8000 }, { say: 'Done with that.' }]];
-  await speak(words);
-  await soon(() => bench.asked.at(-1).prompt.includes(words), 'the words are sent');
+  bench.looks.unshift([{ wait: 8000 }, { say: 'Done with that.' }]);
+  const sent = bench.asked.length;
+  await bench.page.click('#look');
+  await soon(() => bench.asked.length > sent, 'the look is sent');
   const from = looks().length;
   await run();
   assert.equal(looks().length, from, 'nothing is studied meanwhile');
@@ -89,7 +90,7 @@ test('a new side is studied with its close-up, though the camera shows something
   // The tag is hidden before the rough answer has ended too, so wait for the look that fills it in.
   await soon(() => looks().length === 1, 'the rough shape is filled in');
   await until(() => document.querySelector('#rough-tag').hidden);
-  const from = await whileBusy('that corner is a bit rounder', async () => {
+  const from = await whileBusy(async () => {
     await show(1);
     await bench.page.evaluate(() => (window.side = 0));
   });
@@ -100,7 +101,7 @@ test('a new side is studied with its close-up, though the camera shows something
 });
 
 test('three waiting sides all go in one look, newest first, in place of the closer cut of the camera', async () => {
-  const from = await whileBusy('and the edge is a bit sharper', async () => {
+  const from = await whileBusy(async () => {
     for (const side of [2, 3, 4]) await show(side);
     await bench.page.evaluate(() => (window.side = 0));
     await wait(600);
@@ -115,7 +116,7 @@ test('three waiting sides all go in one look, newest first, in place of the clos
 });
 
 test('sides that do not fit wait for the next look, and the newest keeps its close-up when it is on camera', async () => {
-  const from = await whileBusy('and this face is a bit flatter', async () => {
+  const from = await whileBusy(async () => {
     for (const side of [5, 6, 7, 8, 9]) await show(side);
   });
   const look = await nextLook(from);
@@ -143,7 +144,7 @@ test('the last side Claude was sure of goes along with a new one, with the secon
   await bench.page.evaluate(() => (window.side = 11));
   await nextLook(first);
   await idle();
-  const from = await whileBusy('and that side is a bit longer', async () => {
+  const from = await whileBusy(async () => {
     await show(12);
     await bench.page.evaluate(() => (window.side = 0));
     await wait(600);

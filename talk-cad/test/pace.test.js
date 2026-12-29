@@ -40,19 +40,17 @@ test('a new side is studied at once, though they are mid-phrase', async () => {
   assert.ok(took < 1500, `${took} ms`);
 });
 
-test('a side shown while Claude is busy is studied once it is free', async () => {
+test('a side shown while words are being answered is studied at once too', async () => {
   await idle();
   await bench.page.evaluate(() => clearInterval(window.talking));
-  bench.answers = [[{ wait: 4000 }, { say: 'Done with that.' }]];
+  await wait(3200); // since the last look
+  bench.answers = [[{ wait: 5000 }, { say: 'Done with that.' }]];
   await speak('that corner is a bit rounder');
   await soon(() => /that corner is a bit rounder/.test(bench.asked.at(-1).prompt), 'the words are sent');
   await keepTalking();
   const from = looks();
-  await show(2);
-  await wait(1200);
-  assert.equal(looks(), from, 'not while the words are being worked on');
-  await until(() => document.querySelector('#said').textContent === 'Done with that.');
-  const free = Date.now();
-  const took = (await soon(() => looks() > from, 'the waiting side is studied')) - free;
+  const shown = await show(2);
+  const took = (await soon(() => looks() > from, 'the new side is studied')) - shown;
   assert.ok(took < 1500, `${took} ms`);
+  assert.notEqual(await bench.page.locator('#said').textContent(), 'Done with that.', 'before the words are answered');
 });

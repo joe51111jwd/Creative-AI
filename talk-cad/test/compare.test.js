@@ -76,15 +76,19 @@ test('after six changed steps a check goes before the waiting side, while senten
   await record();
   assert.equal(count('check'), 0);
   const from = bench.asked.length;
-  bench.answers = [[{ say: 'Six holes.' }, { wait: 2500 }, ...[1, 2, 3, 4, 5, 6].map(hole)]];
+  bench.answers = [[{ say: 'Six holes.' }, { wait: 6000 }, ...[1, 2, 3, 4, 5, 6].map(hole)]];
+  bench.looks = [[{ wait: 10000 }, { say: 'Nothing new.' }]];
   await speak('there are six holes along the middle');
   await soon(() => bench.asked.length > from, 'the words are sent');
   await show();
-  for (let i = 0; i < 25 && since(from).length < 2; i++) {
+  await soon(() => since(from).length === 1, 'that side is studied beside the words');
+  await until(() => document.querySelectorAll('#steps li').length === 7);
+  await show(); // this one has to wait for the look
+  for (let i = 0; i < 25 && since(from).length < 3; i++) {
     await speak(`and here is remark number ${i} about this part`);
     await wait(600);
   }
-  assert.deepEqual(since(from).slice(0, 2), ['check', 'look']);
+  assert.deepEqual(since(from).slice(0, 3), ['look', 'check', 'look']);
   const words = bench.asked.slice(from).map(kind);
   assert.ok(words.slice(words.indexOf('check')).includes('words'), 'they went on talking');
   assert.equal(await steps(), 7);

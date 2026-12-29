@@ -173,6 +173,65 @@ test('a size set on the spot is asked for when the pictures land without it', as
   await dimsAre('77 mm', '20 mm', '16 mm');
 });
 
+// A block that is filled in, with words that take a while to answer and a new side shown during them.
+async function sideDuringWords(answer, look) {
+  await idle();
+  await speak('new part');
+  await bench.page.evaluate(() => (window.side = 0));
+  bench.answers = [block(77), answer];
+  bench.looks = [];
+  await speak('It is a small flat block.');
+  await dimsAre('77 mm', '20 mm', '10 mm');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+  await wait(3000); // since the last look
+  bench.looks = [look];
+  const from = looks();
+  const sent = wordsSent();
+  await speak('Out to where my finger is.');
+  for (let i = 0; i < 50 && wordsSent() === sent; i++) await wait(50);
+  await show(1);
+  for (let i = 0; i < 60 && looks() === from; i++) await wait(50);
+  assert.equal(looks(), from + 1, 'the new side is studied');
+}
+
+test('a side shown while words are answered is studied next to them', async () => {
+  await sideDuringWords([{ wait: 4000 }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [{ wait: 7000 }, { say: 'There is a hole.' }, hole]);
+  await dimsAre('77 mm', '20 mm', '10 mm'); // the words are still being answered
+  assert.ok(await bench.page.evaluate(() => document.querySelector('#said').classList.contains('busy')));
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  await until(() => !document.querySelector('#said').classList.contains('busy'));
+  assert.equal(await steps(), 1, 'the pictures are still being studied');
+  bench.answers = [[{ say: 'Wider still.' }, { param: 'w', value: 95, source: 'said' }]];
+  const sent = wordsSent();
+  const began = Date.now();
+  await speak('And a little more, to my thumb.');
+  for (let i = 0; i < 100 && wordsSent() === sent; i++) await wait(20);
+  assert.ok(Date.now() - began < 1000, `${Date.now() - began} ms`);
+  await dimsAre('95 mm', '20 mm', '10 mm');
+  assert.equal(await steps(), 1, 'the words did not wait for the pictures');
+  await landed(2);
+  await dimsAre('95 mm', '20 mm', '10 mm');
+  const all = events();
+  const said = all.findLast((e) => e.type === 'heard' && e.text === 'Out to where my finger is.');
+  const look = all.find((e) => e.type === 'request' && e.task === 'look' && e.t > said.t);
+  assert.ok(look.pictures >= 2, 'the side and the model');
+  assert.equal(all.filter((e) => e.type === 'landed' && e.cause === look.id).length, 1);
+});
+
+test('when that look fails, the words go on', async () => {
+  await sideDuringWords([{ wait: 4000 }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [new Error('dropped')]);
+  await dimsAre('90 mm', '20 mm', '10 mm');
+  assert.equal(await bench.page.locator('#problem').isVisible(), false);
+});
+
+test('a new part drops that look', async () => {
+  await sideDuringWords([{ wait: 4000 }, { say: 'Wider.' }, { param: 'w', value: 90, source: 'said' }], [{ wait: 2000 }, { say: 'There is a hole.' }, hole]);
+  await speak('new part');
+  await wait(4500);
+  assert.equal(await steps(), 0);
+});
+
 // A block, and an answer that is all in while the CAD engine takes 4 s over each rebuild of it.
 async function slowRebuild(...after) {
   await idle();
@@ -286,7 +345,7 @@ test('a saved part is carried on in another recording when they ask for it', asy
   await dimsAre('81 mm', '20 mm', '13 mm');
   assert.equal(await steps(), count);
   assert.match(bench.asked.findLast((a) => /NEW words:\n.*my other finger/.test(a.prompt)).prompt, /Earlier:\n[^]*there is a peg/);
-  await show(1);
+  await show(2);
   for (let i = 0; i < 100 && looks() === from; i++) await wait(100);
   assert.ok(looks() > from, 'new sides are studied again');
   await idle();

@@ -616,9 +616,10 @@ function showInside(on) {
   drawLooks();
 }
 
-// Only the view changes: the part and its undo steps stay as they are.
+// Only the view changes: the part and its undo steps stay as they are. Pieces lifted out by hand
+// go back first: they are spread out from their places, and from elsewhere they could end up in each other.
 function showApart(on) {
-  if (!on) viewer.putBack();
+  viewer.putBack();
   viewer.setApart(on);
   drawLooks();
 }

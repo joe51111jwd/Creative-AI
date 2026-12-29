@@ -1,16 +1,17 @@
 // The cases of the accuracy check: what they model, and which side of the part each shot looks at and in which pose.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CASES, posed, sideOf } from '../scripts/eval-cases.mjs';
+import { CASES, posed, sideOf, standing } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
 import { clone } from '../src/model.js';
 import { piecesOf } from '../src/pieces.js';
 import { loadKernel } from './load-kernel.js';
 
+const kernel = await loadKernel();
+
 test('the box with a hinged lid has two moving pieces, and the score tells a changed lid', async () => {
   const { truth } = CASES.find((c) => c.name === 'shape-hinged-box');
   assert.deepEqual(piecesOf(truth).map((p) => p.id), ['box', 'lid']);
-  const kernel = await loadKernel();
   const built = (part) => {
     const report = kernel.build(part, { fine: true });
     assert.deepEqual(report.problems, []);
@@ -63,8 +64,47 @@ test('a pose that the part cannot take is refused', () => {
 
 test('every shot of every case has a pose and a light that work', () => {
   for (const c of CASES) for (const shot of c.turns.flatMap((t) => t.shots ?? [])) {
-    assert.doesNotThrow(() => posed(c.truth, shot.pose), c.name);
+    assert.doesNotThrow(() => standing(c.truth, shot), c.name);
     const { light = 1 } = shot;
     assert.ok(light > 0 && light <= 1, `${c.name}: light ${light}`);
   }
+});
+
+const shotsOf = (c) => c.turns.flatMap((t) => t.shots ?? []);
+const pebble = CASES.find((c) => c.name === 'shape-pebble-case');
+
+test('every known part builds without problems in every stand its pictures use', () => {
+  for (const c of CASES) {
+    const stands = new Map([{}, ...shotsOf(c)].map((s) => standing(c.truth, s)).map((p) => [JSON.stringify(p), p]));
+    for (const part of stands.values()) assert.deepEqual(kernel.build(part).problems, [], c.name);
+  }
+});
+
+test('the pebble case opens, and its pieces lift out, without changing the closed part', () => {
+  const before = JSON.stringify(pebble.truth);
+  const build = (shot) => kernel.build(standing(pebble.truth, shot));
+  const closed = build({});
+  const open = build({ pose: { lid_hinge: 95 } });
+  assert.equal(closed.pieces, 4);
+  assert.ok(open.box[1][2] > closed.box[1][2] + 20, 'the lid stands up');
+  assert.equal(build({ hide: ['left'] }).pieces, 3);
+  assert.equal(build({ hide: ['', 'lid'] }).pieces, 2);
+  assert.equal(JSON.stringify(pebble.truth), before);
+  assert.deepEqual(build({}).box, closed.box);
+});
+
+test('the pebble case is shown closed, open, emptied, dark and slanted, and no size is said', () => {
+  const shots = shotsOf(pebble);
+  assert.ok(shots.length >= 8);
+  assert.ok(shots.filter((s) => !s.pose && !s.hide).length >= 3);
+  assert.ok(shots.some((s) => s.pose && !s.hide));
+  assert.ok(shots.some((s) => s.hide?.includes('left') && s.hide.includes('right')));
+  assert.equal(shots.filter((s) => s.light < 1).length, 1);
+  assert.ok(shots.filter((s) => s.rot && !s.hide).length >= 2);
+  for (const { say = '' } of pebble.turns) assert.doesNotMatch(say, /\d|\b(mil|millimet|inch|cm)/);
+});
+
+test('a shot that names an unknown joint or group is refused', () => {
+  assert.throws(() => standing(pebble.truth, { pose: { door: 90 } }), /door/);
+  assert.throws(() => standing(pebble.truth, { hide: ['middle'] }), /middle/);
 });

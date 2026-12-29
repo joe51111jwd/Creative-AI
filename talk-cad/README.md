@@ -94,6 +94,8 @@ npm run eval       # accuracy check against rendered parts; makes real Claude ca
 node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks; about a minute
 ```
 
+The accuracy check has one part of several pieces, `shape-pebble-case`: a smooth, hollow case with a hinged lid and two pieces that lift out, shown closed, open, emptied, in poor light and slanted. `npm run eval -- shape-pebble-case --shots` puts its pictures in `.eval/` without asking Claude.
+
 To see for yourself that a bad request cannot end the server, start Talk CAD and press Start. In a second tab open `http://localhost:4747/%`, which says "bad address", and `http://localhost:4747/rec/%`, which shows `{}`. Go back to the first tab: it is still recording, and Stop and save works.
 
 ## Limits

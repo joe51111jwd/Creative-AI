@@ -19,8 +19,10 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 // Each case is a true part and the turns of talk and pictures that show it. A shot has
 // `eye`, `look`, `fov`, `rot` and `rule`, and may also have:
 //   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
+//   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
 const P = (features, joints = []) => ({ name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })) });
+const ovals = (...list) => list.map(([h, w, d]) => ({ h, shape: { kind: 'ellipse', w, h: d } }));
 
 /** The part with its joints where `pose` puts them. */
 export function posed(part, pose = {}) {
@@ -30,6 +32,14 @@ export function posed(part, pose = {}) {
     if (!(now >= joint.min && now <= joint.max)) throw new Error(`the pose puts "${id}" at ${now}, but it goes from ${joint.min} to ${joint.max}`);
   }
   return { ...part, joints: part.joints.map((j) => ({ ...j, now: pose[j.id] ?? j.now })) };
+}
+
+/** The part as one shot shows it: posed, and without the groups it hides. */
+export function standing(truth, { pose, hide = [] }) {
+  const missing = hide.filter((g) => !truth.features.some((f) => (f.group ?? '') === g));
+  if (missing.length) throw new Error(`the shot hides "${missing.join('", "')}", which is not a group of the part`);
+  const part = posed(truth, pose);
+  return { ...part, features: part.features.filter((f) => !hide.includes(f.group ?? '')) };
 }
 
 export const CASES = [
@@ -173,6 +183,31 @@ export const CASES = [
     turns: [
       { say: 'okay so model this one', shots: [{ eye: [110, -170, 130], look: [5, 0, 8] }, { eye: [200, -70, 70], look: [5, 0, 8] }] },
       { shots: [{ eye: [-110, -150, 100], look: [0, 0, 8] }, { eye: [0, -30, 240], look: [5, 0, 8], fov: 28 }, { rot: [180, 0, 0], eye: [-40, -60, 210], look: [2, 0, 10], fov: 28 }] },
+    ],
+  },
+  {
+    // A pebble-shaped case with a hinged lid. Two pieces with a round head on a
+    // stem stand in a plate inside and lift out. Shown closed, open, emptied,
+    // the pieces by themselves, and closed again.
+    name: 'shape-pebble-case',
+    truth: P([
+      { id: 'bowl', type: 'loft', ruled: false, sections: ovals([0, 44, 28], [8, 60, 41], [18, 66, 46], [26, 66, 46]) },
+      { id: 'space', type: 'loft', op: 'cut', ruled: false, sections: ovals([2, 43, 27], [8, 56, 37], [18, 62, 42], [26, 62, 42]) },
+      { id: 'plate', type: 'extrude', at: [0, 0, 16], depth: 2, shape: { kind: 'ellipse', w: 63.5, h: 43.5 } },
+      { id: 'wells', type: 'hole', at: [14, 0, 18], d: 8, depth: 2, repeat: { mirror: 'X' } },
+      { id: 'cover', type: 'loft', group: 'lid', at: [0, 0, 26.4], ruled: false, sections: ovals([0, 66, 46], [6, 61, 42], [13, 42, 27]) },
+      { id: 'cover_space', type: 'loft', op: 'cut', group: 'lid', at: [0, 0, 26.4], ruled: false, sections: ovals([0, 62, 42], [6, 56, 37], [11, 41, 26]) },
+      { id: 'left_stem', type: 'cylinder', group: 'left', at: [-14, 0, 5], d: 6, h: 18 },
+      { id: 'left_head', type: 'sphere', group: 'left', at: [-14, 0, 24.6], d: 15 },
+      { id: 'right_stem', type: 'cylinder', group: 'right', at: [14, 0, 5], d: 6, h: 18 },
+      { id: 'right_head', type: 'sphere', group: 'right', at: [14, 0, 24.6], d: 15 },
+    ], [{ id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 23, 26.4], min: 0, max: 110, now: 0 }]),
+    turns: [
+      { say: 'okay model this little case', shots: [{ eye: [100, -180, 100], look: [0, 0, 18] }, { eye: [0, -230, 22], look: [0, 0, 20], fov: 24 }] },
+      { shots: [{ eye: [0, -30, 240], look: [0, 0, 18], fov: 24 }, { eye: [-230, 20, 40], look: [0, 0, 20], fov: 24 }] },
+      { say: 'it opens like this', shots: [{ pose: { lid_hinge: 95 }, eye: [70, -190, 130], look: [0, 8, 32] }, { pose: { lid_hinge: 95 }, eye: [230, -40, 60], look: [0, 10, 34] }] },
+      { say: 'and these two pieces lift out', shots: [{ pose: { lid_hinge: 95 }, hide: ['left', 'right'], eye: [30, -140, 190], look: [0, 6, 26] }, { pose: { lid_hinge: 95 }, hide: ['left'], eye: [-80, -180, 130], look: [0, 8, 32] }, { hide: ['', 'lid'], rot: [90, 0, 0], eye: [40, -150, 110], look: [0, -18, 6], fov: 26 }] },
+      { shots: [{ light: 0.3, eye: [-110, -170, 90], look: [0, 0, 18] }, { rot: [25, -20, 30], eye: [90, -190, 110], look: [0, 0, 24] }, { rot: [150, 15, 0], eye: [-60, -200, 120], look: [0, -10, 24] }] },
     ],
   },
   {

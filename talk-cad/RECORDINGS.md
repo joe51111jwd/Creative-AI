@@ -75,7 +75,15 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 - a command that the app handled itself
 - answered alone and in words only, unless it has a size or a word for a change in it
 
-When in doubt it counts as asking for a change. `--list` also prints each sentence with its group and why, its seconds, and what made its first change: the task of the request, or `edit` or `command` when the app did it on the spot.
+When in doubt it counts as asking for a change.
+
+Under a kind of request whose answers were put aside while another one ran (`overtaken` or `landed`), three more rows tell what became of the finished ones:
+
+- "finished, then waited": from `reply` to `landed`, middle and worst, and 0 when it began to go in before the answer was complete. The goal is under 1 s
+- "finished, never went in": it would have changed the model, but the recording ended without it
+- "finished, not needed": it never went in either, but a newer request of the same kind was sent, words had made another model since (`dropped`), or it had no line that changes the model
+
+`--list` also prints each sentence with its group and why, its seconds, and what made its first change: the task of the request, or `edit` or `command` when the app did it on the spot.
 
 `node scripts/play-again.mjs recordings/<id> [--until 30] [--out .eval/play-again]` plays a recording into the app as a session: its film as the camera, its sound as the microphone, and the words when they were said or typed. The new recording is made in the out folder, to set beside the old one with `delay.mjs`. It takes as long as the session did and makes as many real Claude calls, so play one once for each change that matters. It needs `ffmpeg`. The copies of the film are deleted at the end; the new recording shows the same face, so it is as private as the old one.
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { delays } from '../scripts/delay.mjs';
+import { delays, table } from '../scripts/delay.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/delay.mjs', import.meta.url));
 
@@ -30,8 +30,8 @@ test('a sentence counts until the first build it led to, over any number of step
   assert.deepEqual(d.change, { middle: 3500, worst: 4000 });
   assert.deepEqual(d.rebuild, { middle: 10, worst: 40 });
   assert.deepEqual(d.tasks, {
-    words: { answers: 1, first: { middle: 800, worst: 800 }, end: { middle: 3000, worst: 3000 }, prompt: { middle: 50, worst: 50 }, answer: { middle: 7, worst: 7 } },
-    quick: { answers: 1, first: null, end: { middle: 2000, worst: 2000 }, prompt: null, answer: { middle: 0, worst: 0 } },
+    words: { answers: 1, first: { middle: 800, worst: 800 }, end: { middle: 3000, worst: 3000 }, prompt: { middle: 50, worst: 50 }, answer: { middle: 7, worst: 7 }, aside: null },
+    quick: { answers: 1, first: null, end: { middle: 2000, worst: 2000 }, prompt: null, answer: { middle: 0, worst: 0 }, aside: null },
   });
 });
 
@@ -66,6 +66,41 @@ test('in doubt a sentence asks for a change', () => {
 test('"okay" after a yes or no question may ask for a change', () => {
   const after = (text) => delays([{ id: 1, t: 0, type: 'shown', where: 'ask', text }, { id: 2, t: 1, type: 'heard', text: 'Okay' }]).askingNothing;
   assert.deepEqual([after('Should the lid be round?'), after('Turn it slowly.')], [0, 1]);
+});
+
+// A look, and when what happened to it happened. Its answer changes the model unless `text` says otherwise.
+const FEATURE = '{"say":"A lid."}\n{"feature":{"id":"lid","type":"extrude"}}';
+const look = (id, { overtaken, reply, landed, dropped, task = 'look', text = FEATURE }) => [
+  { id, t: id, type: 'request', task },
+  ...Object.entries({ overtaken, reply, landed, dropped }).filter(([, t]) => t !== undefined)
+    .map(([type, t], i) => ({ id: id + i + 1, t, type, cause: id, ...(type === 'reply' ? { first_ms: 1, ms: 2, text } : { task }) })),
+];
+const inOrder = (...some) => some.flat().sort((a, b) => a.t - b.t);
+const waitRows = (events) => table([['one', delays(events)]]).split('\n').filter((l) => l.startsWith('  finished')).map((l) => l.trim().split(/ {3,}/));
+
+test('a finished answer that was put aside waits until it lands', () => {
+  const waited = look(10, { overtaken: 1000, reply: 2000, landed: 47000 });
+  const atOnce = look(20, { overtaken: 1000, landed: 3000, reply: 5000 });
+  const never = look(50000, { overtaken: 51000, reply: 52000 });
+  assert.deepEqual(delays(inOrder(waited, atOnce, never)).tasks.look.aside, { all: 3, wait: { middle: 22500, worst: 45000 }, never: 1, notNeeded: 0 });
+  assert.deepEqual(waitRows(inOrder(waited, atOnce, never)), [['finished, then waited', '22.5 / 45.0 s'], ['finished, never went in', '1 of 3'], ['finished, not needed', '0 of 3']]);
+  assert.deepEqual(waitRows(never)[0], ['finished, then waited', '-']);
+  assert.deepEqual(delays(look(10, { reply: 2000, landed: 30000 })).tasks.look.aside.wait, { middle: 28000, worst: 28000 }, 'begun beside another request');
+});
+
+test('an answer that was replaced or changes nothing is not one that never went in', () => {
+  const aside = (...some) => delays(inOrder(...some)).tasks.look.aside;
+  const old = look(10, { overtaken: 1000, reply: 2000 });
+  assert.deepEqual(aside(old, look(3000, { reply: 4000 })), { all: 1, wait: null, never: 0, notNeeded: 1 });
+  assert.equal(aside(old, look(3000, { reply: 4000, task: 'words' })).never, 1, 'another kind does not replace it');
+  assert.equal(aside(look(10, { overtaken: 1000, reply: 2000, dropped: 3000 })).notNeeded, 1);
+  assert.equal(aside(look(10, { overtaken: 1000, reply: 2000, text: '{"say":"Looks right."}\n{"note":"It has a lid"}' })).notNeeded, 1);
+});
+
+test('an answer that was not put aside has no rows about waiting', () => {
+  assert.deepEqual(waitRows(look(10, { reply: 2000 })), []);
+  assert.deepEqual(waitRows([...look(10, { reply: 2000 }), { id: 90, t: 2100, type: 'overtaken', task: 'rebuild', cause: 10 }]), []);
+  assert.deepEqual(waitRows(look(10, { overtaken: 1000 })), [], 'never finished');
 });
 
 test('two recordings stand side by side, a cut-off last line is left out, and nothing is written', (t) => {

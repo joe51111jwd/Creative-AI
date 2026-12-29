@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { answersYesNo, onlyFiller, readSizes } from '../src/model.js';
+import { answersYesNo, lineReader, onlyFiller, readSizes } from '../src/model.js';
 import { readEvents } from './summary.mjs';
 
 /** The middle and the worst of some numbers, or null when there are none. */
@@ -76,6 +76,38 @@ function madeBy(build, byId) {
   return null;
 }
 
+const CHANGES_MODEL = ['param', 'feature', 'joint', 'tie', 'motion', 'remove', 'rename'];
+
+function changesModel(text) {
+  let found = false;
+  lineReader((line) => (found ||= CHANGES_MODEL.some((key) => key in line))).push(text, true);
+  return found;
+}
+
+/**
+ * How long the finished answers to one task that were put aside waited before they went into the model, or null when none was.
+ * One that began beside another request has no `overtaken`, only `landed`. An `overtaken` with another task than
+ * its request is about the rebuild after the answer, which holds nothing back.
+ */
+function waiting(answers, events) {
+  const waits = [];
+  let never = 0;
+  let notNeeded = 0;
+  for (const { reply, request } of answers) {
+    const about = (type) => events.find((e) => e.type === type && e.cause === request.id);
+    const landed = about('landed');
+    const overtaken = events.find((e) => e.type === 'overtaken' && e.cause === request.id && e.task === request.task);
+    if (landed) waits.push(Math.max(0, landed.t - reply.t));
+    else if (overtaken) {
+      const replaced = about('dropped') || events.some((e) => e.type === 'request' && e.task === request.task && e.t > overtaken.t);
+      if (replaced || !changesModel(reply.text ?? '')) notNeeded++;
+      else never++;
+    }
+  }
+  const all = waits.length + never + notNeeded;
+  return all ? { all, wait: spread(waits), never, notNeeded } : null;
+}
+
 /** `prompts` has the length of each prompt by the `file` of its request. All times are in milliseconds. */
 export function delays(events, prompts = new Map()) {
   const of = (type) => events.filter((e) => e.type === type);
@@ -104,6 +136,7 @@ export function delays(events, prompts = new Map()) {
     end: spread(all.map((a) => a.reply.ms)),
     prompt: spread(all.map((a) => prompts.get(a.request.file)).filter((n) => n !== undefined)),
     answer: spread(all.map((a) => (a.reply.text ?? '').length)),
+    aside: waiting(all, events),
   }]);
   return {
     first: builds.find((e) => e.steps)?.t ?? null,
@@ -155,6 +188,13 @@ export function table(recordings) {
       about('  end of the answer', (a) => both(a.end, ' s', seconds)),
       about('  letters of the prompt', (a) => both(a.prompt, '')),
       about('  letters of the answer', (a) => both(a.answer, '')),
+    );
+    if (!all.some((d) => d.tasks[task]?.aside)) continue;
+    const put = (label, cell) => about(label, ({ aside }) => (aside ? cell(aside) : '-'));
+    rows.push(
+      put('  finished, then waited', (a) => both(a.wait, ' s', seconds)),
+      put('  finished, never went in', (a) => `${a.never} of ${a.all}`),
+      put('  finished, not needed', (a) => `${a.notNeeded} of ${a.all}`),
     );
   }
   return aligned(rows);

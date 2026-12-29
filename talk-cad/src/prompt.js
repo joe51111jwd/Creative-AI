@@ -501,8 +501,8 @@ function quickPrompt({ part, talk, report, units, real, standIn = 'new_1' }) {
 
 function standInText(ids) {
   if (!ids.length) return '';
-  if (ids.length === 1) return `A quick stand-in for what the NEW words add may already be in the model, with the id "${ids[0]}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.`;
-  return `Quick stand-ins for what the NEW words add may already be in the model, with the ids ${ids.map((id) => `"${id}"`).join(', ')}, each for other words. Use the id of each for the main new step that takes its place, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out.`;
+  if (ids.length === 1) return `A quick stand-in for what the NEW words add may already be in the model, with the id "${ids[0]}". Use that id for the main new step, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out. The same goes for each of its further steps, which have "_2" or "_3" after that id.`;
+  return `Quick stand-ins for what the NEW words add may already be in the model, with the ids ${ids.map((id) => `"${id}"`).join(', ')}, each for other words. Use the id of each for the main new step that takes its place, give the step a "label" that names it, and send it whole: a stand-in that you do not send again is taken out. The same goes for each of its further steps, which have "_2" or "_3" after that id.`;
 }
 
 export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm', piece = null, real = true, standIn }) {

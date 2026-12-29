@@ -959,7 +959,7 @@ test('the full answer to words is told the id of their stand-in, and nothing els
   assert.match(quickAsk({ task: 'words' }), told);
   assert.match(quickAsk({ task: 'words', real: false }), told);
   assert.match(quickAsk({ task: 'words', standIn: ['new_7'] }), told);
-  assert.match(quickAsk({ task: 'words', standIn: ['new_7', 'new_8'] }), /may already be in the model, with the ids "new_7", "new_8", each for other words/);
+  assert.match(quickAsk({ task: 'words', standIn: ['new_7', 'new_8'] }), /may already be in the model, with the ids "new_7", "new_8", each for other words.* each of its further steps, which have "_2" or "_3" after that id/);
   assert.doesNotMatch(quickAsk({ task: 'words', standIn: [] }), /stand-in with|quick stand-in/);
   for (const other of [{ task: 'words', standIn: undefined }, { task: 'repair' }, { task: 'look' }]) assert.doesNotMatch(quickAsk(other), /stand-in with|quick stand-in/);
 });

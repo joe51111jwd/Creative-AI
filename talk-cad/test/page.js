@@ -36,7 +36,7 @@ export const bench = {
   asked: [], // every request the page made
   answers: [], // what "Claude" says next to words, a check or a repair; an Error in it fails there
   quicks: [], // what it says to the quick request beside words. Like the others, an answer may be a function of the prompt
-  quick: [], // every such request
+  quick: [], // every such request, with when it ended or was stopped
   looks: [], // what it says to pictures on their own
   pieces: {}, // what it says about one piece, by the name of that piece
   judged: [], // every question which of two models matches the photos better
@@ -79,7 +79,10 @@ export function openPage(setUp, { build = true } = {}) {
       const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
       const judge = /\{"better":"before"\}/.test(prompt);
       const quick = /^You are the quick hand/.test(prompt);
-      (quick ? bench.quick : silent ? bench.begun : judge ? bench.judged : bench.asked).push({ prompt, piece, images: images.length, pictures: images, at: Date.now() });
+      const entry = { prompt, piece, images: images.length, pictures: images, at: Date.now(), ended: null };
+      const end = () => (entry.ended ??= Date.now());
+      signal.addEventListener('abort', end);
+      (quick ? bench.quick : silent ? bench.begun : judge ? bench.judged : bench.asked).push(entry);
       if (bench.down) throw bench.down;
       const given = (quick ? bench.quicks : silent ? [] : judge ? bench.verdicts : piece ? [bench.pieces[piece]] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       const next = typeof given === 'function' ? given(prompt) : given;
@@ -96,6 +99,7 @@ export function openPage(setUp, { build = true } = {}) {
         onText(text);
         await wait(40);
       }
+      end();
     };
     answer.status = async () => bench.state;
     server = await serve(0, answer);

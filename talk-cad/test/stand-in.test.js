@@ -237,6 +237,160 @@ test('every sentence during a long answer gets its stand-in, and one answer then
   await count(1);
 });
 
+const news = (prompt) => prompt.split(/^NEW words.*$/m)[1];
+const LATE = 150; // a stopped request may be seen to end only after the next one came in
+const oneAtATime = (from) => bench.quick.slice(from).forEach((q, i, all) => assert.ok(!i || (all[i - 1].ended && all[i - 1].ended <= q.at + LATE), `quick request ${i + 1} began before the one ahead of it was over`));
+
+test('sentences right after each other share one quick question, and the next full answer leaves none of their stand-ins', async () => {
+  await idle();
+  const [asked, full] = [bench.quick.length, bench.asked.length];
+  const never = gate();
+  let sent = [];
+  bench.quicks = [
+    [{ say: 'It comes.' }],
+    [{ wait: never.opened }],
+    (prompt) => [at(-25, boss(idIn(prompt), 5)), at(25, boss(`${idIn(prompt)}_2`, 4))],
+    (prompt) => [at(-10, boss(idIn(prompt), 3))],
+  ];
+  bench.answers = [
+    [{ wait: 8000 }, { say: 'A hole.' }, { feature: { ...hole('side_hole').feature, at: [10, 0, 10] } }],
+    (prompt) => {
+      sent = [...new Set(news(prompt).match(/\bnew_\d+(?=")/g))];
+      return [{ wait: 500 }, { say: 'All are in.' }, at(-25, boss(sent[0], 12)), at(25, boss('knob', 14))];
+    },
+  ];
+  await speak('There is a hole near the edge of it.');
+  await until(() => document.querySelector('#said').classList.contains('busy'));
+  await wait(500);
+  await speak('There is a tall post at the left end.');
+  await wait(1000);
+  await speak('There is a round knob at the right end.');
+  await count(3);
+  await wait(3000);
+  await speak('There is a small pin beside the post.');
+  await count(4);
+  assert.equal(bench.asked.length, full + 1, 'the first answer is still on its way');
+  assert.equal(bench.asked.at(-1).ended, null);
+  const quick = bench.quick.slice(asked);
+  assert.equal(quick.length, 4);
+  oneAtATime(asked);
+  never.open();
+  assert.match(news(quick[2].prompt), /tall post[^]*round knob/);
+  assert.match(news(quick[3].prompt), /small pin/);
+  assert.doesNotMatch(news(quick[3].prompt), /tall post|round knob/);
+  const [shared, own] = [idIn(quick[2].prompt), idIn(quick[3].prompt)];
+  assert.notEqual(shared, own);
+
+  await until(() => document.querySelector('#said').textContent === 'All are in.');
+  await idle();
+  assert.deepEqual(sent, [shared, own]);
+  assert.equal(bench.quick.length, asked + 4);
+  assert.deepEqual(await ids(), ['body', 'side_hole', shared, 'knob']);
+  await undo();
+  await count(2);
+  await undo();
+  await count(1);
+});
+
+test('a quick answer that has begun to show, or is for words already being answered, is let finish first', async () => {
+  await idle();
+  const asked = bench.quick.length;
+  const [first, own, half] = [gate(), gate(), gate()];
+  bench.quicks = [
+    [{ wait: own.opened }, { say: 'It comes.' }],
+    (prompt) => [at(-25, boss(idIn(prompt), 5)), { wait: half.opened }, at(-10, boss(`${idIn(prompt)}_2`, 4))],
+    (prompt) => [at(25, boss(idIn(prompt), 5))],
+  ];
+  bench.answers = [[{ wait: first.opened }, { say: 'A hole.' }], [{ wait: 500 }, { say: 'Noted as a wish.' }]];
+  await speak('There is a hole near the edge of it.');
+  await until(() => document.querySelector('#said').classList.contains('busy'));
+  await wait(500);
+  await speak('There is a tall post at the left end.');
+  await wait(600);
+  assert.equal(bench.quick.length, asked + 1);
+  own.open();
+  await count(2);
+  await speak('There is a round knob at the right end.');
+  await wait(600);
+  assert.equal(bench.quick.length, asked + 2);
+  half.open();
+  await count(4);
+  oneAtATime(asked);
+  assert.doesNotMatch(news(bench.quick.at(-1).prompt), /tall post/);
+  first.open();
+  await until(() => document.querySelector('#said').textContent === 'Noted as a wish.');
+  await count(1);
+  await idle();
+  assert.deepEqual(await ids(), ['body']);
+});
+
+const idsIn = (prompt) => [...new Set(news(prompt).match(/\bnew_\d+(?=")/g))];
+const askedAgain = async (n) => {
+  for (const end = Date.now() + 9000; bench.asked.length < n; await wait(50)) assert.ok(Date.now() < end, 'no full request went out');
+};
+
+test('the full request names the stand-in of a sentence whose quick question still has to wait', async () => {
+  await idle();
+  const [asked, full] = [bench.quick.length, bench.asked.length];
+  const [first, half, second] = [gate(), gate(), gate()];
+  bench.quicks = [
+    [{ say: 'It comes.' }],
+    (prompt) => [at(-25, boss(idIn(prompt), 5)), { wait: half.opened }],
+    (prompt) => [at(25, boss(idIn(prompt), 5))],
+  ];
+  bench.answers = [
+    [{ wait: first.opened }, { say: 'A hole.' }],
+    (prompt) => [{ wait: second.opened }, { say: 'Both are in.' }, at(-25, boss(idsIn(prompt)[0], 12)), at(25, boss('knob', 14))],
+  ];
+  await speak('There is a hole near the edge of it.');
+  await until(() => document.querySelector('#said').classList.contains('busy'));
+  await wait(500);
+  await speak('There is a tall post at the left end.');
+  await count(2);
+  await speak('There is a round knob at the right end.');
+  await wait(400);
+  first.open();
+  await askedAgain(full + 2);
+  assert.equal(bench.quick.length, asked + 2, 'the third quick question still waits');
+  half.open();
+  await count(3);
+  oneAtATime(asked);
+  const stands = bench.quick.slice(-2).map((q) => idIn(q.prompt));
+  assert.deepEqual(idsIn(bench.asked.at(-1).prompt), stands);
+  second.open();
+  await until(() => document.querySelector('#said').textContent === 'Both are in.');
+  await idle();
+  assert.deepEqual(await ids(), ['body', stands[0], 'knob']);
+  await undo();
+  await count(1);
+});
+
+test('a sentence that goes along with another try gets a stand-in, also when the failed answer had begun', async () => {
+  await idle();
+  const asked = bench.quick.length;
+  bench.quicks = [left, (prompt) => [at(25, boss(idIn(prompt), 5))]];
+  bench.answers = [
+    (prompt) => [{ wait: 1500 }, at(-25, boss(idIn(prompt), 12)), new Error('gone')],
+    (prompt) => [{ wait: 2500 }, { say: 'Both are in.' }, ...idsIn(prompt).map((id, i) => at(i ? 25 : -25, boss(id, 14)))],
+  ];
+  await speak('There is a tall post at the left end.');
+  await count(2);
+  await until(() => /Trying again/.test(document.querySelector('#problem').textContent));
+  await speak('There is a round knob at the right end.');
+  await count(3);
+  assert.notEqual(await bench.page.locator('#said').textContent(), 'Both are in.');
+  assert.equal(bench.quick.length, asked + 2);
+  assert.match(news(bench.quick.at(-1).prompt), /round knob/);
+  assert.doesNotMatch(news(bench.quick.at(-1).prompt), /tall post/);
+  const stands = bench.quick.slice(-2).map((q) => idIn(q.prompt));
+  await until(() => document.querySelector('#said').textContent === 'Both are in.');
+  await idle();
+  assert.deepEqual((await ids()).sort(), ['body', ...stands].sort());
+  await undo();
+  await count(1);
+  bench.errors = bench.errors.filter((e) => !/INCOMPLETE_CHUNKED/.test(e)); // the answer that broke off here
+});
+
 test('one undo while the full answer is still coming takes the stand-in back and stops both', async () => {
   await idle();
   bench.quicks = [standIn];

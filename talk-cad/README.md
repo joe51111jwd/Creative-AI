@@ -73,8 +73,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/sayings.js` | the examples in the list of what you can say, and when each is shown |
 | `src/sides.js` | which side a sentence shows or talks about, and whether it shows a movement |
 | `src/pieces.js` | the pieces of the part, the best pictures of each, and which kept sides fill up a request that is no check |
-| `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the picture and text that Claude gets |
-| `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the lists |
+| `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view, the lists, and the picture and text that Claude gets |
 | `src/choose.js` | which kept pictures the model is compared with |
 | `src/brighten.js` | makes a dark picture of the part brighter on its way to Claude, and brings down the glare on a pale one; the kept one stays as filmed |
 | `src/movement.js` | which of the camera's last frames show a movement, and how they sit in one picture |
@@ -101,15 +100,11 @@ Press Start camera or Start talking and it **builds as you talk and records at t
 
 - **Building** uses the Claude Code CLI signed in on this computer, and counts toward that plan's usage. Your words and some of the pictures are sent to Claude. To turn your voice into words, the browser may send it to its maker; with "Only record, do not build" ticked, that is done on this computer. The page says so if Claude Code is missing or signed out.
 - **Recording** keeps the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, in `recordings/`. The recording itself is not uploaded. [RECORDINGS.md](RECORDINGS.md) explains the files, and `review.html` plays one back.
-- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk, with the mic alone if the part was made from words alone and with the camera otherwise. Start begins a new part. The name and notes you type after a recording save themselves.
-- Tick "Only record, do not build" to send nothing to Claude. **Build the model from this**, on the page of a recording that has pictures but no model, does it afterwards from what was shown and said.
+- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. The name and notes you type after a recording save themselves.
+- **Start camera** and **Start talking** begin a new part when a recording has saved the one on screen; what you changed since that recording is not in it. When no recording has saved it yet, they go on with it; press New part first to begin another one.
+- **Carry on with this part**, shown once a recording is saved and on the start screen after that, starts another recording with the same model and talk: with the mic alone if the part was made from words alone, and with the camera if it has pictures. The mic button on the start screen also goes on with the part on screen, saved or not, but always with the mic alone. During a recording it only turns the listening off and on.
+- Tick "Only record, do not build" to send nothing to Claude. Such a recording always begins a new part. **Build the model from this**, on the page of a recording that has pictures but no model, does it afterwards from what was shown and said.
 - **Delete** beside a recording, pressed twice, moves its folder to the Mac's Trash. Nothing is deleted for good until you empty the Trash.
-- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk, with the mic alone if the part was made from words alone and with the camera otherwise. The mic button also goes on with the same model, always with the mic alone, when no recording is running. Start camera and Start talking begin a new part. The name and notes you type after a recording save themselves.
-- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk, without the camera for a part made from words alone. Start begins a new part. The name and notes you type after a recording save themselves.
-- Tick "Only record, do not build" to send nothing to Claude. **Build the model from this**, on the page of a recording that has pictures but no model, does it afterwards from what was shown and said.
-- **Delete** beside a recording, pressed twice, moves its folder to the Mac's Trash. Nothing is deleted for good until you empty the Trash.
-- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk, without the camera for a part made from words alone, and so does the mic button when no recording is running. Start camera and Start talking begin a new part. The name and notes you type after a recording save themselves.
-- Tick "Only record, do not build" to send nothing to Claude.
 
 The top of the page shows the version it runs and when that update landed, and says so when a newer one is out.
 

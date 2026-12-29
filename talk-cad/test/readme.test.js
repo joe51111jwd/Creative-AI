@@ -14,6 +14,22 @@ test('the README says each thing you can do once', () => {
   assert.deepEqual(names, [...new Set(names)]);
 });
 
+// Combining changes can leave two versions of one point or row, which then say different things.
+const twice = (names) => names.filter((name, i) => names.indexOf(name) !== i);
+
+test('no list in the README has two points that start with the same bold words, or without bold ones the same four words', () => {
+  const lists = read('README.md').match(/(?:^- .*\n?)+/gm).map((list) => list.trim().split('\n'));
+  assert.ok(lists.some((points) => points.some((point) => point.startsWith('- **Stop and save**'))));
+  const start = (point) => point.match(/^- \*\*(.+?):?\*\*/)?.[1] ?? point.split(' ').slice(1, 5).join(' ');
+  for (const points of lists) assert.deepEqual(twice(points.map(start)), []);
+});
+
+test('the README has one table row for each file', () => {
+  const files = [...read('README.md').matchAll(/^\| (`[^|]+) \|/gm)].flatMap(([, cell]) => [...cell.matchAll(/`(?:src\/)?([\w-]+\.js)`/g)].map(([, file]) => file));
+  assert.ok(files.includes('shades.js') && files.includes('viewer.js'));
+  assert.deepEqual(twice(files), []);
+});
+
 test('what the README says you can say to the 3D view, about reading aloud, and to save a file, is matched by the code', () => {
   const table = [...read('src/app.js').matchAll(/^const (?:WHOLE_)?COMMANDS = \[\n([\s\S]*?)^\];/gm)].map(([, rows]) => rows).join('');
   const patterns = [...table.matchAll(/^ {2}\[\/(\^.+?\$)\/, /gm)].map(([, source]) => new RegExp(source));

@@ -3528,11 +3528,46 @@ test('a size read off a ruler answers Claude in everyday words', () => {
     assert.equal(quickEdits(said, p), null, `${said}, with nothing asked for`);
     assert.equal(quickEdits(said, p, 'mm', ['length', 'd']), null, `${said}, with two sizes asked for`);
   }
-  const toClaude = ["that's 45 mm from the edge", 'the ruler says 45 mm for the hole', 'I measured 45 mm to the hole', 'the other one is 45 mm', 'I get 45 mm without the lid',
+  assert.deepEqual(quickEdits('the ruler says 45 mm for the hole', p, 'mm', ['length'])?.map((l) => [l.param, l.value]), [['d', 45]], 'it names another size than the one asked for');
+  const toClaude = ["that's 45 mm from the edge", 'I measured 45 mm to the hole', 'the other one is 45 mm', 'I get 45 mm without the lid',
     "that's 45 mm?", 'is that 45 mm', 'is this one 45 mm', 'would that be 45 mm', 'do I get 45 mm', 'am I reading 45 mm',
     'between 44 and 45', "that's between 44 and 45 mm", 'somewhere between 44 and 45 mm', 'this one is 44 or 45 mm', 'I measured 44 and 45 mm',
     "that's not 45 mm", "that's no 45 mm", 'this one is not 45 mm', "that isn't 45 mm", "the ruler doesn't say 45 mm", "I don't think that's 45 mm", 'not 45 mm I think'];
   for (const said of toClaude) assert.equal(quickEdits(said, p, 'mm', ['length']), null, said);
+});
+
+test('a measurement that names its size changes it at once', () => {
+  const sizes = (all) => withParams(Object.fromEntries(Object.entries(all).map(([name, [label, value, unit = 'mm']]) => [name, { label, value, unit, source: 'guess' }])));
+  const box = sizes({ l: ['Overall length', 150], w: ['Overall width', 60], h: ['Overall height', 40], t: ['Wall thickness', 2] });
+  const table = sizes({ l: ['Table length', 120, 'cm'], leg: ['Leg height', 70, 'cm'], top: ['Top thickness', 3, 'cm'] });
+  const hook = sizes({ d: ['Hole diameter', 5], arm: ['Arm length', 45], tilt: ['Tilt angle', 30, 'deg'], n: ['Rib count', 3, ''] });
+  const cases = [
+    [box, 'the width is 58', "I measured the width, it's 58", 'I measured the width and it was 58', 'I measured the width at 58', 'the width came out at 58', 'um, the width came out at about 58', "I've just measured the width, it's 58", 'it says 58 for the width', 'I think I measured 58 for the width'],
+    [box, 'the length is 158', "I measured the length and it's 158", 'I measured 158 for the length', 'I get 158 for the length', "we're getting about 158 for the length", 'no, I get 158 for the length', 'the ruler says 158 long', "according to the ruler it's 158 long", 'according to my tape measure the length is 158'],
+    [box, 'the length is 158 mm', "I just measured it and it's 158 mm long", "I measured it, it's 158 mm long", "I measured and it's 158 mm long"],
+    [box, 'the wall is 2.4', 'the calipers say the wall is 2.4', "my calipers say the wall's 2.4", 'the caliper says 2.4 for the wall', 'I measured the wall, it is 2.4 thick'],
+    [table, 'the leg height is 72 cm', "I measured the leg height, it's 72 cm", 'the tape says 72 cm for the leg height', 'I get 72 cm for the height of the leg'],
+    [hook, 'the hole diameter is 5.5', 'the calipers say 5.5 for the hole diameter', 'the hole diameter came out at 5.5'],
+    [hook, 'the arm is 48 mm long', "I measured the arm, it's 48 mm long", 'the ruler says the arm is 48 mm long'],
+    [hook, 'the tilt is 32 degrees', 'I measured 32 degrees for the tilt'],
+  ];
+  for (const [p, plain, ...all] of cases) {
+    const lines = quickEdits(plain, p);
+    assert.equal(lines?.length, 1, plain);
+    for (const said of all) assert.deepEqual(quickEdits(said, p), lines, said);
+  }
+  assert.deepEqual(quickEdits("I measured the width, it's 58", box), [{ param: 'w', value: 58, unit: 'mm', source: 'said', label: 'Overall width' }]);
+  assert.equal(quickEdits("I measured the width, it's 2 1/4", box, 'in')?.[0].unit, 'in');
+  assert.equal(quickEdits('I get 158 for the length', box, 'mm', ['w'])?.[0].param, 'l', 'Claude asked for another size');
+
+  const toClaude = ['that measures 158', 'I measured 158', "I measured it, it's 158", 'the ruler says 158', 'it came out at 158', "the ruler says that's 158 long",
+    "did I measure the width, it's 58", "I measured the width, it's 58?", 'do the calipers say the wall is 2.4', 'is it 58 for the width',
+    "I measured the width, it's not 58", "I measured the width, it isn't 58", "the calipers don't say the wall is 2.4", "the calipers say the wall isn't 2.4", "I didn't get 158 for the length", 'the width never came out at 58',
+    'I measured the width, it is 58 or 60', 'I get 158 for the length and 58 for the width', 'I measured between 57 and 58 for the width',
+    "I measured the width, it's half", 'the calipers say the wall is 2 mm too thick', 'the calipers say the wall is 2.4 at the back', "I measured the phone, it's 58 wide", "we've got two for the wall", 'I get 2.4 for a wall'];
+  for (const said of toClaude) assert.equal(quickEdits(said, box), null, said);
+  const drawer = sizes({ a: ['Left arm length', 45], b: ['Right arm length', 45] });
+  for (const said of ["I measured the arm length, it's 48", 'I get 48 for the arm length', 'the arm length came out at 48']) assert.equal(quickEdits(said, drawer), null, `${said}, with two that fit`);
 });
 
 test('filler is told apart from talk', () => {

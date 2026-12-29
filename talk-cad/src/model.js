@@ -1442,7 +1442,7 @@ const SPAN = new RegExp(`(?: (?:(?:from )?(?:end to end|edge to edge)|across|in 
 // "That's", "this one is", "it says", "the ruler says", "I'm reading", "I measured".
 const SHOWS = '(?:says?|reads?|shows?|gives?)';
 const POINTED = `(?:'s| is|(?: would|'d| will|'ll| should) be| measures| ${SHOWS})`;
-const READING = new RegExp(`^(?:(?:(?:this|that|it)${POINTED}|${TOOL} ${SHOWS}|(?:i|we)(?:(?:'m|'re| am| are) (?:getting|reading|seeing|measuring)|(?:'ve| have)? (?:got|measured)| (?:get|read|see|measure))) )+`);
+const READING = new RegExp(`^(?:(?:(?:this|that|it)${POINTED}|${TOOL} ${SHOWS}|according to ${TOOL}|(?:i|we)(?:(?:'m|'re| am| are) (?:getting|reading|seeing|measuring)|(?:'ve| have)?(?: just)? (?:got|measured)| (?:get|read|see|measure))) )+`);
 const THIS_ONE = new RegExp(`(?<=(?:^| )(?:this|that)) one(?=${POINTED} )`); // its "one" is no number
 
 // "Half", "two thirds", but not "two and a half" or "3/8".
@@ -2824,6 +2824,42 @@ function sizeByOther(text, part, asked) {
   return line && other.source !== 'guess' ? { ...line, source: 'said' } : line;
 }
 
+// The sentences that report a measurement and name the size, without the opening that READING takes off. The # is the number.
+const READER = new RegExp(`^(?:${TOOL}|according to|i|we|it ${SHOWS})(?= |')`); // "that measures 158" may be about anything
+const CAME_OUT = ' came (?:out )?(?:at|to)';
+const IT_READS = `(?:and )?(?:it|that)(?:${POINTED}| was|${CAME_OUT})`;
+const JUST_ABOUT = '(?:(?:about|exactly|just|now|actually) )*';
+const MEASURED_NAME = new RegExp(`^(?:and )?(?<name>(?:the|its) .+?)(?: ${IT_READS}|${POINTED}| are|${CAME_OUT}| as| at) ${JUST_ABOUT}#(?<after>.*)$`); // "the width, it's 58"
+const MEASURED_FOR = new RegExp(`^${JUST_ABOUT}# for (?!an? )(?<name>.+)$`); // "158 for the length"
+const MEASURED_IT = new RegExp(`^(?:(?:it )?${IT_READS} )?${JUST_ABOUT}#(?<after> .+)$`); // "158 long", "it and it's 158 long"
+const CAME_OUT_AT = new RegExp(`^(?<name>(?:the|its) .+?)${CAME_OUT} ${JUST_ABOUT}#(?<after>.*)$`);
+
+// "I measured the width, it's 58", "I get 158 for the length" and "the calipers say the wall is 2.4" as "the width is 58" and
+// so on, read by quickEdit(), or null when anything else is said or no size is named.
+function editAsMeasured(text, part, fallbackUnit, asked) {
+  if (text.includes('?')) return null;
+  const { words: w, sizes } = readSizes(words(text).join(' '));
+  if (sizes.length !== 1) return null;
+  const [{ unit, from, to }] = sizes;
+  if (!unit && onlyFraction(w.slice(from, to))) return null;
+  const said = [...w.slice(0, from), '#', ...w.slice(to)].join(' ').replace(REPLY, '');
+  const opening = READER.test(said) ? READING.exec(said)?.[0] : null;
+  const rest = said.slice(opening?.length ?? 0);
+  const number = w.slice(from, to).join(' ');
+
+  const chosen = opening && MEASURED_FOR.exec(rest)?.groups.name;
+  if (chosen) {
+    // "We've got two for the lid" may be about two screws.
+    if (!unit && /\b(?:got|see|seeing)\b/.test(opening) && !chosen.split(' ').some((t) => NAMES_SIZE.has(t))) return null;
+    return quickEdit(`${chosen} is ${number}`, part, fallbackUnit, asked);
+  }
+  if (!kindSaid(w, to) && !w.slice(to).every((t) => FILLER.has(t))) return null; // "2 mm too thick"
+  const named = (opening ? MEASURED_NAME : CAME_OUT_AT).exec(rest)?.groups;
+  if (named) return quickEdit(`${named.name} is ${number}${named.after}`, part, fallbackUnit, asked);
+  const it = opening && !/\b(?:this|that)\b/.test(opening) && MEASURED_IT.exec(rest)?.groups;
+  return it ? quickEdit(`it's ${number}${it.after}`, part, fallbackUnit, asked) : null;
+}
+
 // The words between the names of the sizes and the one number they share, and those that may be in a name.
 const BEFORE_SHARED = new Set([...FILLER, 'both', 'all', 'each'].filter((t) => t !== 'and'));
 const IN_NAME = new Set(['the', 'its', 'of']);
@@ -2960,6 +2996,7 @@ function withoutOwnName(spoken, part) {
 // "Make the width half the length" and "make it as wide as it is long" are read by sizeByOther().
 // "Swap the length and the width" is read by swappedSizes().
 // "The width and height are both 50" is read by sameForEach().
+// "I measured the width, it's 58" is read by editAsMeasured().
 // Words such as "roughly" and "I think" are read by withoutDoubt(), and those that add nothing are dropped by withoutExtras().
 // "170, no, 180" is read by withLastSize(), ahead of all of these.
 // A start such as "sorry" or "no wait" is left out, and the "back" of "put the length back to 150" by withoutBack().
@@ -2978,7 +3015,7 @@ function editsAsSaid(spoken, part, fallbackUnit, asked) {
   const said = withLastSize(withoutExtras(withoutBack(spoken.replace(CORRECTING_START, ''), part)));
   const text = withoutDoubt(equalsAsWord(uncounted(said)));
   if (changesInstead(text)) return null;
-  const one = quickEdit(text, part, fallbackUnit, asked);
+  const one = quickEdit(text, part, fallbackUnit, asked) ?? editAsMeasured(text, part, fallbackUnit, asked);
   if (one) return [one];
   const overall = overallSizes(text, part, fallbackUnit, asked);
   if (overall) return overall;

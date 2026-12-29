@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -924,6 +924,12 @@ function unanswered() {
 const askedFor = () => [turn, ...aside].filter((mine) => mine?.asked && !mine.said.length && !mine.before);
 const canCancel = () => unanswered().length > 0 || checkWanted || askedFor().length > 0;
 
+// The sides it was given get no look of their own any more.
+function countAsStudied(mine) {
+  for (const v of camera.views) if (mine.given?.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
+  keptPictures.changed();
+}
+
 // Stops one of those and leaves what the app began by itself alone. It does not come back by itself either.
 function dropAsked(mine) {
   if (mine.notes) s.part.notes = mine.notes;
@@ -932,8 +938,7 @@ function dropAsked(mine) {
     mine.uncompared = null;
     if (bestSides()) auto.together = true;
   } else {
-    for (const v of camera.views) if (mine.given?.some((p) => p.shot && shows(p.shot, v))) v.sent = true;
-    keptPictures.changed();
+    countAsStudied(mine);
   }
   if (mine !== turn) return dropAside([mine]);
   mine.stop.abort();
@@ -2672,6 +2677,7 @@ async function ask(task, unprompted = false, beside = false) {
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
+    sketch: null, redone: new Set(), // the rough sketch made since, if it was given an empty part, and the steps that answers to words have redone since
   };
   if (beside) {
     const stands = [turn?.stand, ahead?.stand].flatMap(standInsOf);
@@ -2793,6 +2799,7 @@ async function ask(task, unprompted = false, beside = false) {
       keptPictures.changed();
     }
     if (task === 'rough') auto.begun = true;
+    if (!mine.stopped) tellAside(mine);
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
     if (task === 'fill' && !mine.stopped) auto.pieces ??= 'due';
     if (task === 'fill' && !mine.stopped && s.invented) auto.mend = true;
@@ -3056,7 +3063,7 @@ function comeBack(mine) {
   mine.landed = true; // words may overtake it again
 }
 
-// For one that has ended. A rough sketch is replaced: what it found goes onto the part it was given, and sizes and
+// For one that has ended. A rough sketch is replaced, unless words have redesigned it: what it found goes onto the part it was given, and sizes and
 // joint angles they have set since are kept, and steps they have removed stay away. What they said since is
 // asked for again on top if it had changed the part, or had set a size on the spot that is now gone or guessed anew.
 async function land(mine) {
@@ -3068,8 +3075,31 @@ async function land(mine) {
       settleJoints(mine);
     });
   }
+  if (redesigned(mine.sketch ?? mine.part, withoutAhead() ?? s.part, mine.redone, new Set([...(mine.stoodIn ?? []), ...mine.removed]))) return dropLate(mine);
   comeBack(mine);
   beneath(() => replaceSketch(mine));
+}
+
+// Those put aside learn what this answer made of the sketch that they may be about to replace.
+function tellAside(mine) {
+  const now = withoutAhead() ?? s.part;
+  for (const other of aside) {
+    if (mine.task === 'rough' && !other.part.features.length) other.sketch = clone(now);
+    if (mine.task === 'words' && mine.before) stepsRedone(mine.before, now).forEach((id) => other.redone.add(id));
+  }
+}
+
+// The words have made another model of the sketch since, so theirs stays as it is and is no rough shape any more.
+function dropLate(mine) {
+  trace('dropped', { task: mine.task, lines: mine.held.length, why: 'words have redesigned the sketch since' }, mine.event);
+  dropAside([mine]);
+  countAsStudied(mine);
+  owed = null;
+  save();
+  draw();
+  sawSomething();
+  freeAside();
+  checkIfWanted();
 }
 
 function replaceSketch(mine) {

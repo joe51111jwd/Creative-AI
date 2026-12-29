@@ -1170,6 +1170,22 @@ export function sortLate(lines, was, now) {
 
 export const stillWanted = (lines, was, now) => sortLate(lines, was, now).wanted;
 
+// The ids of the steps in `was` that are gone from `now` or are made another way there. Hiding one, or another order of its fields, is no change.
+export function stepsRedone(was, now) {
+  const sorted = (key, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+  const content = (f) => f && JSON.stringify({ ...f, off: undefined }, sorted);
+  return was.features.filter((f) => content(f) !== content(now.features.find((other) => other.id === f.id))).map((f) => f.id);
+}
+
+// Whether words have made something else of a rough sketch, so that a late answer that was to fill it in no longer fits:
+// more than half of its steps are gone or redefined. `byWords` has the ids of the steps that answers to words have redone,
+// and `apart` those that do not count, such as the stand-ins of quick answers.
+export function redesigned(sketch, now, byWords, apart = new Set()) {
+  const steps = sketch.features.filter((f) => !apart.has(f.id));
+  const redone = stepsRedone({ features: steps }, now).filter((id) => byWords.has(id));
+  return redone.length > steps.length / 2;
+}
+
 // The new sizes among the late lines that none of them uses so far. What needs them may still come, or be dropped.
 export function unusedSizes(lines, now) {
   const isNew = (line) => typeof line.param === 'string' && !Object.hasOwn(now.params, line.param);

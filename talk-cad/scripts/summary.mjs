@@ -88,6 +88,7 @@ export const describe = (e, replaced = null, views = new Map()) => ({
   kept: () => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
   judged: () => `Claude judged which model matches the pictures better: ${e.better}${e.kept ? ', so the earlier one was kept' : ''}`,
   overtaken: () => `Put aside for new words: ${e.task}`,
+  dropped: () => `Dropped the late ${e.task}: ${e.why}`,
   edit: () => `Changed on the spot: ${short(JSON.stringify(e.line))}`,
   command: () => `Command: ${e.text}`,
   shown: () => `Page ${e.where === 'ask' ? 'asked' : 'said'} "${short(e.text)}"`,

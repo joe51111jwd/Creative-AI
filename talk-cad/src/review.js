@@ -58,6 +58,7 @@ const WORDS = {
   kept: (e) => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
   judged: (e) => `Claude judged which model matches the pictures better: ${e.better}${e.kept ? ', so the earlier one was kept' : ''}`,
   overtaken: (e) => `Put aside for ${e.by ?? 'new words'}: ${e.task}`,
+  dropped: (e) => `Dropped the late ${e.task}: ${e.why}`,
   shown: (e) => `Page showed: ${e.text}`,
   error: (e) => `Error in ${e.where}: ${e.text}`,
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,

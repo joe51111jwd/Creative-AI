@@ -6182,6 +6182,9 @@ const BOTH_LIMITS = [
   [1, new RegExp(`${BOTH_START}(?: by| up to)? # (?:(?:each|either|both) ways?|(?:in|to|on) (?:each|either|both) (?:directions?|sides?|ways?))$`)],
   [2, new RegExp(`${BOTH_START}(?: all the way)? from # to #$`)],
 ];
+const EACH_WAY = '(?:each|both) ways?|in (?:each|both) directions?';
+// The ways to say how much further a piece can go than it does now, or how much less far.
+const LIMIT_STEP = new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? (?<goes>${GOES}|go|move)(?: by)? # (?:more|further|farther|wider|(?<less>less(?: far)?))(?<each> (?:${EACH_WAY}))?$`);
 const SURE_LIMITS = 2; // the first ones can only mean a limit, so there a hinge needs no "degrees"
 const SETS_BOTH = new RegExp(`^limit | only | (?:more|further|wider) than #|# (?:${AT_MOST})$`);
 const MAY_SHAPE = /^(?:bend|tilt|twist)$/; // "the handle should twist 45 degrees" may be about its shape
@@ -6229,6 +6232,27 @@ function bothLimitsSaid(plain, part) {
   return null;
 }
 
+// "Let the lid open 20 degrees further" or "the drawer should slide out 10 mm less far": as limitSaid() gives it, counted from where the joint ends now.
+// One that goes both ways needs "each way", and then both ends move. "Open the lid 20 degrees more" is about where to put it.
+function limitStepped(plain, part) {
+  const { said, sizes: [size] = [] } = lastSizes(plain, 1) ?? {};
+  const m = said && LIMIT_STEP.exec(said)?.groups;
+  if (!m || !size.unit || !(size.value > 0)) return null;
+  const verb = m.goes.split(' ')[0];
+  const joint = jointLimited(verb, m.name, part);
+  if (!joint || movedByTie(joint, part)) return null;
+  const slides = joint.type === 'slide';
+  if (slides !== Object.hasOwn(MM, size.unit) || (slides ? /^(?:turn|rotate|bend|tilt|twist|swivel|swing)/ : /^slide/).test(verb)) return null;
+  if (MAY_SHAPE.test(verb) && isAngleSize(m.name, part, verb)) return null;
+  const by = toBase(size.value, size.unit) * (m.less ? -1 : 1);
+  const at = +(joint.max + by).toFixed(6);
+  if (goesBothWays(joint)) {
+    const from = +(joint.min - by).toFixed(6);
+    return m.each && from < 0 && at > 0 ? { joint, name: m.name, from, at } : null;
+  }
+  return !m.each && joint.min >= 0 && at > joint.min ? { joint, at } : null;
+}
+
 // "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees", "the drawer slides out 60 mm at most",
 // "the lid should be able to open to 180 degrees" or "let the drawer slide out 80 mm":
 // the joint of the named piece and its new open end `at`, in degrees or mm. Null for anything else, also when the name means several joints,
@@ -6236,10 +6260,11 @@ function bothLimitsSaid(plain, part) {
 // "About 90 degrees" counts as 90 degrees, and so does the 90 of "the lid only opens to 90". A slide needs its unit.
 // "The lid should open to 45 degrees" and "let the lid open to 45 degrees" are null too, unless the lid can't go that far yet: that may be where to put it.
 // A joint that goes both ways gets both ends from the sentences that can only mean a limit. Neither end moves away from 0.
+// "Let the lid open 20 degrees further" counts from the present end, see limitStepped().
 // With both ends, also where the words name them, as bothLimitsSaid() reads them, there is also the other end `from` and the `name` that was said.
 export function limitSaid(plain, part) {
-  const both = bothLimitsSaid(plain, part);
-  if (both) return both;
+  const found = bothLimitsSaid(plain, part) ?? limitStepped(plain, part);
+  if (found) return found;
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.at(-1);
   if (!size) return null;

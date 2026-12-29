@@ -6518,6 +6518,37 @@ test('a limit on a joint that goes both ways sets both ends, and never gives mor
   assert.equal(limitSaid('the elbow should twist 45 degrees', twisted), null, 'that is its size');
 });
 
+test('a sentence about how much further a piece can go counts from its present end', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 100, now: 0, ...more });
+  const joints = [joint('gripper', 'jaw', { max: 35 }), joint('lid_joint', 'lid', { now: 40 }), joint('drawer_joint', 'drawer', { type: 'slide', max: 60 }), joint('flap_joint', 'flap', { min: 10 }), joint('hatch_joint', 'hatch', { min: -90, max: 0 }),
+    joint('left_joint', 'left_door'), joint('right_joint', 'right_door'), joint('gear_joint', 'gear'), joint('elbow_joint', 'elbow', { min: -45, max: 60 }), joint('carriage_slide', 'carriage', { type: 'slide', min: -50, max: 50 }),
+    joint('wrist_tilt', 'wrist', { min: -70, max: 70 }), joint('wrist_twist', 'hand', { min: -90, max: 90 })];
+  const p = { ...emptyPart(), name: 'Robot', features: [{ id: 'base' }, ...joints.map(({ group }) => ({ id: `${group}_body`, group }))], joints, ties: [{ id: 'mesh', type: 'gear', joints: ['lid_joint', 'gear_joint'], ratio: 1 }] };
+  const ends = (said, on = p) => {
+    const to = limitSaid(plainWords(said), on);
+    return to && [to.joint.id, to.from, to.at];
+  };
+  for (const [said, want] of Object.entries({
+    'Let the gripper open 10 degrees further.': ['gripper', undefined, 45], 'let the gripper open about ten degrees wider': ['gripper', undefined, 45], 'the gripper should open 10° less': ['gripper', undefined, 25],
+    'let the lid open 20 degrees further': ['lid_joint', undefined, 120], 'the lid should open 20 degrees more': ['lid_joint', undefined, 120], 'the lid should open 20 degrees less far': ['lid_joint', undefined, 80],
+    'the lid should be able to open 20 degrees further': ['lid_joint', undefined, 120], 'the lid needs to swing open by 20 degrees more': ['lid_joint', undefined, 120],
+    'let the drawer slide out 10 mm more': ['drawer_joint', undefined, 70], 'the drawer should slide out 1 cm less far': ['drawer_joint', undefined, 50], 'let the drawer come out 1 inch further': ['drawer_joint', undefined, 85.4],
+    'let the flap open 20 degrees further': ['flap_joint', undefined, 120], 'let the left door open 20 degrees further': ['left_joint', undefined, 120],
+    'let the elbow bend 20 degrees further each way': ['elbow_joint', -65, 80], 'the elbow should turn 20 degrees less far both ways': ['elbow_joint', -25, 40], 'let the carriage go 10 mm further in both directions': ['carriage_slide', -60, 60],
+    'let the wrist tilt 10 degrees further each way': ['wrist_tilt', -80, 80], 'let the wrist twist 10 degrees further each way': ['wrist_twist', -100, 100],
+  })) assert.deepEqual(ends(said), want, said);
+  for (const said of [
+    'open the lid 20 degrees more', 'open the lid 20 degrees further', 'turn the lid 20 degrees further', 'slide the drawer out 10 mm more', 'the lid opens 20 degrees more', 'let the lid open further', 'let the lid open 20 further',
+    'let the lid open 20 mm further', 'let the drawer slide out 10 degrees more', 'let the lid open minus 20 degrees further', 'let the lid open 20 degrees more than the drawer', 'let the lid open 20 degrees further when it is empty',
+    'the lid should open 100 degrees less far', 'the lid should open 120 degrees less far', 'the flap should open 90 degrees less far', 'the drawer should slide out 60 mm less far', 'let the drawer turn 10 mm further',
+    'let the elbow bend 20 degrees further', 'the elbow should bend 20 degrees less far', 'the elbow should bend 50 degrees less far each way', 'let the lid open 20 degrees further each way', 'let the hatch open 20 degrees further',
+    'let the doors open 20 degrees further', 'let the door open 20 degrees further', 'let the window open 20 degrees further', 'let the gear turn 20 degrees further',
+  ]) assert.equal(ends(said), null, said);
+  assert.deepEqual(openedPartly('open the lid 20 degrees more', p), null);
+  const bent = { ...p, params: { bend: { label: 'Lid bend', value: 30, unit: 'deg', source: 'said' } } };
+  assert.equal(ends('the lid should bend 20 degrees more', bent), null, 'that is its size');
+});
+
 test('a piece that its own end stops short of the place asked for says so, with a sentence that limitSaid() takes to let it go further', () => {
   const joint = (group, more) => ({ id: `${group}_joint`, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 110, now: 0, ...more });
   const part = (...joints) => ({ ...emptyPart(), name: 'Case', features: joints.map(({ group }) => ({ id: `${group}_body`, group })), joints });

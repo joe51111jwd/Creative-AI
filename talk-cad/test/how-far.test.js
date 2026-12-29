@@ -35,6 +35,9 @@ test('each sentence sets the end at once, brings the piece back inside, and is o
     ['make the lid open to 180 degrees', [[180, 100], [100, 30]], /^The lid now stops at 180/],
     ['the lid should open all the way to 180 degrees', [[180, 100], [100, 30]], /^The lid now stops at 180/],
     ['let the drawer slide out 120 mm', [[110, 100], [120, 30]], /^The drawer now stops at 120 mm/],
+    ['let the lid open 20 degrees further', [[130, 100], [100, 30]], /^The lid now stops at 130/],
+    ['the lid should open 20 degrees less far', [[90, 90], [100, 30]], /^The lid now stops at 90/],
+    ['let the drawer slide out 20 mm more', [[110, 100], [120, 30]], /^The drawer now stops at 120 mm/],
   ]) {
     await tell(words);
     await slidersAre(...want);

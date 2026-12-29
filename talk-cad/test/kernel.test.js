@@ -405,6 +405,28 @@ test('edges are listed again only after one could be taken', async () => {
   assert.ok(after.every((n) => n <= 2), `faces read ${after} times`);
 });
 
+test('a cut measures only the body it leaves, not again the one it started from', async () => {
+  let looks = 0;
+  const watched = await loadKernel((r) => ({ measureVolume: (s) => (looks++, r.measureVolume(s)) }));
+  const steps = [block(40, 40, 10)];
+  const measured = (step) => {
+    if (step) steps.push(step);
+    looks = 0;
+    const out = watched.build(part(steps));
+    clean(out);
+    return [out.volume, looks];
+  };
+  const [whole, first] = measured();
+  near(whole, 16000);
+  assert.equal(first, 1);
+  const [slotted, second] = measured({ id: 'slot', type: 'extrude', op: 'cut', at: [0, 0, 5], depth: 5, shape: { kind: 'rect', w: 20, h: 4 } });
+  near(slotted, 15600);
+  assert.equal(second, 1);
+  const [drilled, third] = measured({ id: 'h', type: 'hole', axis: '-Z', at: [15, 15, 10], d: 6, depth: 'through' });
+  near(drilled, 15600 - PI * 9 * 10);
+  assert.equal(third, 1);
+});
+
 // A w x d x h block with every edge rounded: a smaller box grown by the radius.
 const softBlock = (w, d, h, r) => {
   const [a, b, c] = [w, d, h].map((v) => v - 2 * r);

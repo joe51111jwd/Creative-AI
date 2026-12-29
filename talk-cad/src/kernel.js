@@ -122,6 +122,14 @@ export function createKernel(r) {
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
   let check = () => []; // looks the last built part over, see build()
 
+  // The volume of a body, measured once: slow, and each step asks for what the one before it left.
+  // Only for shapes that are never changed in place.
+  const volumes = new WeakMap();
+  function volumeOf(shape) {
+    if (!volumes.has(shape)) volumes.set(shape, r.measureVolume(shape));
+    return volumes.get(shape);
+  }
+
   // ---------- 2D profiles ----------
 
   // The points a curve goes through, from where the pen stands, without repeats.
@@ -813,14 +821,14 @@ export function createKernel(r) {
     if (!picked.length) throw new Error('no edge matches its "edges" selection');
     const edges = picked.filter((e) => !f.skip?.(e.edge));
     if (!edges.length) return body; // a sleeve open at both ends has only rims
-    const volume = r.measureVolume(body);
+    const volume = volumeOf(body);
     const [low, high] = body.boundingBox.bounds;
     const inside = (s) => {
       const [a, b] = s.boundingBox.bounds;
       return [0, 1, 2].every((k) => a[k] > low[k] - 0.01 && b[k] < high[k] + 0.01);
     };
     const ok = (s) => {
-      const v = r.measureVolume(s);
+      const v = volumeOf(s);
       if (!(v > 0 && Math.abs(v - volume) < volume * 0.9 && s.faces.length > 0 && inside(s))) return false;
       return !whole || sound(s);
     };
@@ -1180,9 +1188,9 @@ export function createKernel(r) {
     const rad = num((f.cbore ?? f.csink ?? f).d) / 2;
     if (removed > Math.PI * rad * rad * EARLY * count * 1.001) return false;
     // A shallow or grazing hole can take as little, but also cuts beyond its point.
-    const before = r.measureVolume(body);
+    const before = volumeOf(body);
     const beyond = combine(body, place(tools(f, num, box, () => {}, 0), f, num), 'cut');
-    return before - r.measureVolume(beyond) < Math.max(before * 1e-7, 1e-6);
+    return before - volumeOf(beyond) < Math.max(before * 1e-7, 1e-6);
   }
 
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
@@ -1221,13 +1229,13 @@ export function createKernel(r) {
     }
     if (op === 'intersect') {
       const shared = list.reduce((a, t) => a.intersect(t), body);
-      if (r.measureVolume(shared) < 1e-6) throw new Error('it leaves nothing: it does not overlap the part');
+      if (volumeOf(shared) < 1e-6) throw new Error('it leaves nothing: it does not overlap the part');
       return shared;
     }
     if (op !== 'cut') throw new Error(`unknown op "${op}"`);
-    const before = r.measureVolume(body);
+    const before = volumeOf(body);
     let out = combine(body, list, 'cut');
-    const removed = Math.abs(before - r.measureVolume(out));
+    const removed = Math.abs(before - volumeOf(out));
     if (removed < Math.max(before * 1e-7, 1e-6)) {
       if (f.type === 'hole') {
         // Drilled from a point off the part: start it on the outer face instead.
@@ -1238,7 +1246,7 @@ export function createKernel(r) {
         list = place(tools({ ...f, at }, num, box), { ...f, at }, num);
         keepTool(list, { solids: () => list });
         out = combine(body, list, 'cut');
-        if (Math.abs(before - r.measureVolume(out)) > 1e-6) {
+        if (Math.abs(before - volumeOf(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
           reportMisses(body, box, list, f, warn);
           return out;
@@ -1251,11 +1259,11 @@ export function createKernel(r) {
       const turned = { ...f, axis: `${ax.sign > 0 ? '-' : '+'}${ax.letter}` };
       list = place(tools(turned, num, box), turned, num);
       out = combine(body, list, 'cut');
-      if (before - r.measureVolume(out) < removed * 2) throw new Error(NOTHING);
+      if (before - volumeOf(out) < removed * 2) throw new Error(NOTHING);
       keepTool(list, { solids: () => list });
       warn('it pointed away from the part, so it was turned round');
     }
-    if (r.measureVolume(out) < 1e-6) throw new Error('it removes the whole part');
+    if (volumeOf(out) < 1e-6) throw new Error('it removes the whole part');
     reportMisses(body, box, list, f, warn);
     return out;
   }
@@ -1766,7 +1774,7 @@ export function createKernel(r) {
 
     for (const [, made] of full) {
       const shapes = [...(made.solid ? [made.solid] : []), ...made.springs];
-      made.volume ??= shapes.reduce((sum, s) => sum + r.measureVolume(s), 0);
+      made.volume ??= shapes.reduce((sum, s) => sum + volumeOf(s), 0);
     }
     // Sized by the unturned part, so that turning a joint keeps the meshes.
     const diag = dist(...boxAround(full.map(([, made]) => restBoxes(made))));

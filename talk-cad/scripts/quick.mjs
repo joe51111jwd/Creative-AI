@@ -6,8 +6,9 @@ import { promisify } from 'node:util';
 import { affected, readProject } from './affected.mjs';
 
 const BASE = 'refs/heads/claude/talk-cad';
-const PARTS = process.env.GITHUB_ACTIONS ? 2 : 1; // each one spends about 6 s of processor time on warming up the engine
-const SPLIT = 'test/kernel.test.js'; // the CAD engine: more work than all the others together
+const ALWAYS = 'test/short.test.js';
+const LONGEST = 'test/kernel.test.js'; // the CAD engine: more work than all the others together
+const PARTS = 2; // of the longest, on GitHub
 
 const call = promisify(execFile);
 const git = async (...args) => (await call('git', args, { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })).stdout.split('\n').filter(Boolean);
@@ -31,12 +32,19 @@ function run(args, env = {}) {
 }
 
 const changed = await changes();
-const tests = affected(changed, readProject());
-const light = tests.filter((f) => f !== SPLIT);
+const project = readProject();
+const tests = [...new Set([...affected(changed, project), ALWAYS])];
+const [engine, light] = [true, false].map((uses) => tests.filter((f) => project.get(f).includes("from './load-kernel.js'") === uses));
+const longest = engine.filter((f) => f === LONGEST);
+const others = engine.filter((f) => f !== LONGEST);
+/** Each process spends seconds on loading and warming up the engine, so on a Mac full of agents they share one. */
+const engineRuns = process.env.GITHUB_ACTIONS
+  ? [...(others.length ? [run(['--test', ...others])] : []), ...longest.flatMap((f) => Array.from({ length: PARTS }, (_, i) => run(['--test', f], { PART: `${i + 1}/${PARTS}` })))]
+  : engine.length ? [run(['--test', '--test-isolation=none', ...others, ...longest])] : [];
 const runs = await Promise.all([
   ...changed.filter((f) => /\.m?js$/.test(f) && existsSync(f)).map((f) => run(['--check', f])),
-  ...(light.length ? [run(['--test', ...light])] : []),
-  ...(tests.includes(SPLIT) ? Array.from({ length: PARTS }, (_, i) => run(['--test', SPLIT], { PART: `${i + 1}/${PARTS}` })) : []),
+  run(['--test', ...light]),
+  ...engineRuns,
 ]);
 const failed = runs.filter((r) => !r.ok);
 const total = (what) => runs.reduce((sum, r) => sum + Number(new RegExp(`^ℹ ${what} (\\d+)`, 'm').exec(r.said)?.[1] ?? 0), 0);

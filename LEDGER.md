@@ -484,3 +484,31 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
   - in the first recording, one look of run 1 and two repairs of run 2 ended early with "Claude printed nothing for 30 seconds". The sides in them were still named
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: say in the first request which picture was shown first, and that it sets the front, then replay 20261228-173736 with a truth file made the same way
+
+### Entry 019
+- Date: 2026-12-29 01:26 PST
+- Agent: Claude Code
+- Goal: T-040b-4 (C-040b, card #970), send with a new side or a comparison only the rules that this moment needs
+- What changed:
+  - talk-cad/src/prompt.js: `TASKS.look`, `TASKS.check` and `TASKS.fill` are put together from `momentOf()`, as `TASKS.words` is. With every rule needed, the text is letter for letter the old one. For one solid plate with a photo a look has 622 letters fewer (of 1,930) and a check 636 fewer (of 2,288). A `fill` with a photo is unchanged
+  - a check without a MODEL picture compares the photos with the steps and sizes instead
+- Evidence: `npm run eval` with Sonnet at low effort and `--check low`, three runs each, old and new side by side. Averages, with lowest to highest
+
+  | | shape-gusset-bracket before | after | shape-hinged-box before | after |
+  | --- | --- | --- | --- | --- |
+  | shape before the check | 97.3 (95.5 to 98.6) | 94.1 (84.4 to 99.0) | 71.2 (50.4 to 89.0) | 81.3 (69.9 to 87.2) |
+  | shape after the check | 98.2 (96.5 to 99.4) | 95.9 (88.9 to 99.9) | 83.4 (74.3 to 89.0) | 81.3 (69.9 to 87.2) |
+  | look, first word | 12.2 s (11.7 to 12.7) | 11.6 s (6.8 to 16.8) | 19.6 s (17.6 to 23.4) | 18.6 s (13.8 to 22.7) |
+  | look, whole answer | 13.9 s (13.5 to 14.2) | 12.9 s (8.1 to 18.3) | 21.2 s (19.0 to 25.1) | 20.1 s (15.4 to 24.4) |
+  | check, first word | 21.2 s (16.8 to 26.9) | 25.7 s (16.1 to 36.4) | 21.3 s (14.6 to 28.5) | 16.1 s (11.8 to 22.2) |
+  | check, whole answer | 22.7 s (18.7 to 28.5) | 27.2 s (17.8 to 37.5) | 22.8 s (15.9 to 30.3) | 17.6 s (13.1 to 23.9) |
+
+- Decisions (and why):
+  - kept, as no average dropped by more than the runs differ (11 to 15 points for the bracket after the change). The bracket's lower average is one run, 88.9 in the end. It had 87.5 right after its `fill`, whose text is the same before and after. The other two ended at 98.8 and 99.9
+  - **no gain in seconds is proven**: all differences are smaller than the runs differ, and the bracket's check was slower on average
+  - a spring counts as a piece when two pieces in one group are looked for, since it often is the one that moves
+- Problems:
+  - these two cases say little about the change. The finished box needs every rule, so its text is the old one, and the finished bracket loses only 142 letters in a look and 156 in a check. The gain is largest for a part with a single step, which neither case has
+  - the Mac was very busy (load 125 to 330), which makes the seconds less certain
+- Brief conflicts or change requests: none
+- Next step: time a look at a part with one step, such as a plain plate, before more rules are split

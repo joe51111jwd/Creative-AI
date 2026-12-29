@@ -6,7 +6,7 @@ import { buildPrompt, GUIDE, QUICK_GUIDE, talkToKeep, TASKS, tookBackText } from
 import { loadKernel } from './load-kernel.js';
 
 // The moment in which every rule for new words is needed.
-const EVERYTHING = { several: true, model: true, movement: true, opened: true, misfit: true, posed: true };
+const EVERYTHING = { several: true, model: true, movement: true, opened: true, misfit: true, posed: true, photo: true, held: true, apart: true };
 
 test('Claude is told how and when to round a step', () => {
   const prompt = buildPrompt({ part: emptyPart() });
@@ -327,7 +327,7 @@ test('Claude is told to fit inside pieces between the walls that hold them', () 
 });
 
 test('Claude is asked which photos do not show the part, except when it has to be quick', () => {
-  const now = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----')[1];
+  const now = (task) => buildPrompt({ part: emptyPart(), task, pictures: ['The camera now.'] }).split('---- NOW ----')[1];
   for (const task of ['fill', 'look', 'check']) assert.match(now(task), /list their numbers in an \{"empty"\} line/, task);
   for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(now(task), /"empty"/, task);
 });
@@ -341,7 +341,7 @@ test('a check may take steps away, but not what the person set or removed', () =
 });
 
 test('Claude is asked which side each photo shows, except when it has to be quick', () => {
-  const prompt = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----');
+  const prompt = (task) => buildPrompt({ part: emptyPart(), task, pictures: ['The camera now.'] }).split('---- NOW ----');
   for (const task of ['fill', 'look', 'check']) assert.match(prompt(task)[1], /every photo that shows the part, .* in a \{"seen"\} line right after \{"say"\}/, task);
   for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(prompt(task)[1], /"seen"/, task);
   const line = prompt('look')[0].split('\n').find((l) => l.startsWith('{"seen"'));
@@ -707,7 +707,6 @@ test('a check of something made from words alone is about the design, and one of
   for (const looked of [/can be made and put together/, /pieces that meet fit/, /move as far as they have to/, /walls are thick enough/, /loose, .* left over/]) assert.match(design, looked);
   assert.match(design, /Change nothing they chose/);
   assert.doesNotMatch(design, /real part|photo|compare|\{"seen"\}|\{"empty"\}/i);
-  assert.ok(now(true).includes(TASKS.check));
   assert.match(now(true), /matches the real part.*at least five lengths/);
 });
 
@@ -721,7 +720,7 @@ test('a check of something made from words alone holds it against what they aske
   assert.match(made, /Keep every size that is "said", "tap" or "typed" with its value, and leave what the person hid or removed by hand/);
   assert.match(made, /or say that it does what they asked for/);
   assert.doesNotMatch(made, /photo|"seen"|"empty"|real part/);
-  assert.equal(now(true), `\n\n${TASKS.check}\n\nReply with JSON lines only.`, 'a real part is still compared with its photos');
+  assert.match(now(true), /They asked whether the model matches the real part/, 'a real part is still compared with its photos');
 });
 
 const block = (id, more) => ({ id, type: 'extrude', at: [0, 0, 0], depth: 20, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
@@ -785,6 +784,58 @@ test('new words bring along only the rules that this moment needs', () => {
 test('new words about something made from words alone bring along only what it needs', () => {
   assert.deepEqual(rulesFor({ features: [block('body')], real: false }), []);
   assert.deepEqual(rulesFor({ features: [block('body'), block('slot', { op: 'cut' })], pictures: [MODEL], real: false }), ['model', 'misfit']);
+});
+
+const SIDE_RULES = {
+  opened: RULES.opened,
+  misfit: RULES.misfit,
+  held: /held at another angle than its joint/,
+  apart: /two pieces of one group apart/,
+  model: /the MODEL picture, side by side/,
+  sides: /\{"empty"\} line\. For every photo .* \{"seen"\} line/,
+};
+
+/** The names of the rules that go along when they show the part, or ask for a comparison. */
+function sideRulesFor(task, { features = [], joints = [], pictures = [PHOTO] }) {
+  const now = buildPrompt({ part: { ...emptyPart(), features, joints }, task, pictures }).split('---- NOW ----')[1].split('\n\n')[1];
+  assert.doesNotMatch(now, /undefined|false[^,]|  /);
+  return Object.keys(SIDE_RULES).filter((r) => SIDE_RULES[r].test(now));
+}
+
+test('a new side and a comparison bring along only the rules that this moment needs', () => {
+  const hollow = { hollow: { t: 2, open: ['+Z'] } };
+  const shut = block('body', hollow);
+  const lid = block('lid', { ...hollow, group: 'lid' });
+  const hinge = { id: 'hinge', group: 'lid', axis: '-X', at: [0, 0, 0], min: 0, max: 90, now: 0 };
+  const spring = { id: 'coil', type: 'spring', at: [0, 0, 0], d: 8, wire: 1, h: 20, turns: 6 };
+  for (const task of ['look', 'check']) {
+    const rules = (input) => sideRulesFor(task, input);
+    assert.deepEqual(rules({}), ['sides'], task);
+    assert.deepEqual(rules({ features: [block('plate')] }), ['opened', 'sides'], 'one solid plate');
+    assert.deepEqual(rules({ features: [block('plate')], pictures: [MODEL] }), task === 'check' ? ['model'] : [], 'no photo');
+    assert.deepEqual(rules({ features: [shut, block('slot', { op: 'cut' })] }), ['misfit', 'sides']);
+    assert.deepEqual(rules({ features: [lid], joints: [hinge] }), ['held', 'apart', 'sides'], 'a joint');
+    assert.deepEqual(rules({ features: [shut, lid] }), ['held', 'apart', 'sides'], 'two groups');
+    assert.deepEqual(rules({ features: [shut], pictures: [PHOTO, MOVEMENT] }), ['held', 'apart', 'sides'], 'a movement');
+    assert.deepEqual(rules({ features: [shut, block('knob', hollow)] }), ['misfit', 'apart', 'sides'], 'two bodies in one group');
+    assert.deepEqual(rules({ features: [shut, spring] }), ['misfit', 'apart', 'sides'], 'a spring is a piece, too');
+    assert.deepEqual(rules({ features: [shut, block('knob', { ...hollow, off: true })] }), ['sides'], 'hidden');
+  }
+});
+
+test('a comparison without a MODEL picture goes by the steps and sizes', () => {
+  const now = buildPrompt({ part: emptyPart(), task: 'check', pictures: [PHOTO] }).split('---- NOW ----')[1];
+  assert.match(now, /Compare the pictures with the steps and sizes of the model, one feature at a time/);
+  assert.doesNotMatch(now, /MODEL picture/);
+});
+
+test('work on a sketch keeps the rules on hollow bodies and joints', () => {
+  assert.deepEqual(sideRulesFor('fill', { features: [block('body')] }), ['apart', 'sides']);
+  assert.deepEqual(sideRulesFor('fill', { features: [block('body')], pictures: [] }), []);
+  for (const pictures of [[], [PHOTO]]) {
+    const now = buildPrompt({ part: emptyPart(), task: 'fill', pictures }).split('---- NOW ----')[1];
+    assert.match(now, /every body whether it is a shell.*adding a \{"joint"\} line for each piece that moves/);
+  }
 });
 
 const quickAsk = (input = {}) => {

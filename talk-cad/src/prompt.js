@@ -2,7 +2,7 @@
 // recent talk and what the kernel reported all travel with every request.
 
 import { findMechanism } from './mechanisms.js';
-import { asWritten, formatSize, longestSide, MM, onlyFiller, paramsUsed, toBase } from './model.js';
+import { asWritten, formatSize, isBody, longestSide, MM, onlyFiller, paramsUsed, toBase } from './model.js';
 
 // The same in every request, so scripts/ask.mjs can send it where Claude caches it.
 export const GUIDE = `You are the modelling half of a hands-free CAD tool. A person holds a real part up to a camera, turns it around, holds a ruler against it and talks. You turn what they say and what the pictures show into an exact parametric CAD model, a step at a time, while they are still talking.
@@ -141,6 +141,12 @@ const MISFIT = 'When a detail does not fit its body because the body has the wro
 // For every task whose pictures may show that what was one moving piece is two.
 const APART = 'When a picture shows two pieces of one group apart, make them two groups, each with its own {"joint"} line (see STEPS). Pieces that only touch or overlap are not apart.';
 
+// For every task that compares the model with a part in someone's hand.
+const HELD = 'If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now"';
+
+// For every task that gets photos to name the sides of.
+const SIDES = 'If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.';
+
 // For every task that acts on new words. In "words" it stands right beside the rule that naming a feature asks for it.
 const ABOUT_APP = 'Wishes and remarks about the app, the camera, the screen, the recording or the light they work in are not about the part, also when they name a thing that could be modelled: "we need some sort of like ring light feature or something", "the slider is slow", "you can kind of see the light", "it should save faster". For those send only a short {"say"} that it is noted as a wish for the app, and no step, size, joint, {"remove"}, {"rename"} or {"note"}. When one sentence holds both, act only on the half about the part. These are about the part: "add a ring around the hole", "make the slider longer" when the part has a slider, "there is a light in it" when it is a lamp. When in doubt, go by whether the thing they name, or the place where they want it, is on the part in the pictures or in the list of steps.';
 
@@ -150,7 +156,7 @@ export const UNSAID_MOVEMENT = 'A MOVEMENT picture, shown without a word: the fr
 // Only for requests that carry a movement. How to read its frames and write a tie is in the guide.
 const LINKED = `WHEN ONE PIECE MOVES ANOTHER. See in the frames of the MOVEMENT picture whether a second piece moves because the first one does: both move between the same frames, and a pin, a slot, teeth or a push joins them. Then send the {"joint"} of each piece that moves and the {"tie"} between them, as under PIECES THAT MOVE EACH OTHER, after putting the steps of each in a group of its own. A piece in between that carries the movement on is one of them. The piece that the person moves gets "min" and "max" as far as they moved it; the ones that follow get wide limits. "now" is for each the pose in the last frame, counted from the pose the pieces are modelled in. Pieces that keep the same place and angle to each other in all frames move as one: keep them in one group with one joint. When one moves while the other stands still, and the other only after it, nothing ties them: send their joints and no {"tie"}.`;
 
-// "words" is made for the moment, see momentOf(): every rule is something to think about before the first word.
+// Those that are functions are made for the moment, see momentOf(): every rule is something to think about before the first word.
 export const TASKS = {
   rough: 'They have just begun and are watching an empty screen. Answer at once, without working anything out: a stand-in made of one to three plain blocks or cylinders, about the right size and place, with up to four guessed sizes. It is replaced in a moment, so do not measure, compare or plan. If they named a hole, put it in roughly too. ' + ABOUT_APP + ' Lines: {"say"}, {"rename"}, the params, the steps, nothing else. If no part is in view and they have not said what it is, send only {"say"}.',
   words: (now) => [
@@ -169,9 +175,33 @@ export const TASKS = {
     now.posed && `A moving piece the newest picture shows at another angle: send its {"joint"} line with the new "now". A piece that has come away from its group: ${APART}`,
   ].filter(Boolean).join(' '),
   talk: 'Do what the NEW words ask, using the pictures. If they only ask you to model it, model everything the pictures show. ' + ABOUT_APP + ' If they only chat or are cut off mid-sentence, send just {"say"} and {"ask"}.',
-  fill: 'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet, which of them move and the angle they are held at. Decide for every body whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves. ' + APART + ' Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"}, {"empty"} and {"ask"}. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
-  look: 'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off. ' + OPENED + ' ' + MISFIT + ' If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now"; that alone is reason enough to answer. ' + APART + ' If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}, with any {"seen"} and {"empty"} lines between them. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}. Work out which way the part was turned between the two pictures, and use that to tell left from right. A part that stands open and shows channels, springs or ribs is the inside, not the bottom. When still unsure, answer with "sure":false, go on modelling, and settle it with a later picture. Never ask the person.',
-  check: 'They asked whether the model matches the real part. If a moving piece is held at another angle than its joint, send the {"joint"} line with the new "now", and do not count the angle as a difference in shape. ' + APART + ' Compare the pictures with the MODEL picture, side by side, one feature at a time: outline, holes and their positions, steps, edges. Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of. ' + OPENED + ' ' + MISFIT + ' Steps pile up during a session, so also remove every step that is not on the real part, and where several small patches sit on a body of the wrong shape, send a better body under the same id and remove the patches it makes needless. Keep every size that is "said", "ruler", "tap" or "typed" with its value, and use it in the better body too. Leave what the person hid or removed by hand as it is. In {"say"} name the biggest thing you changed, or say it matches. If the part cannot be seen in some of the photos, list their numbers in an {"empty"} line. For every photo that shows the part, say which side it shows in a {"seen"} line right after {"say"}.',
+  fill: (now) => [
+    'No new words: they are showing you the part. The current model is only a sketch, made in a second from their first words, and its outline, sizes and steps are probably wrong. Work the part out from the pictures and all they have said, as if you were starting afresh: outline from each side, proportions, every hole, slot, rib, boss and step, how the pieces meet, which of them move and the angle they are held at. Decide for every body whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). Then send whatever turns the sketch into that, replacing or removing its steps and guessed sizes freely and adding a {"joint"} line for each piece that moves.',
+    now.photo && APART,
+    'Keep only the sizes they said. With no picture of a part, go by their words alone. With neither, send just {"say"}, {"empty"} and {"ask"}.',
+    now.photo && SIDES,
+  ].filter(Boolean).join(' '),
+  look: (now) => [
+    'No new words: they are showing you the part. Model what the pictures show, or bring the current model closer to them: add what this side reveals, and correct any proportion that is off.',
+    now.opened && OPENED,
+    now.misfit && MISFIT,
+    now.held && `${HELD}; that alone is reason enough to answer.`,
+    now.apart && APART,
+    'If no part is in view, or nothing new is to be learned, send just {"say"} and {"ask"}, with any {"seen"} and {"empty"} lines between them.',
+    now.photo && SIDES,
+    'Work out which way the part was turned between the two pictures, and use that to tell left from right. A part that stands open and shows channels, springs or ribs is the inside, not the bottom. When still unsure, answer with "sure":false, go on modelling, and settle it with a later picture. Never ask the person.',
+  ].filter(Boolean).join(' '),
+  check: (now) => [
+    'They asked whether the model matches the real part.',
+    now.held && `${HELD}, and do not count the angle as a difference in shape.`,
+    now.apart && APART,
+    `Compare the pictures with ${now.model ? 'the MODEL picture, side by side' : 'the steps and sizes of the model'}, one feature at a time: outline, holes and their positions, steps, edges.`,
+    'Then take the pictures that show the part most squarely and compare at least five lengths as fractions of the longest one, photo against model, including the thinnest walls. They turn the part between pictures, so do not turn a pattern of holes only because one picture shows it from another side. Fix every difference you are sure of.',
+    now.opened && OPENED,
+    now.misfit && MISFIT,
+    'Steps pile up during a session, so also remove every step that is not on the real part, and where several small patches sit on a body of the wrong shape, send a better body under the same id and remove the patches it makes needless. Keep every size that is "said", "ruler", "tap" or "typed" with its value, and use it in the better body too. Leave what the person hid or removed by hand as it is. In {"say"} name the biggest thing you changed, or say it matches.',
+    now.photo && SIDES,
+  ].filter(Boolean).join(' '),
   piece: 'Work on one piece of the part only, the one named below, and send it back whole. Its steps so far may be wrong, so work it out from its pictures and all they have said, as if you were starting afresh: the outline from each side, proportions, every hole, rib and slot, which edges are soft, and which edges bend gradually and need a smooth curve. Decide for each of its bodies whether it is a shell, bent sheet or solid, and send it that way at once (see SHAPE FIRST). ' + OPENED + ' Use the id of a step again where that step still fits, and {"remove"} those of its steps that were only patches or are not on the real piece. Give new steps the "group" this piece has, if any, and ids and size names that nothing else uses. Keep every size that is "said", "ruler", "tap" or "typed" with its value. Leave every other piece alone: do not send, move or remove its steps, change its sizes or send a {"joint"} line. The other pieces are in the list of steps only so that you can see what this one has to fit. When a picture shows this piece turned or slid, still model it in its closed position. Ask the person nothing and do not name the part: send no {"ask"} and no {"rename"}.',
   repair: 'The CAD kernel could not build some of what you just sent. Fix those steps, changing as little as possible, and keep every measured size. Send {"say"} only if the person needs to know.',
   judge: 'The photos show a real part. The last two pictures show a CAD model of it from several sides, BEFORE and AFTER a change. Which of the two looks more like the part in the photos? Judge the outline first, then the features, such as holes, slots, ribs and steps, and then the proportions. Leave out colour, light, background, hands, and the angle at which a moving piece is held. Answer with one line of JSON and nothing else: {"better":"before"}, {"better":"after"}, or {"better":"same"} when neither is clearly closer.',
@@ -206,7 +236,7 @@ const OF_AN_INSIDE = /\b(inside|insides|inner|interior|hollow|hollowed|open|open
 const isMovement = (picture) => picture.startsWith('A MOVEMENT picture');
 const isModel = (picture) => picture.startsWith('MODEL:');
 
-// Which rules the request for new words needs, from what goes along and what the part is made of.
+// Which rules a request needs, from what goes along and what the part is made of.
 function momentOf({ part, said, pictures }) {
   const steps = part.features.filter((f) => !f.off);
   const bodies = steps.filter((f) => CAN_BE_HOLLOW.includes(f.type) && (f.op ?? 'add') === 'add');
@@ -214,13 +244,19 @@ function momentOf({ part, said, pictures }) {
   const photo = pictures.some((p) => !isModel(p));
   const solid = bodies.some((f) => !f.hollow && !steps.some((x) => x.type === 'shell' && sameGroup(x, f)));
   const moving = part.joints?.length > 0 || new Set(steps.map((f) => f.group || '')).size > 1;
+  const pieces = steps.filter((f) => isBody(f) || f.type === 'spring');
+  const movement = pictures.some(isMovement);
+  const held = moving || movement;
   return {
+    photo,
     several: said.length > 1,
     model: pictures.some(isModel),
-    movement: pictures.some(isMovement),
+    movement,
     opened: solid && (photo || said.some((text) => OF_AN_INSIDE.test(text))),
     misfit: bodies.some((f) => steps.slice(steps.indexOf(f) + 1).some((x) => sameGroup(x, f))),
     posed: moving && photo,
+    held,
+    apart: held || (photo && pieces.some((f, i) => pieces.slice(i + 1).some((x) => sameGroup(x, f)))), // one moving piece may turn out to be two
   };
 }
 

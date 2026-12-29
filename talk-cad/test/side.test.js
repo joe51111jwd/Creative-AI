@@ -354,6 +354,16 @@ test('the whole part can be called by its name, and a piece of it is not the who
       ['Show me the inside of it.', true], [`Show me the inside of the ${called}.`, true], ['Show the inside.', true],
       ['Look inside.', true], ['Look inside it.', true], ['Cut it in half.', true],
       ['Show me the inside of the lid.', false], ['This is the inside.', false], ['The inside.', false], ['Inside.', false],
+      ['Let me look inside.', true], ['Can I look inside?', true], ['Can we look inside it?', true], [`Let me look inside the ${called}.`, true],
+      ["What's inside?", true], ['What’s inside?', true], ['Whats inside', true], ['What is inside?', true], [`What's inside the ${called}?`, true],
+      ['What does the inside look like?', true], [`What does the inside of the ${called} look like?`, true],
+      ['X-ray.', true], ['X-ray view.', true], ['x ray view', true], ['Show me an x-ray of it.', true],
+      ['Show me a cut through.', true], ['Show me a cut through the middle.', true], ['Show me a cut through the model.', true], [`Show me a cut through the middle of the ${called}.`, true],
+      ['Cutaway.', true], ['Cutaway view.', true], ['Show me a cut-away view.', true], ['Show me a cutaway of the part.', true],
+      ['Let me look inside the drawer.', false], ['Can we look inside the lid?', false], ["What's inside the lid?", false], ['What is inside the drawer?', false],
+      ["What's inside diameter?", false], ['What does the inside of the lid look like?', false], ['What does the inside edge look like?', false], ['X-ray view of the lid.', false],
+      ['Show me a cut through the lid.', false], ['Show me a cut through the middle of the lid.', false], ['Cutaway view of the lid.', false],
+      ['Cut away the lid.', false], ['Cut through the middle.', false], ['Let me look.', false], [`What's inside the ${called} lid?`, false],
       ['Look inside the lid.', false], ['Show me the inside edge.', false], ['Cut it in half and make it longer.', false],
     ]) assert.equal(insideAsked(plainWords(sentence), name), asked, `${name}: ${sentence}`);
   }

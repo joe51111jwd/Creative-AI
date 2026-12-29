@@ -348,6 +348,20 @@ test('"zoom to fit" and its like show the whole model, and "center it" only righ
   assert.ok(!commandIn('show me the inside').movesView);
 });
 
+test('"let me look inside" and its like cut the model open, and "what\'s inside" only when no real part or question can be meant', () => {
+  const state = STATES[0];
+  const others = [{ mode: 'live', live: true }, { asks: 'What goes in the box?' }];
+  for (const words of ['Let me look inside.', 'Can we look inside?', 'What does the inside look like?', 'X-ray view', 'Show me a cut through', 'cutaway view']) {
+    for (const more of [{}, ...others]) assert.equal(commandsWith({ ...state, ...more })(words), 'showInside', words);
+    assert.ok(appWith(state).commandIn(words).viewOnly, words);
+  }
+  for (const words of ["What's inside?", 'What’s inside it?', 'Okay, what is inside?']) {
+    assert.equal(commandsWith(state)(words), 'showInside', words);
+    for (const more of others) assert.equal(commandsWith({ ...state, ...more })(words), false, `${words} ${JSON.stringify(more)}`);
+  }
+  for (const words of ['let me look inside the drawer', "what's inside the lid"]) assert.equal(commandsWith(state)(words), false, words);
+});
+
 test('one piece is shown alone by its name, or as the one named last', () => {
   const cut = { ...body, id: 'slot', group: 'slot', op: 'cut' };
   const state = { part: partWith([body, lid, cut]), pieces: 2 };

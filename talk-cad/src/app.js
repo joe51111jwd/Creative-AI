@@ -23,7 +23,7 @@ import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether, toStudy } from './choose.js';
 import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, centerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { TO_TRY, sayingsFor } from './sayings.js';
@@ -1489,7 +1489,7 @@ const COMMANDS = [
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, movesView(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, movesView((m) => zoomView(m[0]))],
   [{ exec: (words) => fitAsked(words) && words }, movesView(() => viewer.fit()), meansScreen],
-  [{ exec: (words) => insideAsked(words, s.part.name) }, viewOnly(() => showInside(true))],
+  [{ exec: (words) => insideAsked(words, s.part.name) && words }, viewOnly(() => showInside(true)), (words) => !asksWhatsInside(words) || meansView()],
   [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],
   [/^((take|pull) (it )?apart|show me the pieces)$/, viewOnly(() => showApart(true)), () => viewer.pieces > 1],
   [/^put (it (back )?)?together$/, viewOnly(() => showApart(false)), () => viewer.pieces > 1],

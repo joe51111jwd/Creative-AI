@@ -138,8 +138,11 @@ const VIEW_ASKED = [
 const VIEW_OF = { side: 'right', rear: 'back', topdown: 'top', birdseye: 'top', underside: 'bottom', above: 'top', below: 'bottom', underneath: 'bottom', behind: 'back', around: 'other', upsidedown: 'over', whole: 'iso', normal: 'iso', view: 'iso', isometric: 'iso', '3d': 'iso', corner: 'iso' };
 const INSIDE_ASKED = [
   `${ASK} (?:the )?inside(?:(?: of)? ${THING})?`,
-  '(?:look|see) inside(?: it)?',
-  `(?:${ASK} (?:the|a) )?(?:cross[- ]?section(?: view)?|section view)(?: of ${THING})?`,
+  `(?:(?:let me|(?:can|could) (?:i|we)) )?(?:look|see) inside(?: ${THING})?`,
+  `what(?:'?s| is) inside(?: ${THING})?`,
+  `what does the inside(?: of ${THING})? look like`,
+  `(?:${ASK} (?:the|an?) )?(?:cross[- ]?section(?: view)?|section view|x[- ]?ray(?: view)?|cutaway(?: view)?|cut away view)(?: of ${THING})?`,
+  `${ASK} (?:the|a) (?:cut away|cut through(?: the middle|(?: the middle of)? ${THING})?)`,
   `(?:cut|slice) ${THING} (?:open|in half|through the middle)`,
 ].map((words) => new RegExp(`^${words}$`));
 
@@ -204,11 +207,15 @@ export const centerAsked = (plain) => /^(?:re ?)?cent(?:er|re) it$/.test(tidy(pl
 
 // Whether a whole sentence, in plain words, asks to see the model cut open.
 export function insideAsked(plain, name = '') {
+  const words = tidy(plain);
   return INSIDE_ASKED.some((pattern) => {
-    const m = pattern.exec(plain);
-    return Boolean(m) && (!m.groups?.thing || isWhole(m.groups.thing, name));
+    const m = pattern.exec(words);
+    return Boolean(m) && (!m.groups?.thing || isWhole(m.groups.thing, tidy(name)));
   });
 }
+
+// Whether that is asked as "what's inside", which in front of the camera may be about the real part.
+export const asksWhatsInside = (plain) => /^what(?:'?s| is) inside\b/.test(tidy(plain));
 
 // What can follow a side that is meant itself. After any other word it only says
 // where something is: "the top hinge", "the right size", "the front edge".

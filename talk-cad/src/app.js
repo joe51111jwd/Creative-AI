@@ -77,6 +77,8 @@ const WORKING = { // what Claude is busy with, until it says something itself
   compare: 'Comparing with the pictures',
   design: 'Checking the design',
 };
+const SHOW_WAITED = 10000; // how long a request runs before the time since it was sent stands behind one of WORKING
+const LONG_WAIT = 30000; // and before that says how long it can take
 const BRING_BACK = 20000; // how long a picture they took out can be brought back
 
 const store = {
@@ -138,6 +140,7 @@ let building = !recorder || store.get(`${STORE}-record-only`) !== true;
 let why = null; // the event behind whatever happens next
 let readUntil = 0; // when the sentence on screen has had its time
 let readTimer = 0;
+let waitedTimer = 0;
 let requests = 0;
 let partsKept = 0; // how many finished parts this recording has put aside for a next one
 let edits = 0; // changes the person made themselves
@@ -2314,6 +2317,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   let first = null;
   let answeredBy = model;
   const gone = () => !going(mine);
+  mine.sentAt = Date.now(); // until it says something, changes the model or ends
   const lineIn = lineReader((line) => {
     if (task === 'quick') return gone() ? undefined : takeQuick(line, mine);
     if (mine.stand && !gone()) beginFull(line, mine);
@@ -2343,6 +2347,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     trace('reply', { ms: Math.round(performance.now() - began), first_ms: Math.round(first ?? 0), model: answeredBy, text: full }, mine.event);
     if (!gone()) lineIn.push(full, true);
   } finally {
+    mine.sentAt = null;
     if (task !== 'quick') beneath(() => settleJoints(mine)); // also what came before it broke off
   }
 }
@@ -3489,6 +3494,10 @@ function takeOn(given, mine) {
   else if (res.changed) mine.notes ??= before.notes;
   if (visible || res.kind === 'stop') loose = [];
   if (res.changed || res.moves) mine.repairing = false; // never cut off half applied
+  if (visible || res.moves || ['say', 'stop'].includes(res.kind)) {
+    mine.sentAt = null;
+    drawWaited();
+  }
   if (res.kind === 'error') mine.errors.push(res.text);
   if (res.kind === 'say') {
     say(res.text);
@@ -3732,6 +3741,7 @@ function say(text) {
   clearTimeout(readTimer);
   readUntil = text ? Date.now() + Math.min(READ_MOST, Math.max(READ_LEAST, text.length * READ)) : 0;
   $('said').textContent = text;
+  drawWaited();
 }
 
 // For what they asked, or what the page asks them: with Read aloud on, they may not be looking.
@@ -3755,13 +3765,25 @@ function offerLight() {
 // What was just said stays until it can be read: until then only the dots show that work goes on.
 function busy(on) {
   clearTimeout(readTimer);
+  clearInterval(waitedTimer);
+  if (on) waitedTimer = setInterval(drawWaited, 200);
   $('said').classList.toggle('busy', on);
   const left = readUntil - Date.now();
   if (on && left > 0) readTimer = setTimeout(sayWorking, left, why);
   else if (on) sayWorking(why);
-  else if (Object.values(WORKING).includes($('said').textContent)) say('');
+  else if (saysWorking()) say('');
+  drawWaited();
   $('look').disabled = on; // Compare can be pressed: it waits its turn
   drawUndo();
+}
+
+const saysWorking = () => Object.values(WORKING).includes($('said').textContent);
+
+// Beside the line and not in it, as a screen reader announces every change of that.
+function drawWaited() {
+  const ms = turn?.sentAt && saysWorking() ? Date.now() - turn.sentAt : 0;
+  const text = ms < SHOW_WAITED ? '' : `, ${Math.floor(ms / 1000)} s${ms < LONG_WAIT ? '' : '. This can take up to a minute'}`;
+  if ($('waited').textContent !== text) $('waited').textContent = text;
 }
 
 function workingOn({ task }) {

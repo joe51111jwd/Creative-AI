@@ -65,6 +65,7 @@ test('what the pictures show goes in line by line, also after they spoke', async
   bench.looks = [[{ wait: 5000 }, { say: 'Two bosses.' }, { param: 'w', value: 70, source: 'said' }, boss('one', -10), { wait: 2000 }, { param: 'w', value: 71, source: 'said' }, boss('two', 10)]];
   bench.answers = [[{ say: 'Longer.' }, { param: 'w', value: 95, source: 'said' }]];
   const from = looks();
+  await show(2);
   for (let i = 0; i < 150 && looks() === from; i++) await wait(100);
   assert.equal(looks(), from + 1);
   await speak('Stretch it out to where my finger is.');
@@ -82,13 +83,15 @@ test('what the pictures show goes in line by line, also after they spoke', async
 
 test('new words still go ahead of a look that has come back but changed nothing yet', async () => {
   await idle();
-  await speak('new part'); // so there are sides it has not studied
+  await speak('new part');
   const third = { feature: { id: 'third', type: 'hole', axis: '-Z', at: [-20, 0, 10], d: 4 } };
   bench.looks = [[{ say: 'Nothing to add.' }], [{ wait: 4000 }, { say: 'Looking closer.' }, { wait: 5000 }, { param: 'w', value: 72, source: 'said' }, third]];
   bench.answers = [block(77), [{ say: 'Noted.' }], [{ say: 'Longer still.' }, { param: 'w', value: 99, source: 'said' }]];
   const from = looks();
   await speak('It is a small flat block.');
-  for (let i = 0; i < 200 && looks() < from + 2; i++) await wait(100);
+  for (let i = 0; i < 100 && looks() === from; i++) await wait(100);
+  await show(3); // only now, or it is studied along with the sketch
+  for (let i = 0; i < 100 && looks() < from + 2; i++) await wait(100);
   assert.equal(looks(), from + 2, 'the sketch was filled in, and then a side was studied');
   await speak('That is the plain side.');
   await until(() => document.querySelector('#said').textContent === 'Looking closer.');

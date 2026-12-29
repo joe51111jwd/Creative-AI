@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5009,6 +5009,53 @@ test('a short correction gives the size that was just changed another number', (
   assert.deepEqual(after('there are 5 ribs'), { name: 'n', unit: 'mm' });
   assert.deepEqual(correctable('no, 5 mm', [correctedSize('no, 5 mm', p, 'mm', 't')], 'mm'), { name: 't', unit: 'mm' });
   for (const said of ['make the wall 1 mm thicker', 'make the wall 1.5 mm thinner', 'the hole radius is 4 mm', 'two more ribs', 'the wall is 4 mm and the hole is 8 mm']) assert.equal(after(said), null, said);
+});
+
+test('a short sentence goes on with the last change of a size, or part of the way back', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = withParams({
+    l: size('Overall length', 160), t: size('Wall thickness', 3), d: size('Hole diameter', 6), r: size('Corner radius', 4),
+    a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, ''), i: size('Slot width', 0.5, 'in'),
+  });
+  // The value after each of the sentences, or null from the first that is not understood.
+  const run = (first, ...rest) => {
+    let part = p;
+    let last = null;
+    return [first, ...rest].map((said) => {
+      const line = part && (last ? steppedSize(said, part, last) : quickEdits(said, part)?.[0]);
+      if (!line) return (part = null);
+      last = stepMade(said, line, part.params[line.param], last);
+      part = { ...part, params: { ...part.params, [line.param]: { ...part.params[line.param], value: line.value, unit: line.unit } } };
+      return line.value;
+    });
+  };
+  const thicker = 'make the wall thicker';
+  assert.deepEqual(steppedSize('more', p, { name: 't', way: 1, by: 0.5 }), { param: 't', value: 3.5, unit: 'mm', source: 'said', label: 'Wall thickness' });
+  for (const said of ['more', 'More.', 'even more', 'even thicker', 'make it even thicker', 'thicker', 'still too thin', "it's still too thin", 'okay, more please', 'even bigger']) assert.deepEqual(run(thicker, said), [3.6, 4.2], said);
+  for (const said of ['a bit more', 'A little more, please.', 'a little bit more', 'just a bit more', 'a bit thicker', 'still a bit too thin']) assert.deepEqual(run(thicker, said), [3.6, 4], said);
+  for (const said of ['a little less', 'a bit less', 'less', 'not that much', 'not quite that much']) assert.deepEqual(run(thicker, said), [3.6, 3.3], said);
+
+  assert.deepEqual(run('make the wall thinner', 'more', 'not that much'), [2.4, 1.8, 2.1]);
+  assert.deepEqual(run('make the wall thinner', 'a bit more', 'even thinner'), [2.4, 2.2, 2]);
+  assert.deepEqual(run(thicker, 'a little less', 'a little less', 'a bit more'), [3.6, 3.3, 3.1, 3.3], 'the way stays the same after going back');
+  assert.deepEqual(run('make it longer', 'even longer'), [192, 224]);
+  assert.deepEqual(run('make the wall 1 mm thicker', 'more'), [4, 5]);
+  assert.deepEqual(run('make the wall 4 mm', 'a bit more'), [4, 4.4]);
+  assert.deepEqual(run('make the length 161 mm', 'a bit more'), [161, 162], 'no more than the step before');
+  assert.deepEqual(run('make the corners rounder', 'even rounder'), [4.8, 5.6]);
+  assert.deepEqual(run('make the tilt angle bigger', 'more'), [36, 42]);
+  assert.deepEqual(run('make the slot wider', 'even wider'), [0.6, 0.7]);
+  assert.deepEqual(run('make the wall 0.25 inch', 'a little less'), [0.25, 0.18], 'the unit changed as well');
+
+  for (const said of ['even longer', 'even thinner', 'still too thick', 'still too short', 'even rounder', 'a bit more?', 'no more', 'much more', 'even less', 'a bit more on the left', 'zoom in a bit more',
+    'open it a bit more', 'one more', 'a bit', 'still', 'more holes']) assert.deepEqual(run(thicker, said), [3.6, null], said);
+  for (const said of ['more', 'a bit more', 'a little less']) assert.deepEqual(run('make the wall 2 mm', said), [2, null], `${said}: thinner than 2 mm, or thicker?`);
+  assert.deepEqual(run('make the wall 2 mm', 'even thinner'), [2, 1]);
+  assert.deepEqual(run('make the wall 2 mm', 'not that much'), [2, 2.5]);
+  assert.deepEqual(run('make the wall 2 mm thinner', 'even thinner'), [1, null], 'nothing would be left');
+  assert.deepEqual(run('there are 5 ribs', 'more'), [5, null], 'never a count');
+  assert.equal(steppedSize('more', p, { name: 'gone', way: 1, by: 1 }), null);
+  assert.equal(stepMade('make the wall 3 mm', { param: 't', value: 3, unit: 'mm' }, p.params.t, null), null, 'nothing changed');
 });
 
 test('a size corrected within the sentence counts as last said', () => {

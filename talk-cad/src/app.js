@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -161,8 +161,8 @@ let whichPiece = null; // the piece that question is about, or null for the whol
 let toSave = []; // the files asked for along with a change that Claude makes: the kind, the piece if only one, the words of that change, and the request that answered them
 let lastNamed = { name: null, of: null }; // the piece they named last, and the `s` it is in
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
-const CORRECTING = 20000; // ms in which "no, 4 mm" is about the size changed last
-let resized = null; // the one size the last sentence changed on the spot, and the model and undo step from then
+const CORRECTING = 20000; // ms in which "no, 4 mm" or "a bit more" is about the size changed last
+let resized = null; // the one size the last sentence changed on the spot, which way and by how much, and the model and undo step from then
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let removed = null; // the last of those, while it can be brought back, and what was known of it
 let adding = 0; // photos still being opened, which are asked about together
@@ -1483,10 +1483,10 @@ function resizesExample(text) {
   return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit(), longestSide(report)) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params) || sizeBefore(text, s.part, past));
 }
 
-// The line for "no, 4 mm" right after `last` was changed, or null, also when anything else has changed the model since.
+// The line for "no, 4 mm" or "a bit more" right after `last` was changed, or null, also when anything else has changed the model since.
 function correction(text, last) {
   if (!last || Date.now() - last.at > CORRECTING || last.step !== past.at(-1) || last.model !== modelNow()) return null;
-  return correctedSize(text, s.part, last.unit, last.name);
+  return (last.unit && correctedSize(text, s.part, last.unit, last.name)) || steppedSize(text, s.part, last);
 }
 
 function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered() } = {}) {
@@ -1571,7 +1571,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
 }
 
 // A plain change to known sizes happens on the spot, without waiting for Claude. Returns whether the words were one.
-// `last` is the size that the sentence before changed, which these words may correct.
+// `last` is the size that the sentence before changed, which these words may correct or go on with.
 // `clicked` is the step they point at, which "make this twice as big" is about then, and not the whole part.
 function changeNow(text, last, clicked) {
   if (turn && !canOvertake()) return false;
@@ -1605,7 +1605,8 @@ function changeNow(text, last, clicked) {
   const sized = corrected || before ? [corrected ?? before] : quickEdits(text, s.part, bareUnit(), s.ask.params);
   const lines = sized ?? guessesConfirmed(text, s.part);
   if (!lines) return false;
-  const next = sized && correctable(text, sized, corrected ? last.unit : bareUnit());
+  const step = sized?.length === 1 && stepMade(text, sized[0], s.part.params[sized[0].param], last);
+  const next = sized && correctable(text, sized, (corrected && last.unit) || bareUnit()); // null after "1 mm thicker", which "a bit more" can still go on with
 
   const dropped = turn?.repairing;
   makeWay();
@@ -1617,7 +1618,7 @@ function changeNow(text, last, clicked) {
   const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
   if (answered) settleAsk(answered.param);
   if (dropped) afterRepair();
-  if (next) resized = { ...next, at: Date.now(), step: past.at(-1), model: modelNow() };
+  if (step || next) resized = { ...step, ...next, at: Date.now(), step: past.at(-1), model: modelNow() };
   checkIfWanted();
   save();
   return true;

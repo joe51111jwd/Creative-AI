@@ -2772,6 +2772,63 @@ export function correctable(spoken, lines, fallbackUnit) {
   return { name, unit: sizes.length && unit ? unit : fallbackUnit };
 }
 
+// The short sentences that go on with the change made just before: "a bit more", "even longer", "still too thin".
+const GOES_ON = [
+  new RegExp(`^(?:(?:make (?:it|that) )?even |${A_BIT} )?(?<word>more|${WORD_FIRST}|${Object.keys(ROUNDER).join('|')})$`),
+  new RegExp(`^(?:(?:it|that)(?:'s| is) )?still${SOME} too (?<wrong>\\w+)$`),
+];
+// And those that take part of it back.
+const GOES_BACK = new RegExp(`^(?:(?:${A_BIT} )?(?<less>less)|not (?:quite )?(?:that|so) much)$`);
+
+// What such a sentence says, or null when it says anything else.
+function stepSaid(spoken) {
+  if (spoken.includes('?')) return null;
+  const sentence = bareSentence(words(withoutExtras(spoken)));
+  const back = GOES_BACK.exec(sentence)?.groups;
+  if (back) return { back: true, less: Boolean(back.less) };
+  return GOES_ON.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? null;
+}
+
+// Whether "longer" or "too short" asks to go on the way this size went, and is about its kind of size.
+function goesOn({ word, wrong }, [name, p, label], grows) {
+  if (word === 'more') return true;
+  if (Object.hasOwn(ROUNDER, word ?? '')) return ROUNDER[word] === grows && isRounding([name, p, label]);
+  const [up, down, said] = wrong ? [TOO_LITTLE, TOO_MUCH, wrong] : [GROWS, SHRINKS, word];
+  const kinds = grows ? up : down;
+  return Object.hasOwn(kinds, said) && (!kinds[said].length || kinds[said].some((k) => label.includes(k)));
+}
+
+// The step that `spoken` made when it gave this one line: the size, which way it went (1 or -1) and by how much, in mm or degrees.
+// `was` is the size before it, and `last` the step before. After "a little less" the way stays that of the step it took back from.
+// It is `unclear` when a size was made smaller by its number: "a bit more" after "make the wall 2 mm" may ask for a thicker wall.
+export function stepMade(spoken, line, was, last) {
+  const moved = toBase(line.value, line.unit) - toBase(was.value, was.unit);
+  if (Math.abs(moved) < 1e-6) return null;
+  const on = last?.name === line.param && stepSaid(spoken);
+  const { words: w, sizes } = readSizes(spoken);
+  const unclear = !on && moved < 0 && sizes.length > 0 && !w.some((t) => BY_SOME.has(t));
+  return { name: line.param, way: on ? last.way : Math.sign(moved), by: Math.abs(moved), unclear };
+}
+
+// The line for "a bit more", "even longer" or "a little less" right after the step `last`, or null. Going on takes the same step
+// again, or a small one after "a bit", and going back undoes half of it. It is never a count.
+export function steppedSize(spoken, part, { name, way, by, unclear }) {
+  const said = stepSaid(spoken);
+  const size = labelled(part).find(([param]) => param === name);
+  if (!said || !size || !Object.hasOwn(FINE_STEP, size[1].unit)) return null;
+  if (unclear && (said.less || said.word === 'more')) return null;
+  if (!said.back && !goesOn(said, size, way > 0)) return null;
+  const { value, unit } = size[1];
+  const step = by / (MM[unit] ?? 1);
+  if (said.back) {
+    const fine = FINE_STEP[unit];
+    const half = step / fine > 2 - 1e-6 ? Math.round(+(step / 2 / fine).toFixed(6)) * fine : step / 2;
+    return changedLine(size, value - way * half);
+  }
+  const small = said.bit ? Math.abs(someMore(value, unit, SOME_PERCENT.bit, way > 0) - value) : step;
+  return changedLine(size, value + way * Math.min(small, step)); // "a bit more" is never more than the step before
+}
+
 // "Yes, the length and the width are right", with nothing before or after it. A bare "that's right" names no size.
 const CONFIRMS = /^(?:(?:okay|ok|so|um|uh|and|now|actually|yes|yeah|yep) )*(?<both>both (?=the |its ))?(?<names>.+) (?:is|are(?: all)?) (?:(?:exactly|just) )?(?:right|correct)$/;
 // The names that stand for every size: "all the sizes", "the guesses", "every measurement".

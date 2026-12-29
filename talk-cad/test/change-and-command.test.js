@@ -86,6 +86,24 @@ test('"no, 4 mm" corrects the size just changed, as one undo step', async () => 
   await undone();
 });
 
+test('"a bit more" and "a little less" go on from the size just changed, one undo step each', async () => {
+  const asked = bench.asked.length;
+  await type('make the wall thicker');
+  await wallIs(3.6);
+  await type('a bit more');
+  await wallIs(4);
+  await until(() => document.querySelector('#said').textContent === 'Wall thickness is 4 mm.');
+  await type('a little less');
+  await wallIs(3.8);
+  await type('undo');
+  await wallIs(4);
+  await type('undo');
+  await wallIs(3.6);
+  await undone();
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, asked);
+});
+
 test('"put the length back to what it was" keeps the change made in between, as one undo step', async () => {
   const long = { ...part, params: { ...part.params, long: { value: 160, unit: 'mm', label: 'Overall length', source: 'said' } } };
   long.features = [{ ...part.features[0], shape: { kind: 'rect', w: 'long', h: 20 } }];

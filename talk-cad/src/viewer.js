@@ -2,12 +2,11 @@
 import * as T from '../vendor/three.js';
 import { boxAround, shiftBox, spreadOut } from './apart.js';
 import { inUnit } from './model.js';
+import { SHADES } from './shades.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
 const GLIDE = 450;
-// The fixed body has the first. The others are light enough for the dark edge lines on them.
-const SHADES = ['#cfd6dc', '#9fc3ea', '#a9d6ab', '#e9dc9c', '#e8b3b0', '#c6b3e6', '#93d3d0'];
 const HOLD = 20000; // how long the view stays the way the person turned it
 
 export function createViewer({ canvas, ruler, labels }) {
@@ -25,7 +24,7 @@ export function createViewer({ canvas, ruler, labels }) {
   controls.enableDamping = false;
   controls.zoomToCursor = true;
 
-  const steels = SHADES.map((color) => new T.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  const steels = SHADES.map(({ color }) => new T.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   const ink = new T.LineBasicMaterial({ color: '#0b1a45' });
   const chalk = new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 });
   const body = new T.Mesh(new T.BufferGeometry(), steels[0]);
@@ -255,13 +254,19 @@ export function createViewer({ canvas, ruler, labels }) {
     draw();
   }
 
-  // Gives each new group the shade that the fewest groups in view have, and of those the
-  // one that the fewest had before.
-  function pickShades(names) {
-    for (const name of names) {
+  // Gives each new group the shade the build report names. Where another group in view has kept
+  // that one, it gets the shade that the fewest in view have, and of those the one that the fewest had before.
+  function pickShades(groups) {
+    const names = groups.map((g) => g.name);
+    for (const { name, shade } of groups) {
       if (shadeOf.has(name)) continue;
       const uses = SHADES.map(() => 0);
       for (const [other, i] of shadeOf) uses[i] += names.includes(other) ? 1000 : 1;
+      const own = SHADES.findIndex((s) => s.name === shade?.name);
+      if (own >= 0 && uses[own] < 1000) {
+        shadeOf.set(name, own);
+        continue;
+      }
       const others = uses.slice(1);
       shadeOf.set(name, name ? others.indexOf(Math.min(...others)) + 1 : 0);
     }
@@ -291,7 +296,7 @@ export function createViewer({ canvas, ruler, labels }) {
     body.geometry = lining.geometry = geometry(out);
     body.material = out.groups ? steels : steels[0];
     if (out.groups) {
-      pickShades(out.groups.map((g) => g.name));
+      pickShades(out.groups);
       for (const { name, triangles: [start, count] } of out.groups) body.geometry.addGroup(start * 3, count * 3, shadeOf.get(name));
     }
     edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(out.lines, 3));

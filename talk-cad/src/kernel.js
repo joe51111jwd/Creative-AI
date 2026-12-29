@@ -2,6 +2,7 @@
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
 import { evaluate, paramsUsed, scopeOf } from './model.js';
+import { shadesOf } from './shades.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 // Sketch axes per normal: always X,Y / X,Z / Y,Z whichever way the step points.
@@ -1937,8 +1938,8 @@ export function createKernel(r) {
     }
   }
 
-  // Joins the [mesh, turn] pairs of each { name, list } into new arrays: the worker gives them away.
-  // `groups` says what is whose: { name, triangles: [start, count], lines: [start, count], box },
+  // Joins the [mesh, turn] pairs of each { name, shade, list } into new arrays: the worker gives them away.
+  // `groups` says what is whose: { name, shade, triangles: [start, count], lines: [start, count], box },
   // counted in whole triangles and in points of the edge lines, with the box where its joint has put it.
   function joinMeshes(parts) {
     const list = parts.flatMap((p) => p.list);
@@ -1951,7 +1952,7 @@ export function createKernel(r) {
       groups: [],
     };
     let [point, corner, line] = [0, 0, 0];
-    for (const { name, list } of parts) {
+    for (const { name, shade, list } of parts) {
       const [firstPoint, firstCorner, firstLine] = [point, corner, line];
       for (const [m, turn] of list) {
         putTurned(m.vertices, out.vertices, point, turn, turn?.shift);
@@ -1968,7 +1969,7 @@ export function createKernel(r) {
         box[0][k] = Math.min(box[0][k], out.vertices[i]);
         box[1][k] = Math.max(box[1][k], out.vertices[i]);
       }
-      out.groups.push({ name, triangles: [firstCorner / 3, (corner - firstCorner) / 3], lines: [firstLine / 3, (line - firstLine) / 3], box });
+      out.groups.push({ name, shade, triangles: [firstCorner / 3, (corner - firstCorner) / 3], lines: [firstLine / 3, (line - firstLine) / 3], box });
     }
     return out;
   }
@@ -2363,7 +2364,8 @@ export function createKernel(r) {
     for (const [, made] of full) {
       if (made.mesh?.key !== meshKey) made.mesh = { key: meshKey, ...meshGroup(made, tolerance, fine) };
     }
-    const mesh = joinMeshes(full.map(([name, made]) => ({ name, list: [...made.mesh.body, ...made.mesh.springs].map((m) => [m, turn.get(name)]) })));
+    const shades = shadesOf(part);
+    const mesh = joinMeshes(full.map(([name, made]) => ({ name, shade: shades.get(name), list: [...made.mesh.body, ...made.mesh.springs].map((m) => [m, turn.get(name)]) })));
     const box = boxAround(full.map(([group, made]) => movedBoxes(made, turn.get(group), tolerance * 3)));
     let pieces = 0;
     for (const [group, made] of groups) {

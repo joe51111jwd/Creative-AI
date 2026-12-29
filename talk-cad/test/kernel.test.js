@@ -4,6 +4,7 @@ import { _3DShape, importSTEP, makeBox, makeVertex, measureDistanceBetween, meas
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
 import { clone, longestSide, scaleGuesses } from '../src/model.js';
+import { shadesOf } from '../src/shades.js';
 
 const kernel = await loadKernel();
 const PI = Math.PI;
@@ -2038,6 +2039,39 @@ test('a group turns on its hinge as its own body', () => {
   const alone = hinged(90);
   alone.features.shift();
   boxIs(kernel.build(alone), [[-24, -5, 5], [-20, 5, 35]]);
+});
+
+test('the report tells which triangles and lines are whose, without gaps, and in which shade', () => {
+  const p = {
+    ...part([
+      block(60, 40, 20),
+      block(5, 5, 5, { id: 'knob', group: 'knob', off: true }),
+      block(60, 40, 6, { id: 'lid', group: 'lid', at: [0, 0, 20] }),
+      { id: 'lid_coil', type: 'spring', group: 'lid', at: [0, 0, 26], d: 8, wire: 1, h: 10, turns: 3 },
+      { id: 'coil', type: 'spring', at: [0, 0, -10], d: 8, wire: 1, h: 10, turns: 3 },
+    ]),
+    joints: [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 90 }],
+  };
+  const out = kernel.build(p, { later: true });
+  const shades = shadesOf(p);
+  assert.deepEqual(out.groups.map((g) => [g.name, g.shade]), [['', shades.get('')], ['lid', shades.get('lid')]]);
+  for (const kind of ['triangles', 'lines']) {
+    let at = 0;
+    for (const { [kind]: [start, count] } of out.groups) {
+      assert.equal(start, at);
+      assert.ok(count > 0);
+      at += count;
+    }
+    assert.equal(at * 3, out[kind].length);
+  }
+  // Standing open, all of the lid is above the hinge and all of the box below it.
+  const heights = ({ triangles: t, lines: l }) => [
+    [...out.triangles.slice(t[0] * 3, (t[0] + t[1]) * 3)].map((i) => out.vertices[i * 3 + 2]),
+    [...out.lines.slice(l[0] * 3, (l[0] + l[1]) * 3)].filter((v, i) => i % 3 === 2),
+  ];
+  const [box, lid] = out.groups.map(heights);
+  for (const list of box) assert.ok(list.every((z) => z < 20.001));
+  for (const list of lid) assert.ok(list.every((z) => z > 19.999));
 });
 
 test('each group is told apart in the mesh, with its own box where the joint puts it', () => {

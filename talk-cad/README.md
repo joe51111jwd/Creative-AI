@@ -128,6 +128,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/mount-check.js` | tells when a motor has no screw holes in the piece it is mounted on, with the cut to send |
 | `src/seat-check.js` | tells when a bought ball bearing or linear bearing sits loose in the hole that holds it |
 | `src/screw-check.js` | tells when a screw or its nut moves further or less per turn than the pitch of its thread, or the wrong way, and when the nut runs off the end of the screw |
+| `src/screw-reach.js` | tells when a bought screw ends in the first piece it goes through and does not reach the one behind it, and which length does |
 | `src/worm.js` | tells when a worm does not fit the wheel it is tied to: their pitch, distance, ratio, direction or place is wrong |
 | `src/glb.js` | writes a 3D file (GLB) in which the pieces move |
 | `src/three-mf.js` | writes a file for a printer (3MF) in which each piece is an object with its name and colour |

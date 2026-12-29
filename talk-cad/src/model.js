@@ -1175,7 +1175,7 @@ export function jointStop(j, value) {
   return Math.min(Math.max(near, j.min), j.max);
 }
 
-const axisVector = (name) => ['X', 'Y', 'Z'].map((l) => (name.slice(-1).toUpperCase() !== l ? 0 : name[0] === '-' ? -1 : 1));
+export const axisVector = (name) => ['X', 'Y', 'Z'].map((l) => (name.slice(-1).toUpperCase() !== l ? 0 : name[0] === '-' ? -1 : 1));
 
 // The axis of a joint as a unit vector: that of a letter such as "-X", or of a direction [x, y, z] of numbers or
 // expressions, of any length. Throws when a direction makes no sense.

@@ -22,6 +22,7 @@ import { evaluate, isBought, isFixed, isPlural, isSpring, jointAxis, limitFault,
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { patchesOf, sheetNet } from './organic.js';
 import { findPivots } from './pivot.js';
+import { findShortScrews } from './screw-reach.js';
 import { shadesOf } from './shades.js';
 import { findTightSlides } from './slide-fit.js';
 import { goesAroundClear, holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
@@ -11056,18 +11057,24 @@ export function createKernel(r) {
     return { id: null, level: 'warning', kind: 'floating', groups, floating: { groups, closest: a.group, nearest: b.group, gap }, text };
   }
 
-  // Finds the hinges that turn about a line outside their pieces, and those that nothing holds. The mesh on screen tells it, and a
-  // build that is looked over before it has one makes a coarse one. With a step that `failed`, what holds a piece may be missing.
-  function* findBadPivots(groups, part, failed) {
-    if (!part.joints?.length) return [];
+  // The groups with something in them, each with its meshes as modelled, those of its springs last. The mesh on screen tells enough,
+  // and a build that is looked over before it has one makes a coarse one.
+  function meshedPieces(groups, part) {
     const coarse = ({ solid }) => {
       const corners = meshOf(solid).triangles.flat();
       return { vertices: corners.flat(), triangles: corners.map((_, i) => i) };
     };
-    const pieces = [...groups].filter(([group, made]) => !part.aside?.includes(group) && (made.body?.solids.length || made.springs.length)).map(([group, made]) => {
+    return [...groups].filter(([group, made]) => !part.aside?.includes(group) && (made.body?.solids.length || made.springs.length)).map(([group, made]) => {
       const meshes = once(() => (made.mesh ? [...made.mesh.body, ...made.mesh.springs] : lumpsOf(made).map(coarse)));
       return { group, meshes, springs: () => (made.springs.length ? meshes().slice(-made.springs.length) : []) };
     });
+  }
+
+  // Finds the hinges that turn about a line outside their pieces, and those that nothing holds. With a step that `failed`,
+  // what holds a piece may be missing.
+  function* findBadPivots(groups, part, failed) {
+    if (!part.joints?.length) return [];
+    const pieces = meshedPieces(groups, part);
     const found = [];
     try {
       found.push(...yield* findPivots(part, pieces));
@@ -11077,6 +11084,17 @@ export function createKernel(r) {
       // the pieces cannot be meshed or compared, and the part itself is fine
     }
     return found;
+  }
+
+  // Finds the screws that end in the first piece they go through. With a step that `failed`, the next one may be missing.
+  function* findShort(groups, part, failed) {
+    if (failed) return [];
+    try {
+      const pieces = meshedPieces(groups, part).map(({ group, meshes, springs }) => ({ group, meshes: () => meshes().slice(0, meshes().length - springs().length) }));
+      return yield* findShortScrews(part, pieces);
+    } catch {
+      return []; // the pieces cannot be meshed, and the part itself is fine
+    }
   }
 
   // Finds the motors that are too weak for what their hinge carries, or turn less far than it. Weighing that is slow, so it is only done when there is such a motor.
@@ -12475,6 +12493,7 @@ export function createKernel(r) {
           ...yield* findLooseLetters(chains, groups),
           ...yield* findFloating(groups, part),
           ...yield* findBadPivots(groups, part, problems.some((p) => p.level === 'error')),
+          ...yield* findShort(groups, part, problems.some((p) => p.level === 'error')),
           ...yield* findNoRoom(groups, chains, told, part),
           ...yield* findWeak(part),
         ];

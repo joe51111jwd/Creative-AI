@@ -169,18 +169,22 @@ export const overAsked = (plain) => (/^(?:turn|flip) it (?:over|upside down)$/.t
 const FAR = '(?:(?:by )?#|a (?:little bit|bit|little)(?: more| further)?)'; // with # for an angle
 const TURN_ASKED = new RegExp(`^(?<verb>turn|rotate|spin|tilt)(?: (?:it|the (?:model|view|part)))?(?: (?<before>${FAR}))?(?: (?:(?:to the )?(?<side>left|right)|(?<rise>up|down)|(?<round>a?round)))?(?: (?<after>${FAR}))?$`);
 
+const WHOLE_TURN = /^(?:spin (?:it|the (?:model|view))|(?:rotate|turn) the (?:model|view))$/; // "turn it" may mean the part in their hands
+const BARE_ANGLES = [30, 45, 60, 90, 120, 180, 270, 360]; // what people mean as degrees without saying so
+
 // How far a whole sentence, in plain words, asks to turn the view on from where it is: "rotate it 90 degrees", "turn it a bit to the right",
-// "tilt it up" or "spin it around". In degrees, `around` the upright axis with the front going left, and `down` for the eye, which brings the front up.
+// "turn it 180", "tilt it up", "spin it around" or only "spin it". In degrees, `around` the upright axis with the front going left, and `down` for the eye, which brings the front up.
 // Null for anything else. "Turn it to the left" is here too, but viewAsked() takes it for the left side.
 export function turnAsked(plain) {
   const { words, sizes } = readSizes(tidy(plain));
-  const angle = sizes.find(({ unit }) => unit === 'deg');
+  const angle = sizes.find(({ unit, value }) => unit === 'deg' || (!unit && BARE_ANGLES.includes(value)));
   const said = TURN_ASKED.exec((angle ? [...words.slice(0, angle.from), '#', ...words.slice(angle.to)] : words).join(' '))?.groups;
   if (!said) return null;
   const { verb, before, side, rise, round, after } = said;
-  if ((before && after) || !(before || after || side || rise || round)) return null;
+  const whole = WHOLE_TURN.test(words.join(' '));
+  if ((before && after) || !(before || after || side || rise || round || whole)) return null;
   if (verb === 'tilt' && !rise) return null; // to a side it would lean over
-  const far = angle ? angle.value : before || after ? 15 : round ? 180 : 45;
+  const far = angle ? angle.value : before || after ? 15 : round || (whole && verb === 'spin') ? 180 : 45;
   if (rise) return { around: 0, down: rise === 'up' ? far : -far };
   return { around: side === 'left' ? far : -far, down: 0 };
 }

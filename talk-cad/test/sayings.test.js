@@ -820,7 +820,7 @@ test('a question about how far a piece goes is answered on the page, also on the
 test('a turn by some degrees turns the view, but not a crank, what the camera shows or what Claude asked about', () => {
   const crank = { part: partWith([body, { ...body, id: 'crank', group: 'crank' }], [{ ...joint, id: 'crank_hinge', group: 'crank', type: 'hinge', max: 360 }]), pieces: 2 };
   const { runs, splits, commandAfter } = appWith(crank);
-  const turns = ['rotate it 90 degrees', 'turn it a bit to the right', 'rotate left', 'tilt it up', 'spin it around'];
+  const turns = ['rotate it 90 degrees', 'turn it a bit to the right', 'rotate left', 'tilt it up', 'spin it around', 'turn it 180', 'spin it', 'rotate the model'];
   for (const words of turns) {
     assert.equal(runs(words), 'turnBy', words);
     assert.equal(commandsWith({ ...crank, live: true })(words), false, `${words}, in front of the camera`);
@@ -832,7 +832,7 @@ test('a turn by some degrees turns the view, but not a crank, what the camera sh
   assert.equal(runs('turn the model around'), 'turn other');
   assert.deepEqual(splits('turn it a bit to the right and make the wall 3 mm'), ['turn it a bit to the right', 'make the wall 3 mm']);
   // After a change "it" may be the piece that was changed.
-  assert.equal(commandAfter('make the wall 3 mm and rotate it 90 degrees'), null);
+  for (const words of ['rotate it 90 degrees', 'turn it 180', 'spin it']) assert.equal(commandAfter(`make the wall 3 mm and ${words}`), null, words);
   assert.deepEqual(commandAfter('make the wall 3 mm and rotate the view 90 degrees'), ['make the wall 3 mm', 'rotate the view 90 degrees']);
 });
 

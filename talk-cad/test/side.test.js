@@ -409,9 +409,12 @@ test('how far a sentence turns the view on', () => {
     ['Tilt it up.', 0, 45], ['Tilt it down a bit.', 0, -15], ['Spin it around.', -180, 0], ['Spin it round.', -180, 0],
     ['Okay, turn the model 30° to the left, please.', 30, 0], ['Rotate the view to the right by twenty degrees.', -20, 0], ['Turn the part a little bit more left.', 15, 0],
     ['Tilt the view 20 degrees down.', 0, -20], ['Turn right.', -45, 0], ['Rotate 90 degrees.', -90, 0], ['Turn the view to the left.', 45, 0],
+    ['Turn it 180.', -180, 0], ['Rotate it 90.', -90, 0], ['Turn it left 90.', 90, 0], ['Turn the model 45 to the left.', 45, 0], ['Rotate it by 270.', -270, 0], ['Spin it 360.', -360, 0], ['Tilt it up 30.', 0, 30],
+    ['Spin it.', -180, 0], ['Can you spin the model please?', -180, 0], ['Rotate the model.', -45, 0], ['Turn the model.', -45, 0], ['Spin it left.', 45, 0], ['Spin it a bit.', -15, 0],
   ]) assert.deepEqual(turnAsked(plainWords(sentence)), { around, down }, sentence);
   for (const sentence of [
-    'Turn the crank 90 degrees.', 'Rotate the lid a bit to the right.', 'Turn it.', 'Rotate the model.', 'Rotate it to 45 degrees.', 'Turn it 5 mm to the left.', 'Turn it a bit to the right 20 degrees.',
+    'Turn the crank 90 degrees.', 'Rotate the lid a bit to the right.', 'Turn it.', 'Rotate it.', 'Rotate it to 45 degrees.', 'Turn it 5 mm to the left.', 'Turn it a bit to the right 20 degrees.',
     'Tilt it to the left.', 'Tilt it 45 degrees.', 'Turn it over.', 'Turn it into a box.', 'Rotate the hole 90 degrees.', 'Right.', 'Turn it left and right.', 'It should rotate 90 degrees.',
+    'Turn the lid 180.', 'Spin the lid.', 'Turn it 5.', 'Turn it 90 mm.', 'Rotate it to 90.', 'Tilt it 45.', 'Tilt the model.', 'Turn the model red.', 'Spin.',
   ]) assert.equal(turnAsked(plainWords(sentence)), null, sentence);
 });

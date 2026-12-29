@@ -171,7 +171,7 @@ test('"zoom in" and "zoom out" change the size of the view and nothing else, wit
     assert.ok(Math.abs(now / times - 1) < 0.03, `${how}: ${now} times as large, not ${times}`);
     assert.equal(await seen(), LABELS.front, how);
   };
-  for (const [words, times] of [['Zoom in.', 1.5], ['Zoom out.', 1], ['Zoom in a bit.', 1.2], ['Zoom out a bit.', 1], ['Closer.', 1.5], ['Zoom in more.', 2.25]]) {
+  for (const [words, times] of [['Zoom in.', 1.5], ['Zoom out.', 1], ['Zoom in a bit.', 1.2], ['Zoom out a bit.', 1], ['Closer.', 1.5], ['Zoom in more.', 2.25], ['Zoom out a lot.', 2 / 3], ['Zoom in a lot.', 2.25], ['Zoom way out.', 2 / 3], ['Zoom way in.', 2.25]]) {
     await speak(words);
     await shows(times, words);
   }

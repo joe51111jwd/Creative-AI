@@ -1187,7 +1187,7 @@ function moveJoints(joints, places, name, where) {
 const turnView = (asked) => viewer.turn(viewFrom(asked, viewer.view));
 
 function zoomView(words) {
-  const step = /\ba (?:bit|little)\b/.test(words) ? 1.2 : 1.5;
+  const step = /\ba (?:bit|little)\b/.test(words) ? 1.2 : /\b(?:a lot|way)\b/.test(words) ? 1.5 ** 3 : 1.5;
   viewer.zoomBy(/\bout\b/.test(words) ? 1 / step : step);
 }
 
@@ -1487,7 +1487,7 @@ const COMMANDS = [
   [{ exec: (words, text) => piecesBrought(words, text, canReturn) }, onScreen((names) => returnPieces(allNamed(names), liftedNamed(names), names))],
   [{ exec: (words, text) => piecesBrought(words, text, (names) => removedBefore(names) !== null) }, onScreen((names) => returnNamed(names))],
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, movesView(turnView)],
-  [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, movesView((m) => zoomView(m[0]))],
+  [/^(?:zoom (?:way )?(?:in|out)|(?:zoom in )?(?:(?:a (?:little bit|bit|little|lot)|way) )?closer)(?: (?:(?:way )?(?:more|further)|a (?:little bit|bit|little|lot)(?: more)?))?$/, movesView((m) => zoomView(m[0]))],
   [{ exec: (words) => fitAsked(words) && words }, movesView(() => viewer.fit()), meansScreen],
   [{ exec: (words) => insideAsked(words, s.part.name) && words }, viewOnly(() => showInside(true)), (words) => !asksWhatsInside(words) || meansView()],
   [/^close the cut$/, viewOnly(() => showInside(false)), () => viewer.inside],

@@ -1034,6 +1034,28 @@ test.slow('a spring that cuts or intersects works on the body', () => {
   near(out.volume, wire, 0.03);
 });
 
+test('an intersect step that leaves nothing is skipped and reported', () => {
+  const rod = (id, more) => ({ id, type: 'extrude', depth: 5, shape: { kind: 'circle', d: 5 }, ...more });
+  const error = [{ id: 'i', level: 'error', text: 'it leaves nothing: it does not overlap the part' }];
+  for (const more of [{}, { group: 'arm' }]) {
+    const box = block(60, 40, 20, more);
+    const missed = rod('i', { op: 'intersect', at: [200, 0, 0], ...more });
+    let out = kernel.build(part([box, missed]));
+    near(out.volume, 48000);
+    assert.deepEqual(out.problems, error);
+    out = kernel.build(part([box, missed, { id: 'c', type: 'cylinder', at: [0, 0, 20], d: 5, h: 5, ...more }]));
+    near(out.volume, 48000 + PI * 2.5 ** 2 * 5);
+    assert.equal(out.pieces, 1);
+    assert.deepEqual(out.problems, error);
+    out = kernel.build(part([box, { ...missed, at: [[0, 0, 0], [200, 0, 0]] }]));
+    near(out.volume, 48000);
+    assert.deepEqual(out.problems, error);
+    out = kernel.build(part([box, { ...missed, at: [0, 0, 0] }]));
+    clean(out);
+    near(out.volume, PI * 2.5 ** 2 * 5);
+  }
+});
+
 test('steps after a spring change the body and keep the spring', () => {
   const steps = [{ ...coil, at: [0, 0, 1.5] }, block(20, 20, 2), { id: 'h', type: 'hole', at: [8, 8, 2], d: 2 }];
   const out = kernel.build(part(steps));

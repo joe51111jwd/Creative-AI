@@ -1132,7 +1132,11 @@ export function createKernel(r) {
       if (!body) return list.length === 1 ? list[0] : list.slice(1).reduce((a, t) => a.fuse(t), list[0]);
       return combine(body, list, 'fuse');
     }
-    if (op === 'intersect') return list.reduce((a, t) => a.intersect(t), body);
+    if (op === 'intersect') {
+      const shared = list.reduce((a, t) => a.intersect(t), body);
+      if (r.measureVolume(shared) < 1e-6) throw new Error('it leaves nothing: it does not overlap the part');
+      return shared;
+    }
     if (op !== 'cut') throw new Error(`unknown op "${op}"`);
     const before = r.measureVolume(body);
     let out = combine(body, list, 'cut');

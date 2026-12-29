@@ -551,6 +551,13 @@ export function createKernel(r) {
     return r.genericSweep(profile, helix, { frenet: true });
   }
 
+  function loftThrough(sections, f, at) {
+    const ax = axisOf(f.axis);
+    const { u, n } = SKETCH[ax.letter];
+    const [first, ...rest] = sections.map(({ d, h }) => d.sketchOnPlane(new r.Plane(add(at, ax.dir, h), u, n)));
+    return first.loftWith(rest, { ruled: f.ruled !== false });
+  }
+
   // One solid per position. `box` gives the outer box of the body so far.
   function tools(f, num, box, warn, early = EARLY) {
     if (f.type === 'tube') return [tubeSolid(f, num, warn)];
@@ -568,8 +575,7 @@ export function createKernel(r) {
         case 'loft': {
           const secs = f.sections ?? [];
           if (secs.length < 2) throw new Error('a loft needs at least 2 sections');
-          const [first, ...rest] = secs.map((s) => drawShape(s.shape, num).sketchOnPlane(new r.Plane(add(at, ax.dir, num(s.h)), frame.u, frame.n)));
-          return first.loftWith(rest, { ruled: f.ruled !== false });
+          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num), h: num(s.h) })), f, at);
         }
         case 'revolve': {
           const shape = Array.isArray(f.profile) ? { kind: 'path', points: f.profile } : { kind: 'path', ...f.profile };
@@ -937,18 +943,113 @@ export function createKernel(r) {
     });
   }
 
+  // Whether the space inside keeps its distance from every closed face.
+  const keepsWall = (body, out, space, isOpen, t) => sound(out) && r.measureVolume(space) > 1e-6
+    && body.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+
+  // Straight cones on one axis: how far each section moves in and along the axis
+  // so that the slanted walls on both sides of it are `t` thick.
+  function coneMoves(secs, t) {
+    const out = secs.slice(1).map((b, i) => { // the way out of the side after each section, as [across, along]
+      const [rise, grow] = [b.h - secs[i].h, b.rad - secs[i].rad];
+      return unit([Math.abs(rise), -grow * Math.sign(rise)]);
+    });
+    return secs.map((_, i) => {
+      const [a, b] = [out[i - 1], out[i]];
+      if (!a || !b) return { by: t / (a ?? b)[0], up: 0 };
+      const k = t / (1 + dot([...a, 0], [...b, 0]));
+      return { by: k * (a[0] + b[0]), up: -k * (a[1] + b[1]) };
+    });
+  }
+
+  // OpenCascade's shell breaks on a loft between circles and fails on many with
+  // more sections, so this lofts the space inside through sections moved inwards.
+  function carveLoft(body, step, at, t, num) {
+    const ax = axisOf(step.axis);
+    const isOpen = opening(body, step.hollow.open, true);
+    const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num) }));
+    const ends = [[secs[0], secs[1]], [secs.at(-1), secs.at(-2)]].map(([end, next]) => {
+      const level = dot(add(at, ax.dir, end.h), ax.dir);
+      const cap = body.faces.find((face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) > 0.999
+        && Math.abs(dot(face.center.toTuple(), ax.dir) - level) < 0.01);
+      return { h: end.h, way: Math.sign(next.h - end.h), cap };
+    });
+    const isCap = (face) => ends.some(({ cap }) => cap?.isSame(face));
+    if (ends.some(({ cap }) => !cap) || body.faces.some((face) => isOpen(face) && !isCap(face))) return null;
+    const [low, high] = body.boundingBox.bounds;
+    const { u, n, sign } = SKETCH[ax.letter];
+    const lids = ends.filter(({ cap }) => !isOpen(cap)).map(({ h, way }) => {
+      const middle = add(between(low, high), ax.dir, dot(add(at, between(low, high), -1), ax.dir) + h);
+      return r.drawCircle(dist(low, high)).sketchOnPlane(new r.Plane(middle, u, n)).extrude(t * way * ax.sign * sign);
+    });
+    const spaceFor = (moves) => {
+      const inner = secs.map(({ d, h }, i) => ({ d: inwards(d, moves[i].by), h: h + moves[i].up }));
+      const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
+      if (!upright || inner.some(({ d }) => !d)) return null;
+      return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at));
+    };
+    const result = (space) => {
+      const out = space && body.cut(space);
+      return out && keepsWall(body, out, space, isOpen, t) ? { out, space } : null;
+    };
+    if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
+    const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
+    if (!level(t)) return null;
+    // Sides in one plane, joined into one face, often let the shell work after all.
+    try {
+      const joined = body.simplify();
+      const out = hollow(joined, step.hollow, num, true);
+      const space = joined.cut(out);
+      if (keepsWall(joined, out, space, opening(joined, step.hollow.open, true), t)) return { out, space };
+    } catch {
+      // move the sections instead
+    }
+    // Moved level, a slanted wall gets thinner than asked: move them further to make up for it.
+    const sides = body.faces.filter((face) => !isCap(face));
+    let by = t;
+    let space = level(by);
+    for (let i = 0; i < 4 && space && r.measureVolume(space) > 1e-6; i++) {
+      const gap = Math.min(...sides.map((face) => r.measureDistanceBetween(face, space)));
+      if (!(gap > TOL) || gap > t - TOL) break;
+      by *= t / gap;
+      space = level(by);
+    }
+    return result(space);
+  }
+
+  const coaxial = ({ type, ruled, sections }) => type === 'loft' && ruled !== false
+    && sections.every(({ shape }) => shape.kind === 'circle' && !shape.band && !shape.also && !shape.holes)
+    && new Set(sections.map(({ shape }) => JSON.stringify([shape.c ?? [0, 0], shape.angle ?? 0]))).size === 1;
+
   // A wall that is too thick can come back solid, broken or inside out instead
-  // of failing, so check that the space inside keeps its distance.
-  function carve(body, f, num) {
+  // of failing, so check the result. `at` is where the step puts this body.
+  function carve(body, step, at, num) {
+    const f = step.hollow;
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
+    if (step.type === 'loft') {
+      if (!body.faces.some(opening(body, f.open, true))) throw new Error('no flat face to open on that side');
+      if (!coaxial(step)) {
+        try {
+          return carveShell(body, f, t, num);
+        } catch {
+          // the space inside is lofted instead
+        }
+      }
+      const made = carveLoft(body, step, at, t, num);
+      if (!made) throw new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
+      return made;
+    }
+    return carveShell(body, f, t, num);
+  }
+
+  function carveShell(body, f, t, num) {
     const corners = roundedCorners(body, opening(body, f.open, true), t);
     const full = corners.reduce((acc, { fill }) => acc.fuse(fill), body);
     let out = hollow(full, f, num, true);
     const isOpen = opening(full, f.open, true);
     let space = full.cut(out);
-    let fits = sound(out) && r.measureVolume(space) > 1e-6
-      && full.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+    let fits = keepsWall(full, out, space, isOpen, t);
     if (fits && corners.length) {
       space = corners.reduce((acc, { wall }) => (wall ? acc.cut(wall) : acc), space);
       out = body.cut(space);
@@ -968,7 +1069,7 @@ export function createKernel(r) {
     const out = soft.map(({ solid: s, used }, i) => {
       try {
         // Whether the wall fits is far quicker to tell without the rounding.
-        const plain = carve(sharp[i], f.hollow, num);
+        const plain = carve(sharp[i], f, points(f.at, num)[i], num);
         if (s === sharp[i]) return plain.out;
         // Rounded edges cannot shrink by their radius or more, but then the space
         // inside the unrounded solid leaves walls that are thick enough.

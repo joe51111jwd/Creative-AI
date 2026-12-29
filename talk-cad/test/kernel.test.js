@@ -507,6 +507,78 @@ test('cylinder, revolve and loft can be hollow too', () => {
   assert.ok(out.volume > 500 && out.volume < 1000, `loft: ${out.volume}`);
 });
 
+// The volume inside straight cones through [height, radius] points.
+const cones = (pts) => pts.slice(1).reduce((sum, [h, b], i) => sum + (PI / 3) * (h - pts[i][0]) * (pts[i][1] ** 2 + pts[i][1] * b + b ** 2), 0);
+const loftOf = (list, more = {}) => ({ id: 'l', type: 'loft', sections: list.map(([h, a, b]) => ({ h, shape: b ? { kind: 'rect', w: a, h: b } : { kind: 'circle', d: a } })), ...more });
+const hollowLoft = (list, open, more = {}, t = 2) => kernel.build(part([loftOf(list, { hollow: { t, open: [open] }, ...more })]));
+
+test('a loft between circles can be hollow, open at either end', () => {
+  const inset = 2 * Math.hypot(1, 5 / 20); // 2 mm square to the slope, measured level
+  const inner = (h) => 20 - h / 4 - inset;
+  const solid = cones([[0, 20], [20, 15]]);
+  for (const [open, from, to] of [['-Z', 0, 18], ['+Z', 2, 20]]) {
+    const out = hollowLoft([[0, 40], [20, 30]], open);
+    clean(out);
+    boxIs(out, [[-20, -20, 0], [20, 20, 20]]);
+    near(out.volume, solid - cones([[from, inner(from)], [to, inner(to)]]), 1e-3);
+  }
+  for (const [axis, open] of [['+X', '+X'], ['-Y', '+Y'], ['-Z', '-Z']]) {
+    const out = hollowLoft([[0, 40], [20, 30]], open, { axis, at: [[3, 4, 5], [103, 104, 105]] });
+    assert.ok(out.problems.every((p) => p.id === null), JSON.stringify(out.problems)); // only that the two are apart
+    const [from, to] = axis === open ? [2, 20] : [0, 18];
+    near(out.volume, 2 * (solid - cones([[from, inner(from)], [to, inner(to)]])), 1e-3);
+  }
+});
+
+test('a loft without a flat face on the open side stays solid and says so', () => {
+  const out = hollowLoft([[0, 40], [20, 30]], '+X');
+  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: no flat face to open on that side']);
+});
+
+test('a funnel and a bottle keep an even wall past a steep shoulder', () => {
+  for (const list of [[[0, 60], [20, 14], [40, 12]], [[0, 60], [40, 60], [45, 20], [60, 20]]]) {
+    const solid = cones(list.map(([h, d]) => [h, d / 2]));
+    const out = hollowLoft(list, '-Z');
+    clean(out);
+    const area = list.slice(1).reduce((sum, [h, d], i) => sum + (PI * (d + list[i][1]) / 2) * Math.hypot(h - list[i][0], (d - list[i][1]) / 2), 0);
+    assert.ok(out.volume < area * 2 + 400 && out.volume > area * 1.8, `${out.volume} of ${solid}, sides ${area}`);
+  }
+});
+
+test('a loft through three sections can be hollow, open at either end', () => {
+  const list = [[0, 60, 40], [10, 50, 35], [20, 30, 30]];
+  for (const [open, z] of [['-Z', 5], ['+Z', 5]]) {
+    const out = hollowLoft(list, open);
+    clean(out);
+    boxIs(out, [[-30, -20, 0], [30, 20, 20]]);
+    assert.ok(out.volume > 7500 && out.volume < 11500, `${open}: ${out.volume}`);
+    // What a thin rod meets on its way through is two walls.
+    for (const [axis, at, slope] of [['+X', [-40, 0, z], 0.5], ['+Y', [0, -40, z], 0.25]]) {
+      const met = kernel.build(part([loftOf(list, { hollow: { t: 2, open: [open] } }), { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.02, h: 80 }]));
+      near(met.volume / (PI * 0.01 ** 2), 4 * Math.hypot(1, slope), 0.01);
+    }
+  }
+  // Sides that bend both ways, which the kernel's own shell cannot do.
+  for (const open of ['-Z', '+Z']) {
+    const out = hollowLoft([[0, 60, 40], [10, 50, 38], [20, 30, 30]], open);
+    clean(out);
+    assert.ok(out.volume < 17000, `${open}: ${out.volume}`);
+  }
+});
+
+test('a loft between two rectangles keeps its walls, and one without room stays solid', () => {
+  const two = hollowLoft([[0, 60, 40], [20, 40, 30]], '-Z');
+  clean(two);
+  near(two.volume, 8812.1356);
+  for (const list of [[[0, 40], [20, 30]], [[0, 60, 40], [10, 50, 35], [20, 30, 30]]]) {
+    for (const open of ['-Z', '+Z']) {
+      const out = hollowLoft(list, open, {}, 16);
+      assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a wall of 16 mm does not fit']);
+      near(out.volume, kernel.build(part([loftOf(list)])).volume);
+    }
+  }
+});
+
 test('a rounded body can be hollow, with walls thinner or thicker than its radius', () => {
   const solid = kernel.build(part([block(40, 30, 20, { round: { r: 3, edges: [{ dir: 'Z' }, { face: '+Z' }] } })])).volume;
   for (const t of [1, 2, 3, 4]) {

@@ -1584,10 +1584,58 @@ for (const [name, { f, r, corners }] of Object.entries(roundedArms)) {
 
 test('a rounded corner on the open side does not let through a wall that is too thick', () => {
   const nearlyHalfRound = { kind: 'rect', w: 30, h: 60, r: 15 };
-  for (const [shape, t] of [[mainArm, 13], [mainArm, 20], [mainArm, 40], [roundedArms['a rounded rectangle'].f.shape, 18], [nearlyHalfRound, 2]]) {
+  for (const [shape, t] of [[mainArm, 18], [mainArm, 20], [mainArm, 40], [roundedArms['a rounded rectangle'].f.shape, 18], [nearlyHalfRound, 2]]) {
     const out = kernel.build(part([armOf(shape, { hollow: { t, open: ['-Z'] } })]));
     assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
     near(out.volume, kernel.build(part([armOf(shape)])).volume);
+  }
+});
+
+test('a thick wall that still fits beside a rounded corner on the open side is made', () => {
+  const f = armOf(mainArm, { hollow: { t: 13, open: ['-Z'] } });
+  clean(kernel.build(part([f])));
+  // Both long sides, and the top, which slopes by 12 mm over 166.
+  for (const [axis, at, met] of [['+Y', [-50, -1, 30], 26], ['+Z', [-50, 18, 0], 13 * Math.hypot(1, 12 / 166)]]) {
+    const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.02, h: 100 };
+    near(kernel.build(part([f, rod])).volume, met * PI * 0.01 ** 2, 0.01);
+  }
+});
+
+// Remote controls and cases for glasses: the flat side on top runs smoothly into round sides, without an edge.
+const slotBody = (more = {}) => ({ id: 'case', type: 'extrude', axis: '+X', depth: 60, shape: { kind: 'slot', len: 40, w: 20 }, ...more });
+const freeEnd = outline([-10, 10], [10, 10], { curve: [[17, 7], [20, 0], [17, -7], [10, -10]], smooth: true }, [-10, -10], { arc: [-10, 10], via: [-20, 0] });
+
+for (const [name, open, more] of [
+  ['along X, open on top', '+Z', {}],
+  ['along Y, open underneath', '-Z', { axis: '+Y' }],
+  ['with a free curve on one side', '+Z', { shape: freeEnd }],
+]) {
+  test(`a body whose open flat side runs smoothly into round sides can be hollow: ${name}`, () => {
+    const f = slotBody(more);
+    const solid = kernel.build(part([f]));
+    const hollow = { t: 2, open: [open] };
+    const [along, across] = f.axis === '+X' ? [0, 1] : [1, 0];
+    const at = (k, from, middle) => [0, 1, 2].map((i) => (i === k ? from : i === along ? middle : 0));
+    for (const steps of [[{ ...f, hollow }], [f, { id: 's', type: 'shell', ...hollow }]]) {
+      const out = kernel.build(part(steps));
+      clean(out);
+      assert.equal(out.pieces, 1);
+      boxIs(out, solid.box);
+      assert.ok(out.volume < solid.volume * 0.4, `${out.volume} of ${solid.volume}`);
+      // Rods through both ends, both round sides, and only the closed flat side.
+      for (const [k, middle, met] of [[along, 0, 4], [across, 30, 4], [2, 30, 2]]) {
+        const rod = { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${'XYZ'[k]}`, at: at(k, -50, middle), d: 0.02, h: 200 };
+        near(kernel.build(part([...steps, rod])).volume, met * PI * 0.01 ** 2, 0.03);
+      }
+    }
+  });
+}
+
+test('a slot-shaped body stays solid when its wall is too thick or would close the open side', () => {
+  for (const [t, shape] of [[11, { kind: 'slot', len: 40, w: 20 }], [2, { kind: 'slot', len: 23, w: 20 }]]) {
+    const out = kernel.build(part([slotBody({ shape, hollow: { t, open: ['+Z'] } })]));
+    assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
+    near(out.volume, kernel.build(part([slotBody({ shape })])).volume);
   }
 });
 

@@ -2487,6 +2487,22 @@ export function createKernel(r) {
     return body.faces.some((face) => face.geomType !== 'PLANE' && isOpen(face));
   }
 
+  // Whether a flat side to open runs into a round one without an edge between them.
+  function opensSmoothly(body, sides) {
+    const isOpen = opening(body, sides);
+    const round = body.faces.filter((face) => face.geomType !== 'PLANE' && !isOpen(face)).map((face) => ({ face, edges: face.edges }));
+    return body.faces.some((face) => face.geomType === 'PLANE' && isOpen(face) && face.edges.some((e) => (
+      round.some((o) => o.edges.some((x) => x.isSame(e)) && tangent(face, o.face, e.pointAt(0.5)))
+    )));
+  }
+
+  // Whether every flat side to open has a real opening in `out`, and not just a slit or none at all.
+  const opensAll = (body, out, sides, t) => sides.every((side) => {
+    const flat = body.faces.filter(opening(body, nameOf(side))).filter((face) => face.geomType === 'PLANE');
+    const area = (faces) => faces.reduce((sum, face) => sum + r.measureArea(face), 0);
+    return !flat.length || area(flat) - area(insideOf(body, out, flat).rims) > t * t;
+  });
+
   const nameOf = ({ letter, sign }) => `${sign < 0 ? '-' : '+'}${letter}`;
 
   // Whether an outline is one smooth curve all round, like a circle or an ellipse, which is drawn as two halves.
@@ -2559,8 +2575,9 @@ export function createKernel(r) {
   }
 
   // Whether OpenCascade's shell often fails on an extrude: to open a side that is a smooth
-  // curve, or where the faces of two outlines meet at a slant, in a point or in one plane.
-  const needsOutline = (body, step, sides) => trimmedWithin(step) || opensCurved(body, sides);
+  // curve or runs smoothly into one, or where the faces of two outlines meet at a slant, in a
+  // point or in one plane.
+  const needsOutline = (body, step, sides) => trimmedWithin(step) || opensCurved(body, sides) || opensSmoothly(body, sides);
 
   // An outline run straight out through the open sides it reaches, and then moved inwards.
   // `o` is where it is drawn and `ends` how far the body goes from there along its axis.
@@ -2619,7 +2636,7 @@ export function createKernel(r) {
     const space = body.intersect(second ? cutTo(full, second, within, num) : full);
     if (!(volumeOf(space) > 1e-6)) return null;
     const out = body.cut(space);
-    if (!sound(out)) return null;
+    if (!sound(out) || !opensAll(body, out, sides, t)) return null;
     const isOpen = opening(body, step.hollow.open);
     const parts = insideOf(body, out, body.faces.filter(isOpen));
     return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space } : null;

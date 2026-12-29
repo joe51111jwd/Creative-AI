@@ -604,6 +604,51 @@ test('sizes as people say them are read and applied at once', () => {
   assert.deepEqual(readSizes('one and three sixteenths of an inch').sizes.map((x) => x.value), [1.1875]);
 });
 
+test('a fraction said after millimetres or centimetres belongs to the size', () => {
+  const read = (said) => readSizes(said).sizes.map((x) => [x.value, x.unit]);
+  const spellings = { mm: ['mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres', 'mil', 'mils'], cm: ['cm', 'centimeter', 'centimeters', 'centimetre', 'centimetres'] };
+  for (const [unit, all] of Object.entries(spellings)) {
+    for (const word of all) {
+      assert.deepEqual(read(`a ${word}`), [[1, unit]], word);
+      assert.deepEqual(read(`the wall is a ${word} and a half`), [[1.5, unit]], word);
+      assert.deepEqual(read(`two ${word} and a half`), [[2.5, unit]], word);
+    }
+  }
+  const cases = [
+    ['2 mm and 3 quarters', [[2.75, 'mm']]],
+    ['2 mm and 1/2', [[2.5, 'mm']]],
+    ['2 mm and half a millimetre', [[2.5, 'mm']]],
+    ['a millimetre and a half in diameter', [[1.5, 'mm']]],
+    ['an inch and a half', [[1.5, 'in']]],
+    ['2 inches and 3 eighths', [[2.375, 'in']]],
+    ['2 mm and 3 mm', [[2, 'mm'], [3, 'mm']]],
+    ['2 mm and 0.5 mm', [[2, 'mm'], [0.5, 'mm']]],
+    ['2 mm and half an inch', [[2, 'mm'], [0.5, 'in']]],
+    ['2 mm and half the width', [[2, 'mm'], [0.5, null]]],
+    ['2 mm and a quarter of the width', [[2, 'mm'], [0.25, null]]],
+    ['2 mm and half a turn', [[2, 'mm'], [0.5, null]]],
+    ['two metres and a half', [[200, 'cm'], [0.5, null]]],
+    ['two degrees and a half', [[2, 'deg'], [0.5, null]]],
+  ];
+  for (const [said, sizes] of cases) assert.deepEqual(read(said), sizes, said);
+
+  const p = withParams({ t: { label: 'Wall thickness', value: 2, unit: 'mm', source: 'guess' }, w: { label: 'Overall width', value: 40, unit: 'mm', source: 'guess' } });
+  const edits = (said) => quickEdits(said, p)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  for (const [said, ...lines] of [
+    ['the wall is a millimetre and a half', ['t', 1.5, 'mm']],
+    ['make the wall a millimetre and a half thick', ['t', 1.5, 'mm']],
+    ['make the wall a millimetre', ['t', 1, 'mm']],
+    ['make the wall a millimetre thicker', ['t', 3, 'mm']],
+    ['the wall is a millimetre and a half and the width is five centimetres and a half', ['t', 1.5, 'mm'], ['w', 5.5, 'cm']],
+    ['the wall is a millimetre and a half, the width is 50 mm', ['t', 1.5, 'mm'], ['w', 50, 'mm']],
+  ]) assert.deepEqual(edits(said), lines, said);
+  for (const said of [
+    'make the wall 2 mm and half the width', 'make the wall a millimetre or two', 'make the wall a millimetre or two thicker',
+    'make the wall a tenth of a millimetre', 'make the wall two tenths of a millimetre', 'make the wall a tenth of a millimetre thicker', 'make the wall a fraction of a millimetre thicker',
+    'make the wall a thousandth of a millimetre', 'make the wall quarter of a millimetre',
+  ]) assert.equal(edits(said), null, said);
+});
+
 test('other words around such sizes still go to Claude', () => {
   const p = withParams({ t: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'guess' } });
   for (const said of ['a hundred percent', 'a hundred thousand', 'a quarter of the width', 'half of a hundred', 'point twenty five', 'a hundred by point five', 'a bit']) {

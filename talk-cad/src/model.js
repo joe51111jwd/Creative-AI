@@ -934,6 +934,8 @@ const SCALES = { hundred: 100, thousand: 1000 };
 const DENOM = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4, fourth: 4, fourths: 4, eighth: 8, eighths: 8, sixteenth: 16, sixteenths: 16, 'thirty-second': 32, 'thirty-seconds': 32 };
 const UNIT_WORDS = { mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm', mil: 'mm', mils: 'mm', cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm', in: 'in', inch: 'in', inches: 'in', '"': 'in', m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm', ft: 'ft', foot: 'ft', feet: 'ft', thou: 'thou', deg: 'deg', degree: 'deg', degrees: 'deg', '°': 'deg' };
 
+const isMetric = (t) => Object.hasOwn(UNIT_WORDS, t ?? '') && (UNIT_WORDS[t] === 'mm' || UNIT_WORDS[t] === 'cm');
+
 function words(text) {
   return text
     .toLowerCase()
@@ -1009,7 +1011,7 @@ function readNumber(w, i) {
   if (value === null) {
     if (w[start] === 'half') return { value: 0.5, next: w[start + 1] === 'an' || w[start + 1] === 'a' ? start + 2 : skipOf(w, start + 1) };
     if ((w[start] === 'a' || w[start] === 'an') && Object.hasOwn(DENOM, w[start + 1] ?? '')) return { value: 1 / DENOM[w[start + 1]], next: skipOf(w, start + 2) };
-    if ((w[start] === 'an' || w[start] === 'a') && (w[start + 1] === 'inch' || w[start + 1] === 'thou')) return { value: 1, next: start + 1 };
+    if ((w[start] === 'an' || w[start] === 'a') && (w[start + 1] === 'inch' || w[start + 1] === 'thou' || isMetric(w[start + 1]))) return { value: 1, next: start + 1 };
     return null;
   }
   // "three eighths", then "two and three quarters", "2 1/2"
@@ -1020,6 +1022,16 @@ function readNumber(w, i) {
     if (more && more.value < 1) return { value: value + more.value, next: more.next };
   }
   return { value, next: i };
+}
+
+// The end of a fraction said after "2 mm and", which ends before w[to], or null when it is not a part of that size:
+// "half the width", "a quarter of the depth", "half a turn", "a half times", "half an inch", "0.5".
+const OF_ELSE = new Set(['the', 'of', 'as', 'its', 'my', 'your', 'their', 'this', 'that', 'these', 'those', 'times', 'percent']);
+function fractionEnd(w, from, to, unit) {
+  const said = w.slice(from, to);
+  if (!said.some((t) => Object.hasOwn(DENOM, t) || t.includes('/')) || OF_ELSE.has(w[to])) return null;
+  if (Object.hasOwn(UNIT_WORDS, w[to] ?? '') && !inKind(w, to)) return UNIT_WORDS[w[to]] === unit ? to + 1 : null;
+  return /^an?$/.test(said.at(-1)) ? null : to;
 }
 
 // Every number in a phrase, with its unit when one was spoken.
@@ -1035,6 +1047,7 @@ export function readSizes(text) {
     let { value, next } = n;
     let unit = null;
     if (Object.hasOwn(UNIT_WORDS, w[next] ?? '')) {
+      const metric = isMetric(w[next]);
       unit = UNIT_WORDS[w[next++]];
       // A size is never stored in metres, feet or thousandths of an inch.
       if (unit === 'm') {
@@ -1057,6 +1070,14 @@ export function readSizes(text) {
           value += more.value;
           next = more.next;
           if (UNIT_WORDS[w[next]] === 'in' && !inKind(w, next)) next++;
+        }
+      } else if (metric && w[next] === 'and') {
+        // "a millimetre and a half", "2 cm and 3 quarters"
+        const more = readNumber(w, next + 1);
+        const end = more && more.value < 1 ? fractionEnd(w, next + 1, more.next, unit) : null;
+        if (end !== null) {
+          value += more.value;
+          next = end;
         }
       } else if (unit === 'thou') {
         value = +(value / 1000).toFixed(9);

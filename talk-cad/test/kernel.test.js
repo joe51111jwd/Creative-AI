@@ -656,13 +656,13 @@ test('hollow on a cut, and round on an intersect, are reported and left out', ()
   }
 });
 
-const ball = { id: 'ball', type: 'sphere', d: 16 };
+const plainBall = { id: 'ball', type: 'sphere', d: 16 };
 const stem = (more) => ({ id: 'stem', type: 'cylinder', axis: '+Z', at: [2, 0, 0], d: 6, h: 25, ...more });
 const stepProblems = (out) => out.problems.filter((p) => p.id).map((p) => [p.id, p.level, p.text]);
 
 test('a step blends softly into the body it joins', () => {
-  const sharp = kernel.build(part([ball, stem()]));
-  const soft = kernel.build(part([ball, stem({ blend: 'soft' })], { soft: { value: 1.5, unit: 'mm' } }));
+  const sharp = kernel.build(part([plainBall, stem()]));
+  const soft = kernel.build(part([plainBall, stem({ blend: 'soft' })], { soft: { value: 1.5, unit: 'mm' } }));
   clean(soft);
   assert.equal(soft.pieces, 1);
   assert.ok(soft.volume > sharp.volume + 1 && soft.volume < sharp.volume * 1.1, `${soft.volume} after ${sharp.volume}`);
@@ -689,7 +689,7 @@ test.slow('every kind of step that adds a solid can blend, also tilted', () => {
 test('a sweep that starts inside a ball or a block blends softly into it', () => {
   const ellipse = (w, h) => ({ kind: 'ellipse', w, h });
   const handle = { id: 'handle', type: 'sweep', path: [[0, 0, 0], [0, 0, 20], [8, 0, 38]], sections: [{ t: 0, shape: ellipse(10, 6) }, { t: 1, shape: ellipse(6, 4) }] };
-  for (const body of [{ ...ball, d: 24 }, block(40, 30, 10, { at: [0, 0, -5] })]) {
+  for (const body of [{ ...plainBall, d: 24 }, block(40, 30, 10, { at: [0, 0, -5] })]) {
     const [sharp, soft, less] = [undefined, 3, 50].map((blend) => kernel.build(part([body, { ...handle, blend }])));
     clean(soft);
     assert.equal(soft.pieces, 1, body.type);
@@ -774,10 +774,10 @@ test('a blend that does not fit is made smaller, or else left sharp, with one wa
 test('a blend with nothing to blend into, or on a cut, is reported', () => {
   const nothing = /^there was nothing to blend into/;
   for (const [steps, id, text] of [
-    [[{ ...ball, blend: 1 }], 'ball', nothing],
-    [[ball, stem({ at: [30, 0, 0], blend: 1 })], 'stem', nothing],
-    [[ball, stem({ group: 'other', blend: 1 })], 'stem', nothing],
-    [[ball, stem({ op: 'cut', blend: 1 })], 'stem', /^"blend" was left out/],
+    [[{ ...plainBall, blend: 1 }], 'ball', nothing],
+    [[plainBall, stem({ at: [30, 0, 0], blend: 1 })], 'stem', nothing],
+    [[plainBall, stem({ group: 'other', blend: 1 })], 'stem', nothing],
+    [[plainBall, stem({ op: 'cut', blend: 1 })], 'stem', /^"blend" was left out/],
   ]) {
     const out = kernel.build(part(steps));
     const own = stepProblems(out).filter((p) => p[0] === id && /blend/.test(p[2]));
@@ -1091,6 +1091,160 @@ test('a part inside a hollow ball is reported only when it comes out through the
 const cones = (pts) => pts.slice(1).reduce((sum, [h, b], i) => sum + (PI / 3) * (h - pts[i][0]) * (pts[i][1] ** 2 + pts[i][1] * b + b ** 2), 0);
 const loftOf = (list, more = {}) => ({ id: 'l', type: 'loft', sections: list.map(([h, a, b]) => ({ h, shape: b ? { kind: 'rect', w: a, h: b } : { kind: 'circle', d: a } })), ...more });
 const hollowLoft = (list, open, more = {}, t = 2) => kernel.build(part([loftOf(list, { hollow: { t, open: [open] }, ...more })]));
+
+// Bodies that close in a point on their axis, 2 mm thick and open below unless told otherwise.
+const hollowTurn = (profile, more = {}) => kernel.build(part([{ id: 'a', type: 'revolve', profile, hollow: { t: 2, open: ['-Z'] }, ...more }]));
+const dome = { start: [0, 0], to: [[20, 0], { arc: [0, 20], via: [14.142, 14.142] }] };
+const shallowCone = [[0, 0], [20, 0], [20, 20], [0, 30]];
+const domeWall = ((2 * PI) / 3) * (20 ** 3 - 18 ** 3);
+
+test('a dome can be hollow', () => {
+  const out = hollowTurn(dome);
+  clean(out);
+  near(out.volume, domeWall, 1e-3);
+  const exact = hollowTurn({ start: [0, 0], to: [[20, 0], { arc: [0, 20], via: [Math.sqrt(200), Math.sqrt(200)] }] });
+  clean(exact);
+  near(exact.volume, domeWall, 1e-4);
+  boxIs(out, [[-20, -20, 0], [20, 20, 20]]);
+});
+
+test.slow('a dome can be hollow on every axis and anywhere', () => {
+  for (const [axis, open] of [['+X', '-X'], ['-X', '+X'], ['+Y', '-Y'], ['-Y', '+Y'], ['-Z', '+Z']]) {
+    const moved = hollowTurn(dome, { axis, at: [3, 4, 5], hollow: { t: 2, open: [open] } });
+    clean(moved);
+    near(moved.volume, domeWall, 1e-3);
+  }
+});
+
+// The middle of an arc is given in rounded numbers, so it meets its neighbours not quite smoothly.
+const ballWall = (r, t) => ((2 * PI) / 3) * (r ** 3 - (r - t) ** 3);
+const domeOf = (r, digits) => ({ start: [0, 0], to: [[r, 0], { arc: [0, r], via: [r, r].map((v) => +(v * Math.SQRT1_2).toFixed(digits)) }] });
+
+test('a dome in rounded numbers can have a thin wall', () => {
+  for (const [r, t] of [[20, 1], [50, 2]]) {
+    const out = hollowTurn(domeOf(r, 3), { hollow: { t, open: ['-Z'] } });
+    clean(out);
+    near(out.volume, ballWall(r, t), 1e-3);
+  }
+});
+
+test('a cylinder with a round end can have a thin wall', () => {
+  for (const [r, h, via] of [[20, 30, [14.142, 44.142]], [41, 12, [28.991, 40.991]]]) {
+    const out = hollowTurn({ start: [0, 0], to: [[r, 0], [r, h], { arc: [0, h + r], via }] }, { hollow: { t: 1, open: ['-Z'] } });
+    clean(out);
+    near(out.volume, PI * (r * r - (r - 1) ** 2) * h + ballWall(r, 1), 1e-3);
+  }
+});
+
+test.slow('domes of many sizes, walls and roundings can be hollow', () => {
+  for (const [r, t] of [[7, 0.5], [20, 0.8], [30, 1.5], [33, 1.2]]) {
+    for (const digits of [2, 3, 5]) {
+      const out = hollowTurn(domeOf(r, digits), { hollow: { t, open: ['-Z'] } });
+      clean(out);
+      near(out.volume, ballWall(r, t), 0.01);
+    }
+  }
+});
+
+test('a cone and a cylinder that ends in a point can be hollow', () => {
+  const slope = Math.hypot(20, 50);
+  const want = cones([[0, 20], [50, 0]]) - cones([[0, 20 - (2 * slope) / 50], [50 - (2 * slope) / 20, 0]]);
+  for (const out of [hollowTurn([[0, 0], [20, 0], [0, 50]]), kernel.build(part([{ id: 'a', type: 'cylinder', d: 40, d2: 0, h: 50, hollow: { t: 2, open: ['-Z'] } }]))]) {
+    clean(out);
+    near(out.volume, want, 1e-3);
+  }
+  const out = hollowTurn(shallowCone);
+  clean(out);
+  const top = 30 - 2 * Math.hypot(1, 0.5); // of the space inside, on the axis
+  near(out.volume, cones([[0, 20], [20, 20], [30, 0]]) - cones([[0, 18], [top - 9, 18], [top, 0]]), 1e-3);
+});
+
+test('a revolve that ends in a curve can be hollow, with an even wall', () => {
+  const profile = { start: [0, 0], to: [[20, 0], [20, 20], { curve: [[16, 34], [0, 42]] }] };
+  const out = hollowTurn(profile);
+  clean(out);
+  assert.ok(out.volume > 9000 && out.volume < 10500, `${out.volume}`);
+  // A thin rod across the straight part meets two walls of 2 mm.
+  const met = kernel.build(part([{ id: 'a', type: 'revolve', profile, hollow: { t: 2, open: ['-Z'] } }, { id: 'rod', type: 'cylinder', op: 'intersect', axis: '+X', at: [-30, 0, 10], d: 0.02, h: 60 }]));
+  near(met.volume / (PI * 0.01 ** 2), 4, 0.01);
+});
+
+test('a round end whose rim leans outwards keeps the volume it had', () => {
+  const out = hollowTurn({ start: [0, 0], to: [[12, 0], { arc: [0, 36], via: [20, 16] }] });
+  clean(out);
+  // Balls of 20 and 18 mm round [0, 16], both cut off at the open side.
+  const cutBall = (r) => PI * (r * r * (r + 16) - (r ** 3 + 16 ** 3) / 3);
+  near(out.volume, cutBall(20) - cutBall(18), 1e-3);
+});
+
+test('a pointed body can be opened at its round or slanted side', () => {
+  const exact = { start: [0, 0], to: [[20, 0], { arc: [0, 20], via: [Math.sqrt(200), Math.sqrt(200)] }] };
+  const roundEnd = { start: [0, 0], to: [[20, 0], [20, 20], { arc: [0, 40], via: [14.142, 34.142] }] };
+  for (const [profile, volume] of [[dome, 2504.9], [exact, 2504.9], [shallowCone, 6928.3], [roundEnd, 8198.5]]) {
+    for (const open of [['+Z'], undefined]) {
+      const out = hollowTurn(profile, { hollow: { t: 2, open } });
+      clean(out);
+      near(out.volume, volume, 1e-4);
+    }
+  }
+});
+
+test.slow('a pointed body can be rounded and hollow, with a wall thinner or thicker than the radius', () => {
+  const sharp = hollowTurn(shallowCone).volume;
+  for (const round of [1, 6]) {
+    const out = hollowTurn(shallowCone, { round });
+    clean(out);
+    assert.ok(out.volume < sharp && out.volume > sharp * 0.95, `round ${round}: ${out.volume} of ${sharp}`);
+  }
+});
+
+// OpenCascade's own fillet of the space inside goes wrong at the sharp corner of this.
+const flare = [[0, 0], [18.2, 0], [38.3, 15.5], [0, 28.8]];
+
+test('a pointed body with a sharp rim can be rounded and hollow', () => {
+  const out = hollowTurn(flare, { hollow: { t: 1.2, open: ['-Z'] }, round: 1.6 });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 10174, 1e-3);
+});
+
+test.slow('the wall of a rounded body with a sharp rim is as thick as asked', () => {
+  for (const [profile, t, rad] of [[flare, 1.2, 1.6], [flare, 2, 3], [flare, 1.2, 2.5], [[[0, 0], [10.3, 0], [25.2, 9.9], [0, 16.8]], 3, 1.8], [[[0, 0], [20.5, 0], [20.5, 15], [0, 9]], 0.8, 3.2]]) {
+    const [across, z] = profile[2];
+    const round = { r: rad, edges: { z, d: 2 * across } }; // all of them would leave out the open rim only when hollow
+    const outside = hollowTurn(profile, { round, hollow: undefined });
+    const closed = r.makeCompound(kernel.body().faces.filter((f) => f.geomType !== 'PLANE').map((f) => f.clone()));
+    const sharp = hollowTurn(profile, { hollow: { t, open: ['-Z'] } }).volume;
+    const out = hollowTurn(profile, { round, hollow: { t, open: ['-Z'] } });
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, outside.box);
+    // The faces inside are one wall away from those outside, and no nearer.
+    const gaps = kernel.body().faces.filter((f) => f.geomType !== 'PLANE').map((f) => measureDistanceBetween(f, closed)).filter((gap) => gap > 0.01);
+    near(Math.min(...gaps), t, 2e-3);
+    assert.ok(out.volume < sharp && out.volume > sharp * 0.75, `${out.volume} of ${sharp}`);
+  }
+});
+
+test('a pointed body with one rounded edge keeps the other corners of its inside sharp', () => {
+  const profile = [[0, 0], [30, 0], [30, 10], [20, 20], [0, 30]];
+  const make = (round, hollow) => hollowTurn(profile, { round, hollow }).volume;
+  const hollow = { t: 1, open: ['-Z'] };
+  const round = { r: 4, edges: { z: 10, d: 60 } };
+  const sharpSpace = make(undefined, undefined) - make(undefined, hollow);
+  const one = sharpSpace - (make(round, undefined) - make(round, hollow));
+  const both = { r: 4, edges: [{ z: 10, d: 60 }, { z: 20, d: 40 }] };
+  const all = sharpSpace - (make(both, undefined) - make(both, hollow));
+  assert.ok(one > 1 && one < all - 1, `${one} of ${all}`);
+});
+
+test('a pointed body stays solid when the wall does not fit', () => {
+  for (const [profile, t] of [[dome, 20], [dome, 25], [[[0, 0], [20, 0], [0, 50]], 19], [shallowCone, 25]]) {
+    const out = hollowTurn(profile, { hollow: { t, open: ['-Z'] } });
+    assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
+    near(out.volume, hollowTurn(profile, { hollow: undefined }).volume);
+  }
+});
 
 test.slow('an extrude, cylinder, revolve or loft can be hollow and closed all round', () => {
   const shut = (f, t = 2) => {

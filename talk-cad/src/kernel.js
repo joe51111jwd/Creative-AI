@@ -409,6 +409,72 @@ export function createKernel(r) {
     return [before, ...r.draw(p).threePointsArcTo(q, [c[0] + out[0] * k, c[1] + out[1] * k]).pendingCurves, after];
   };
 
+  // The curves with the last end of one and the first of the next brought together at
+  // the points given: [from, to] for each. They are a hair apart at most. Lines and arcs
+  // are drawn anew, any other curve gets a tiny line up to the point.
+  function withEnds(curves, ends) {
+    const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-9;
+    return curves.flatMap((curve, i) => {
+      const [from, to] = ends[i];
+      const [a, b] = [curve.firstPoint, curve.lastPoint];
+      if (!apart(a, from) && !apart(b, to)) return [curve];
+      const line = (p, q) => r.draw(p).lineTo(q).pendingCurves;
+      if (curve.geomType === 'LINE') return line(from, to);
+      if (curve.geomType === 'CIRCLE') return r.draw(from).threePointsArcTo(to, curve.value((curve.firstParameter + curve.lastParameter) / 2)).pendingCurves;
+      return [...(apart(a, from) ? line(from, a) : []), curve, ...(apart(b, to) ? line(b, to) : [])];
+    });
+  }
+
+  // An arc given in rounded numbers meets its neighbours not quite smoothly, and there
+  // replicad's offset fails or leaves a gap. This draws such arcs anew, to meet them
+  // exactly, and gives the drawing with how far that moved it at most.
+  function smoothed(d) {
+    let moved = 0;
+    const smooth = (shape) => {
+      if (shape?.blueprints) return new shape.constructor(shape.blueprints.map(smooth));
+      if (!shape || shape.curves.length < 2) return shape;
+      const { curves } = shape;
+      let rough = false;
+      const isArc = (curve) => curve.geomType === 'CIRCLE';
+      // The direction in which each curve goes over into the next, or null at a real corner.
+      const ways = curves.map((curve, i) => {
+        const next = curves[(i + 1) % curves.length];
+        const [a, b] = [unit(curve.tangentAt(1)), unit(next.tangentAt(0))];
+        const turn = Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+        if (turn > 0.01 || !(isArc(curve) || isArc(next))) return null;
+        rough ||= turn > 1e-9;
+        if (isArc(curve) && isArc(next)) return unit([a[0] + b[0], a[1] + b[1]]);
+        return isArc(next) ? a : b;
+      });
+      if (!rough) return shape;
+      return new r.Blueprint(curves.flatMap((curve, i) => {
+        const [from, to] = [ways.at(i - 1), ways[i]];
+        if (!isArc(curve) || !(from || to)) return [curve];
+        const anew = arcsBetween(curve.firstPoint, from, curve.lastPoint, to);
+        const off = Math.max(...anew.flatMap((arc) => [0.25, 0.5, 0.75, 1].map((x) => curve.distanceFrom(arc.value(arc.firstParameter + (arc.lastParameter - arc.firstParameter) * x)))));
+        if (!(off < 0.01)) return [curve];
+        moved = Math.max(moved, off);
+        return anew;
+      }));
+    };
+    return { d: new r.Drawing(smooth(d.innerShape)), moved };
+  }
+
+  // One arc from a to b that leaves in the direction `from` or arrives in the direction
+  // `to`, or for both a pair of arcs that go over into each other smoothly.
+  function arcsBetween(a, from, b, to) {
+    const arc = (p, way, q) => r.draw(p).threePointsArcTo(q, arcMiddle(p, way, q)).pendingCurves;
+    const arriving = (p, q, way) => r.draw(p).threePointsArcTo(q, arcMiddle(q, way.map((v) => -v), p)).pendingCurves;
+    if (!to) return arc(a, from, b);
+    if (!from) return arriving(a, b, to);
+    const [x, y] = [b[0] - a[0], b[1] - a[1]];
+    const along = x * (from[0] + to[0]) + y * (from[1] + to[1]);
+    const bend = 2 * (1 - from[0] * to[0] - from[1] * to[1]);
+    const far = (x * x + y * y) / (along + Math.sqrt(along ** 2 + bend * (x * x + y * y)));
+    const middle = [0, 1].map((k) => (a[k] + b[k] + far * (from[k] - to[k])) / 2);
+    return [...arc(a, from, middle), ...arriving(middle, b, to)];
+  }
+
   // The outer loop of an outline and those of its holes, or nothing when it is in pieces.
   function loops({ innerShape }) {
     const whole = innerShape instanceof r.Blueprints && innerShape.blueprints.length === 1 ? innerShape.blueprints[0] : innerShape;
@@ -422,10 +488,14 @@ export function createKernel(r) {
     const [outer, ...holes] = loops(d);
     if (holes.length) { // offset() would make them smaller, but the material around them moves away
       const inner = inwards(new r.Drawing(outer), by);
-      const left = inner && holes.reduce((rest, hole) => rest.cut(new r.Drawing(hole).offset(by)), inner);
+      const left = inner && holes.reduce((rest, hole) => {
+        const { d: wider, moved } = smoothed(new r.Drawing(hole));
+        return rest.cut(wider.offset(by + moved));
+      }, inner);
       return left?.innerShape ? left : null;
     }
-    const inner = d.offset(-by);
+    const { d: smooth, moved } = smoothed(d);
+    const inner = smooth.offset(-by - moved);
     const sketch = (x) => x.sketchOnPlane('XY');
     try {
       const outline = sketch(d).wire;
@@ -574,6 +644,9 @@ export function createKernel(r) {
 
   const drawProfile = ({ profile }, num) => drawShape(Array.isArray(profile) ? { kind: 'path', points: profile } : { kind: 'path', ...profile }, num);
 
+  // Which way the radius of a turned outline points.
+  const radial = (dir) => (Math.abs(dir[0]) > 0.5 ? [0, 1, 0] : [1, 0, 0]);
+
   // The profile that turns into a revolve, a cylinder or a cone.
   function turnedProfile(f, num) {
     if (f.type === 'revolve') return drawProfile(f, num);
@@ -584,8 +657,7 @@ export function createKernel(r) {
 
   // Solid of revolution from [radius, along] points, starting at `at`.
   function spin(profile, at, dir, angle = 360) {
-    const letter = Math.abs(dir[0]) > 0.5 ? 'X' : 'O';
-    const u = letter === 'X' ? [0, 1, 0] : [1, 0, 0];
+    const u = radial(dir);
     const plane = new r.Plane(at, u, cross(u, dir));
     const solid = profile.sketchOnPlane(plane).revolve(dir, { origin: at, angle });
     return solid;
@@ -1207,9 +1279,8 @@ export function createKernel(r) {
           if (secs.length < 2) throw new Error('a loft needs at least 2 sections');
           return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num), h: num(s.h) })), f, at, domes);
         }
-        case 'revolve': {
-          return spin(drawProfile(f, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
-        }
+        case 'revolve':
+          return spin(turnedProfile(f, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
         case 'cylinder': {
           const a = num(f.d) / 2;
           const h = num(f.h ?? f.depth);
@@ -2361,6 +2432,173 @@ export function createKernel(r) {
     return space && throughDomes ? result(openedBy(space, by)) : result(space, gap);
   }
 
+  // The outline of a full turn, or null for a step that is none.
+  function turnedOutline(step, num) {
+    if (step.type === 'revolve' ? Math.abs(num(step.angle ?? 360)) < 360 : step.type !== 'cylinder' || step.d2 === undefined) return null;
+    const d = turnedProfile(step, num);
+    return d.innerShape instanceof r.Blueprint ? d : null;
+  }
+
+  const onAxis = (p) => Math.abs(p[0]) < 1e-6;
+  const isLevel = (curve) => curve.geomType === 'LINE' && Math.abs(curve.firstPoint[1] - curve.lastPoint[1]) < 1e-6;
+
+  // Whether a side that is not flat ends on the axis, as in a dome or a cone.
+  const pointed = (d) => d.blueprint.curves.some((c) => !isLevel(c) && onAxis(c.firstPoint) !== onAxis(c.lastPoint));
+
+  // Carries a side of an outline on past its end `p`, up to the level `y`: a line or a
+  // curve straight on, an arc round its circle. Gives the points to draw through.
+  function carryOn(curve, p, atEnd, y) {
+    const [du, dv] = unit(curve.tangentAt(atEnd ? 1 : 0)).map((v) => (atEnd ? v : -v));
+    const rise = y - p[1];
+    if (dv * Math.sign(rise) < 0.05) return [[p[0], y]];
+    if (curve.geomType === 'CIRCLE') {
+      const q = curve.value((curve.firstParameter + curve.lastParameter) / 2);
+      const [x, z] = [q[0] - p[0], q[1] - p[1]];
+      const k = (x * x + z * z) / (2 * (du * z - dv * x)); // the radius, with the side the centre is on
+      const c = [p[0] - dv * k, p[1] + du * k];
+      const reach = Math.abs(k);
+      const on = (v) => [c[0] + Math.sign(p[0] - c[0]) * Math.sqrt(reach ** 2 - (v - c[1]) ** 2), v];
+      if (Math.abs(y - c[1]) < reach * 0.99) return [on(p[1] + rise / 2), on(y)];
+    }
+    return [[p[0] + (du / dv) * rise, y]];
+  }
+
+  // The [radius, along] outline of the space inside a full turn, or null without room.
+  // The axis is no wall and an open side neither, so the outline is first drawn past
+  // both; moved inwards, that keeps `t` from the other sides only. `open` has the levels.
+  function insideOutline(d, open, t) {
+    const [[left, low], [right, high]] = d.boundingBox.bounds;
+    if (left < -TOL && right > TOL) return null;
+    if (open.some((y) => Math.min(Math.abs(y - low), Math.abs(y - high)) > 0.01)) return null;
+    const side = right > TOL ? 1 : -1;
+    const past = -side * 2 * t;
+    const runs = [];
+    for (const curve of d.blueprint.curves) {
+      const [from, to] = [curve.firstPoint, curve.lastPoint];
+      const kind = onAxis(from) && onAxis(to) && curve.geomType === 'LINE' ? 'axis'
+        : isLevel(curve) && open.some((y) => Math.abs(y - from[1]) < 0.01) ? 'open' : 'wall';
+      if (kind !== 'wall' && runs.at(-1)?.kind === kind) Object.assign(runs.at(-1), { to });
+      else runs.push({ kind, curve, from, to });
+    }
+    const first = runs.findIndex(({ kind }) => kind === 'wall');
+    if (first < 0) return null;
+    runs.push(...runs.splice(0, first));
+    if (runs.filter(({ kind }) => kind === 'axis').length > 1) return null; // it has a hole in it that touches the axis
+    const pen = r.draw(runs[0].from);
+    const draw = (list, end) => {
+      if (list.length > 1) pen.threePointsArcTo(end, list[0]);
+      else pen.lineTo(end);
+    };
+    runs.forEach(({ kind, curve, from, to }, i) => {
+      const [before, after] = [runs.at(i - 1), runs[(i + 1) % runs.length]];
+      if (kind === 'wall') {
+        pen.saveCurve(curve.clone());
+        pen.pointer = to;
+      } else if (kind === 'axis') {
+        // At a slant: a corner that is all but smooth, as on top of a dome, breaks the offset.
+        const slant = 2 * t * Math.sign(to[1] - from[1]);
+        if (before.kind !== 'open') pen.lineTo([past, from[1] - slant]);
+        if (after.kind !== 'open') pen.lineTo([past, to[1] + slant]).lineTo(to);
+      } else {
+        const out = Math.abs(from[1] - low) < 0.01 ? -1 : 1;
+        const ends = (reach) => {
+          const y = from[1] + out * reach * t;
+          return [before.kind === 'axis' ? [[past, y]] : carryOn(before.curve, from, true, y), after.kind === 'axis' ? [[past, y]] : carryOn(after.curve, to, false, y)];
+        };
+        // Sides that lean towards each other must not cross.
+        const apart = ([a, b]) => (b.at(-1)[0] - a.at(-1)[0]) * (to[0] - from[0]) > 0;
+        const y = from[1] + out * 2 * t;
+        const [a, b] = [1.5, 1.2, 1.05].map(ends).find(apart) ?? [[[before.kind === 'axis' ? past : from[0], y]], [[after.kind === 'axis' ? past : to[0], y]]];
+        draw(a, a.at(-1));
+        pen.lineTo(b.at(-1));
+        if (after.kind !== 'axis') draw(b, to);
+      }
+    });
+    const inner = inwards(pen.close(), t)?.innerShape;
+    const outlines = (inner?.blueprints ?? (inner ? [inner] : [])).flatMap((b) => besideAxis(b, side));
+    return outlines.length ? new r.Drawing(outlines.length > 1 ? new r.Blueprints(outlines) : outlines[0]) : null;
+  }
+
+  // The parts of an outline on one side of the axis, each closed along it. Not done with
+  // intersect(), which fails when a corner lies on the axis.
+  function besideAxis(outline, side) {
+    const parts = outline.curves.flatMap((curve) => {
+      const [from, to] = [curve.firstParameter, curve.lastParameter];
+      const at = (i) => from + ((to - from) * i) / 60;
+      const x = (v) => curve.value(v)[0];
+      const cuts = [];
+      for (let i = 1; i <= 60; i++) {
+        let [a, b] = [at(i - 1), at(i)];
+        if (x(a) * x(b) > 0) continue;
+        for (let n = 0; n < 50; n++) {
+          const half = (a + b) / 2;
+          if (x(a) * x(half) > 0) a = half;
+          else b = half;
+        }
+        if ([from, to, ...cuts].every((v) => Math.abs(v - b) > 1e-9 * (to - from))) cuts.push(b);
+      }
+      return cuts.length ? curve.splitAt(cuts) : [curve];
+    }).map((curve) => {
+      const middle = curve.value((curve.firstParameter + curve.lastParameter) / 2);
+      // What stays within a hair of the axis is left out.
+      return { curve, kept: middle[0] * side > 0 && [curve.firstPoint, middle, curve.lastPoint].some((p) => Math.abs(p[0]) > TOL) };
+    });
+    const gap = parts.findIndex(({ kept }) => !kept);
+    if (gap < 0) return [outline];
+    const chains = [];
+    [...parts.slice(gap), ...parts.slice(0, gap)].forEach(({ curve, kept }, i, all) => {
+      if (kept && !all[i - 1].kept) chains.push([]);
+      if (kept) chains.at(-1).push(curve);
+    });
+    // Each ends right on the axis: OpenCascade does not turn a side that all but lies on it.
+    return chains.map((chain) => {
+      const ends = chain.map((curve) => [curve.firstPoint, curve.lastPoint]);
+      const [from, to] = [[0, ends[0][0][1]], [0, ends.at(-1)[1][1]]];
+      ends[0][0] = from;
+      ends.at(-1)[1] = to;
+      return new r.Blueprint([...withEnds(chain, ends), ...r.draw(to).lineTo(from).pendingCurves]);
+    });
+  }
+
+  // OpenCascade's shell fails on a body that closes in a point on its axis, so this
+  // turns the outline of the space inside.
+  function carveSpun(body, d, step, at, t) {
+    const { dir } = axisOf(step.axis);
+    const isOpen = opening(body, step.hollow.open);
+    const open = body.faces.filter(isOpen).map((face) => dot(add(face.center.toTuple(), at, -1), dir));
+    const inner = insideOutline(d, open, t);
+    if (!inner) return null;
+    const space = spin(inner, at, dir); // runs on out of the open side
+    const out = body.cut(space);
+    if (!sound(out) || !(volumeOf(body) - volumeOf(out) > 1e-6)) return null;
+    const parts = insideOf(body, out, body.faces.filter(isOpen));
+    return keepsWall(body, out, parts, () => space, isOpen, t) ? { out, space: () => space, turned: { inner, at, dir } } : null;
+  }
+
+  // Hollows a rounded full turn: the corners of the outline inside that come too near a
+  // rounding, or end up outside it, get what the wall leaves of its radius. Rounded in 2D,
+  // because OpenCascade's fillet goes wrong at a sharp corner that is turned.
+  function carveRounded(body, { inner, at, dir }, open, t, rad) {
+    const isOpen = opening(body, open);
+    const rims = body.faces.filter(isOpen);
+    const walls = r.makeCompound(body.faces.filter((face) => !isOpen(face)).map((face) => face.clone()));
+    const ends = rims.map((face) => [face.center.toTuple(), unit(face.normalAt().toTuple())]);
+    const { solids } = body; // to a compound, a point inside it is as far as its surface
+    const tight = (p) => {
+      if (onAxis(p)) return false;
+      const spot = add(add(at, radial(dir), p[0]), dir, p[1]);
+      if (ends.some(([middle, out]) => dot(add(spot, middle, -1), out) > -TOL)) return false; // past the open side
+      const point = r.makeVertex(spot);
+      return r.measureDistanceBetween(point, walls) < t - TOL || solids.every((solid) => r.measureDistanceBetween(point, solid) > TOL);
+    };
+    const outlines = inner.innerShape.blueprints ?? [inner.innerShape];
+    const corners = rad <= t ? [] : outlines.flatMap(({ curves }) => curves.filter((curve, i) => turnAt(curves.at(i - 1), curve) > 1e-3).map((curve) => curve.firstPoint)).filter(tight);
+    const space = spin(corners.length ? inner.fillet(rad - t, (c) => c.inList(corners)) : inner, at, dir);
+    const out = body.cut(space);
+    if (!sound(out) || !keepsWall(body, out, insideOf(body, out, rims), () => space, isOpen, t)) throw new Error('the wall does not fit its rounded edges');
+    return out;
+  }
+
   // The outline of the space inside a turned body: its profile moved inwards by the
   // wall, or null when that leaves nothing in one piece that reaches every open end.
   // `levels` are the heights of the open ends.
@@ -2368,7 +2606,6 @@ export function createKernel(r) {
     const sides = profile.innerShape.curves;
     if (!sides) return null; // several outlines, or one with holes
     const line = (a, b) => r.draw(a).lineTo(b).pendingCurves[0];
-    const onAxis = (p) => Math.abs(p[0]) < 1e-6;
     const isOpen = (side) => side.geomType === 'LINE' && levels.some((h) => [side.firstPoint, side.lastPoint].every((p) => Math.abs(p[1] - h) < TOL));
     // An open end moves out of the way, with the walls beside it carried straight on.
     const longer = sides.flatMap((side, i) => {
@@ -2414,10 +2651,15 @@ export function createKernel(r) {
     return levels.every((h) => reach.some((v) => Math.abs(v - h) < TOL)) ? cut : null;
   }
 
+  // How far an outline turns where one side of it goes on into the next, in radians.
+  function turnAt(side, next) {
+    const [a, b] = [side.tangentAt(1), next.tangentAt(0)];
+    return Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+  }
+
   // Whether two sides of a profile meet at a corner so slight that it is easily taken for none.
   const slightCorner = ({ innerShape }) => (innerShape?.curves ?? []).some((side, i, sides) => {
-    const [a, b] = [side.tangentAt(1), sides[(i + 1) % sides.length].tangentAt(0)];
-    const turn = Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+    const turn = turnAt(side, sides[(i + 1) % sides.length]);
     return turn > 1e-3 && turn < 0.3;
   });
 
@@ -2429,6 +2671,7 @@ export function createKernel(r) {
   // Gives null when the profile does not give the space.
   function carveTurned(body, step, at, t, num) {
     if (!fullTurn(step, num)) return null;
+    if (opensCurved(body, step.hollow.open)) return null; // the space would end inside, with no opening
     const { dir } = axisOf(step.axis);
     const isOpen = opening(body, step.hollow.open);
     const levels = body.faces.filter(isOpen).map((face) => dot(add(face.center.toTuple(), at, -1), dir));
@@ -2761,8 +3004,13 @@ export function createKernel(r) {
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
     if (step.type === 'sphere') return carveBall(body, step, at, t, num);
-    if (isClosed(f) && step.type !== 'sweep') {
-      const made = carveClosed(body, step, at, t, num);
+    const outline = turnedOutline(step, num);
+    if (outline && !isClosed(f) && !body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
+    // An open side that is not flat has no level to run the space out through: that is for the shell.
+    const spun = outline && pointed(outline) && !opensCurved(body, f.open);
+    const closed = isClosed(f) && step.type !== 'sweep';
+    if (spun || closed) {
+      const made = (spun && carveSpun(body, outline, step, at, t)) || (closed ? carveClosed : carveTurned)(body, step, at, t, num);
       if (!made) throw tooThick(t);
       return made;
     }
@@ -3214,11 +3462,12 @@ export function createKernel(r) {
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
     if (t >= used) {
-      const made = without(s, plain, openingOf(s, f, at, num));
+      const made = plain.turned ? carveRounded(s, plain.turned, f.hollow.open, t, used) : without(s, plain, openingOf(s, f, at, num));
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
       return { whole: s, made };
     }
     try {
+      if (plain.turned) return { whole: s, made: carveRounded(s, plain.turned, f.hollow.open, t, used) };
       // A shell that fails can damage the solid it is given, so it gets a copy.
       const copy = s.clone().translate([0, 0, 0]);
       const open = s.faces.map(openingOf(s, f, at, num)); // the copy has its faces in the same order

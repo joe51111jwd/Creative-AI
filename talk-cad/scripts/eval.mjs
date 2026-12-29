@@ -332,9 +332,9 @@ async function runCase(c, run) {
       return scores;
     };
     let meshed = new Set();
-    // A score as it stands in `column`, noted when it came from the mesh.
+    // A score as it stands in `column`, noted with the solids that were read off the mesh for it.
     const scored = (column, scores, name = 'shape') => {
-      if (scores.fromMesh?.includes(name)) meshed.add(column);
+      if (scores.fromMesh?.[name].length) meshed.add(`${column} (${scores.fromMesh[name].join(', ')})`);
       return pct(scores[name]);
     };
 
@@ -444,7 +444,7 @@ async function runCase(c, run) {
         const found = pieceScore(truthOut, posed, after.poses?.());
         const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
         Object.assign(columns, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves), axis: axisText(found.moves) });
-        for (const p of found.pieces) if (p.fromMesh) meshed.add(`piece ${p.group || 'fixed'}`);
+        for (const p of found.pieces) if (p.fromMesh.length) meshed.add(`piece ${p.group || 'fixed'} (${p.fromMesh.join(', ')})`);
         const ties = tieScore(c.truth, posedPart, found);
         if (ties !== null) columns.ties = pct(ties);
       }

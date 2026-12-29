@@ -3,6 +3,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { measureVolume } from 'replicad';
 import { axisText, limitsText, pieceScore, posedScore, shapeScore } from '../scripts/shape-score.mjs';
+import { CASES } from '../scripts/eval-cases.mjs';
 import { applyLine, clone, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -44,6 +45,7 @@ const scores = (t, m, poses) => {
   const list = (all) => Object.fromEntries(all.map((s) => [s.group || 'fixed', +(s.score * 100).toFixed(1)]));
   return { pieces: list(pieces), moves: list(moves) };
 };
+const NO_MESH = { size: [], shape: [] };
 const ALL = { pieces: { fixed: 100, lid: 100 }, moves: { lid: 100 } };
 
 test('a box with a lid is the same as itself, also turned, scaled and with other names', () => {
@@ -65,7 +67,7 @@ test('a lid that is not there gets nothing, and neither does an empty model', ()
   assert.equal(moves.lid, 0);
   assert.ok(pieces.fixed > 90, `the box is still in its place: ${pieces.fixed}`);
   const none = pieceScore(truth, { bodies: [] });
-  assert.deepEqual({ pieces: none.pieces, moves: none.moves }, { pieces: [{ group: '', score: 0 }, { group: 'lid', score: 0 }], moves: [{ group: 'lid', score: 0 }] });
+  assert.deepEqual({ pieces: none.pieces, moves: none.moves }, { pieces: [{ group: '', score: 0, fromMesh: [] }, { group: 'lid', score: 0, fromMesh: [] }], moves: [{ group: 'lid', score: 0 }] });
 });
 
 test('a joint loses a share for each thing that is wrong, and the shapes keep their score', () => {
@@ -140,7 +142,7 @@ test('a tall piece that is missing does not pull the others out of their place',
 
 test('the scores of the whole are what they were', () => {
   const { size, shape, form, fromMesh } = shapeScore(truth, built(box));
-  assert.deepEqual(fromMesh, []);
+  assert.deepEqual(fromMesh, NO_MESH);
   assert.deepEqual([size, shape, form].map((x) => +x.toFixed(4)), [0.2552, 0.6258, 0.6258]);
 });
 
@@ -150,7 +152,7 @@ const failing = (part, intersect) => {
     const bad = body.clone();
     const { clone } = bad;
     bad.clone = () => Object.assign(clone.call(bad), { intersect });
-    return bad;
+    return Object.defineProperty(bad, 'solids', { value: body.solids.map((solid) => (body.solids.length > 1 ? spoil(solid) : bad)) });
   };
   return { ...part, body: spoil(part.body), bodies: part.bodies.map((b) => ({ ...b, body: spoil(b.body) })) };
 };
@@ -164,15 +166,17 @@ for (const [what, intersect] of Object.entries(failures)) {
     const bad = failing(truth, intersect);
     const whole = shapeScore(bad, truth);
     assert.ok(whole.size > 0.9 && whole.shape > 0.9, `${whole.size}, ${whole.shape}`);
-    assert.deepEqual(whole.fromMesh, ['size', 'shape']);
+    assert.deepEqual(whole.fromMesh, { size: ['fixed', 'lid'], shape: ['fixed', 'lid'] });
     const { pieces, moves } = pieceScore(bad, turnedAndScaled([{ id: 'lip', type: 'extrude', group: 'top', at: [34.5, 0, 30], depth: 6, shape: rect(9, 24) }]));
-    for (const p of pieces) assert.ok(p.score > 0.9 && p.fromMesh, `${p.group}: ${p.score}`);
+    for (const p of pieces) assert.ok(p.score > 0.9 && p.fromMesh.length, `${p.group}: ${p.score}`);
     assert.equal(moves[0].score, 1);
   });
 }
 
 // An engine that finds as much in common as makes the exact score `score`.
 const finding = (score) => function (other) {
+  const real = Object.getPrototypeOf(this).intersect.call(this, other.clone());
+  if (!real.solids.length) return real; // two that only touch
   const both = (score * (measureVolume(this) + measureVolume(other))) / (1 + score);
   return other.clone().scale(Math.cbrt(both / measureVolume(other)), [0, 0, 0]);
 };
@@ -191,11 +195,11 @@ for (const score of [1.03, 1.25, -5]) {
     for (const { model, poses, whole, pieces } of byMesh()) {
       const got = shapeScore(bad, model);
       assert.deepEqual(wholeOf(got), whole);
-      assert.deepEqual(got.fromMesh, ['size', 'shape']);
+      assert.ok(got.fromMesh.size.includes('fixed') && got.fromMesh.shape.includes('fixed'), JSON.stringify(got.fromMesh));
       assert.ok(Math.max(got.size, got.shape, got.form) <= 1, `${got.size}, ${got.shape}, ${got.form}`);
       const its = pieceScore(bad, model, poses).pieces;
       assert.deepEqual(its, pieces);
-      assert.ok(its[0].fromMesh && its.every((p) => p.score <= 1), JSON.stringify(its));
+      assert.ok(its[0].fromMesh.length && its.every((p) => p.score <= 1), JSON.stringify(its));
     }
   });
 }
@@ -208,16 +212,49 @@ test('the meshes give the score when the exact one is possible but far above the
 test('an exact score that is above 100 by a rounding error is 100', () => {
   const near = failing(truth, finding(1 + 1e-6));
   const whole = shapeScore(near, truth);
-  assert.deepEqual(wholeOf(whole), { size: 1, shape: 1, form: 1, fromMesh: [] });
-  assert.deepEqual(pieceScore(near, truth, whole.poses()).pieces, [{ group: '', score: 1, fromMesh: false }, { group: 'lid', score: 1, fromMesh: false }]);
+  assert.deepEqual(wholeOf(whole), { size: 1, shape: 1, form: 1, fromMesh: NO_MESH });
+  assert.deepEqual(pieceScore(near, truth, whole.poses()).pieces, [{ group: '', score: 1, fromMesh: [] }, { group: 'lid', score: 1, fromMesh: [] }]);
 });
 
 test('a score of the solids is not marked, also when pieces only touch or one is missing', () => {
-  assert.deepEqual(shapeScore(truth, truth).fromMesh, []);
+  assert.deepEqual(shapeScore(truth, truth).fromMesh, NO_MESH);
   const pin = { id: 'pin_body', type: 'extrude', group: 'pin', at: [0, 0, 3], depth: 17, shape: rect(10, 10) }; // stands free in the room of the box
   const { pieces } = pieceScore(built([...box, pin]), built(box));
-  assert.deepEqual(pieces.map((p) => p.fromMesh), [false, false]);
+  assert.deepEqual(pieces.map((p) => p.fromMesh), [[], []]);
   assert.equal(pieces[1].score, 0);
+});
+
+// The clip has a spring whose ends are sunk into its arms. The engine can't intersect it with one of thicker wire that
+// winds around the same line.
+const clip = (changes = {}) => {
+  const part = clone(CASES.find((c) => c.name === 'shape-clip').truth);
+  for (const [id, change] of Object.entries(changes)) Object.assign(part.features.find((f) => f.id === id), change);
+  return build(part);
+};
+
+test('a clip with a spring is compared exactly and is the same as itself', () => {
+  const { size, shape, fromMesh } = shapeScore(clip(), clip());
+  assert.deepEqual([size, shape].map((x) => +(x * 100).toFixed(1)), [100, 100]);
+  assert.deepEqual(fromMesh, NO_MESH);
+});
+
+test('of a clip with a wider arm and thicker wire only the spring is read off the mesh', () => {
+  const { size, shape, fromMesh } = shapeScore(clip(), clip({ lower: { depth: 16.5 }, coil: { wire: 0.84 } }));
+  assert.deepEqual(fromMesh, { size: ['fixed spring'], shape: ['fixed spring'] });
+  // 168 mm3 more of the arm and 6 mm3 more of the spring, on 11,092 mm3.
+  for (const score of [size, shape]) assert.ok(Math.abs(score - 11091 / 11265) < 0.001, `${score}`);
+});
+
+test('space that a spring and an arm share is counted once', () => {
+  const post = { id: 'post', type: 'extrude', depth: 20, shape: rect(20, 20) };
+  const sunk = built([post, { id: 'coil', type: 'spring', at: [0, 0, 19], d: 10, wire: 2, h: 15, turns: 3 }]);
+  const { size, fromMesh } = shapeScore(sunk, built([post]));
+  assert.deepEqual(fromMesh, NO_MESH);
+  const [solid, coil] = sunk.body.solids;
+  const all = measureVolume(solid.clone().fuse(coil.clone()));
+  assert.ok(size < 1 && all < measureVolume(solid) + measureVolume(coil) - 1, 'part of the spring is in the post');
+  const { pieces } = pieceScore(sunk, built([post]), [{ turn: [[0, 1], [1, 1], [2, 1]], k: [1, 1, 1], shift: [0, 0, 0], from: { mid: [0, 0, 0] }, onto: { mid: [0, 0, 0], size: [20, 20, 30] } }]);
+  assert.ok(Math.abs(pieces[0].score - 8000 / all) < 1e-3, `${pieces[0].score} is not ${8000 / all}`);
 });
 
 // A box of 70 x 44 x 24 with a hinged lid, as Claude may leave it. The knob tells the front from the back.

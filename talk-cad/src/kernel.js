@@ -10737,7 +10737,8 @@ export function createKernel(r) {
   const last = () => shown().body;
 
   // The closed bodies by group, where their joints put them, each with its joint as turns() gives it.
-  const bodies = () => shown().bodies.map(({ group, solids, springs, joint }) => ({ group, body: together([...solids, ...springs]).clone(), joint }));
+  // Its last `springs` solids are springs.
+  const bodies = () => shown().bodies.map(({ group, solids, springs, joint }) => ({ group, body: together([...solids, ...springs]).clone(), springs: springs.length, joint }));
 
   // One named product for each group, so a CAD program lists the lid as "lid".
   function named(name) {

@@ -1,13 +1,12 @@
 // How alike two built parts are. The display meshes are searched for the best
-// way to lay one part on the other, which is quick, and then one exact solid
-// intersection gives the score. Where the CAD engine fails at that, the meshes do.
+// way to lay one part on the other, which is quick, and then exact intersections, solid
+// by solid, give the score. For a solid where the CAD engine fails at that, the meshes do.
 import * as r from 'replicad';
 
 const GRID = 160;
 const ALIKE = 0.02; // overlaps read off the mesh that differ less may be the same
 const OFF = 0.15; // an exact overlap this far from the one of the meshes is a failed one
 const ROUNDING = 1e-3; // an exact overlap this little above 1 is a perfect one
-const NONE = 0.05; // an exact overlap of two pieces that may be a failed one
 
 function boxOf(v) {
   const lo = [Infinity, Infinity, Infinity];
@@ -93,16 +92,21 @@ function lay(solid, box, { turn, k, shift }, onto) {
   return out.translate(shift.map((x, i) => x + onto.mid[i]));
 }
 
-function exact(a, b) {
+const layAll = (list, ...how) => list.map(({ name, solid }) => ({ name, solid: lay(solid, ...how) }));
+
+function sharedVolume(a, b) {
   const common = a.clone().intersect(b.clone());
-  const both = common.solids.length ? r.measureVolume(common) : 0;
+  return common.solids.length ? r.measureVolume(common) : 0;
+}
+
+function exact(a, b) {
+  const both = sharedVolume(a, b);
   return both / (r.measureVolume(a) + r.measureVolume(b) - both);
 }
 
 // The engine sometimes throws, finds next to nothing in common between two solids that overlap
-// well, or finds more than there is. `solids` gives the exact overlap and `meshes` the one to hold
-// it against, which is only asked for when the exact one cannot be or when `doubt` says so.
-function checked(solids, meshes, doubt = () => true) {
+// well, or finds more than there is. `solids` gives the exact overlap and `meshes` the one to hold it against.
+function checked(solids, meshes) {
   let score = NaN;
   try {
     score = solids();
@@ -110,10 +114,8 @@ function checked(solids, meshes, doubt = () => true) {
     // such as a boolean that failed: the meshes tell
   }
   const failed = !(score >= 0 && score <= 1 + ROUNDING);
-  const kept = { score: Math.min(1, score), fromMesh: false };
-  if (!failed && !doubt(score)) return kept;
   const seen = Math.min(1, meshes()); // counted in points or cells, so it can end just above 1
-  return failed || Math.abs(score - seen) > OFF ? { score: seen, fromMesh: true } : kept;
+  return failed || Math.abs(score - seen) > OFF ? { score: seen, fromMesh: true } : { score: Math.min(1, score), fromMesh: false };
 }
 
 const grids = new WeakMap(); // body -> its voxels, for a piece is held against several others
@@ -147,15 +149,54 @@ function meshOverlap(a, b) {
   return both / (A.volume + B.volume - both) || 0;
 }
 
-// Whether the boxes of two bodies share more than half of the smaller one.
-function boxesShare(a, b) {
-  const [[lo, hi], [low, high]] = [a, b].map((body) => body.boundingBox.bounds);
-  const room = (from, to) => from.reduce((all, x, i) => all * Math.max(0, to[i] - x), 1);
-  const both = room(lo.map((x, i) => Math.max(x, low[i])), hi.map((x, i) => Math.min(x, high[i])));
-  return both > Math.min(room(lo, hi), room(low, high)) / 2;
+const apart = (a, b) => a.boundingBox.isOut(b.boundingBox);
+
+// The solids of some bodies as [{ name, solid }], without the space that one shares with those before it, such as the
+// end of a spring that is sunk into an arm. So their volumes add up. A cut that fails leaves the solid as it was.
+function solidsOf(bodies) {
+  const all = [];
+  for (const { group, body, springs = 0 } of bodies) {
+    const solids = body.solids.length ? body.solids : [body];
+    solids.forEach((whole, i) => {
+      const name = `${group || 'fixed'}${i >= solids.length - springs ? ' spring' : ''}`;
+      let own = [whole];
+      for (const { solid } of [...all]) own = own.flatMap((s) => without(s, solid));
+      all.push(...own.map((solid) => ({ name, solid })));
+    });
+  }
+  return all;
 }
 
-const pieceOverlap = (a, b) => checked(() => exact(a, b), () => meshOverlap(a, b), (score) => score < NONE && boxesShare(a, b));
+function without(solid, other) {
+  if (apart(solid, other)) return [solid];
+  try {
+    const volume = r.measureVolume(solid);
+    const shared = sharedVolume(solid, other);
+    if (shared < volume * 1e-6) return [solid];
+    const { solids } = solid.clone().cut(other.clone());
+    const left = solids.reduce((sum, s) => sum + r.measureVolume(s), 0);
+    return Math.abs(left + shared - volume) < volume * ROUNDING ? solids : [solid];
+  } catch {
+    return [solid];
+  }
+}
+
+// The overlap of two lists from solidsOf(). `fromMesh` names the solids of `a` for which the meshes were needed.
+// `whole` gives the overlap off the mesh where that is known already, for two parts of one solid each.
+function overlap(a, b, whole) {
+  const volumes = [a, b].map((list) => list.map(({ solid }) => r.measureVolume(solid)));
+  const fromMesh = new Set();
+  let both = 0;
+  a.forEach((one, i) => b.forEach((other, j) => {
+    if (apart(one.solid, other.solid)) return;
+    const seen = whole && a.length === 1 && b.length === 1 ? whole : () => meshOverlap(one.solid, other.solid);
+    const found = checked(() => exact(one.solid, other.solid), seen);
+    if (found.fromMesh) fromMesh.add(one.name);
+    both += (found.score * (volumes[0][i] + volumes[1][j])) / (1 + found.score);
+  }));
+  const all = volumes.flat().reduce((sum, v) => sum + v, 0);
+  return { score: Math.min(1, both / (all - both)), fromMesh: [...fromMesh] };
+}
 
 // truth and model are what the kernel built, each with its solid as `body`.
 // Each score is the best overlap over those 24 turns, so a model in a different
@@ -164,7 +205,8 @@ const pieceOverlap = (a, b) => checked(() => exact(a, b), () => meshOverlap(a, b
 // shape: after one uniform scale and a nudge, so only proportions and features count.
 // form:  with each side stretched to fit too, so mostly the features count. Read
 //        off the mesh, so a few points low on thin walls.
-// fromMesh: which of `size` and `shape` had to be read off the mesh, for the solids could not be compared.
+// fromMesh: for `size` and `shape`, the solids of the truth that had to be read off the mesh, for they could not be
+//        compared exactly, such as { size: [], shape: ['fixed spring'] }.
 // turn:  how the model is turned for `shape`, for turnMesh().
 // poses: finds how the model lies best on the truth, for pieceScore(). More than one when
 //        the whole looks about the same from several sides, such as a box with its lid closed.
@@ -226,7 +268,8 @@ export function shapeScore(truth, model) {
     starts.sort((x, y) => y.score - x.score);
     return starts.slice(0, 3).map((s) => climb(s, uniform)).sort((x, y) => y.score - x.score)[0];
   };
-  const fit = (pose) => checked(() => exact(truth.body, lay(model.body, B.box, pose, A.box)), () => pose.score);
+  const [real, its] = [truth, model].map(({ body, bodies }) => solidsOf(Array.isArray(bodies) ? bodies : [{ body }])); // a report only counts them
+  const fit = (pose) => overlap(real, layAll(its, B.box, pose, A.box), () => pose.score);
   const asIs = TURNS.map((turn) => ({ turn, k: [1, 1, 1], shift: [0, 0, 0] })).map((p) => ({ ...p, score: iou(p.turn, p.k, p.shift) })).sort((x, y) => y.score - x.score)[0];
   const size = fit(asIs);
   const scaled = search(true);
@@ -253,7 +296,7 @@ export function shapeScore(truth, model) {
     size: size.score,
     shape: shape.score,
     form: Math.min(1, Math.max(shape.score, search(false).score)),
-    fromMesh: Object.entries({ size, shape }).filter(([, s]) => s.fromMesh).map(([name]) => name),
+    fromMesh: { size: size.fromMesh, shape: shape.fromMesh },
     turn: best.turn,
     poses,
   };
@@ -285,20 +328,27 @@ function moveScore(truth, model, body, long) {
   return { score: (1 + axis + line + (way > 0.5)) / 4, off, line: away / long };
 }
 
+const splits = new WeakMap(); // piece -> its solids, for a piece is laid in several poses
+function pieceSolids(piece) {
+  if (!splits.has(piece)) splits.set(piece, solidsOf([piece]));
+  return splits.get(piece);
+}
+
 function piecesAt(truth, model, pose) {
   const { turn, k, shift, from, onto } = pose;
   const m = matrix(turn);
-  const laid = model.bodies.map(({ group, body, joint }) => ({
-    group,
-    own: body,
-    body: lay(body, from, pose, onto),
-    joint: joint && {
-      ...joint,
-      dir: apply(m, joint.dir),
-      at: joint.at && apply(m, minus(joint.at, from.mid)).map((x, i) => x * k[0] + shift[i] + onto.mid[i]),
+  const laid = model.bodies.map((piece) => ({
+    group: piece.group,
+    own: piece.body,
+    body: lay(piece.body, from, pose, onto),
+    solids: layAll(pieceSolids(piece), from, pose, onto),
+    joint: piece.joint && {
+      ...piece.joint,
+      dir: apply(m, piece.joint.dir),
+      at: piece.joint.at && apply(m, minus(piece.joint.at, from.mid)).map((x, i) => x * k[0] + shift[i] + onto.mid[i]),
     },
   }));
-  const pairs = truth.bodies.flatMap((t) => laid.map((l) => ({ t, l, ...(t.body.boundingBox.isOut(l.body.boundingBox) ? { score: 0, fromMesh: false } : pieceOverlap(t.body, l.body)) })));
+  const pairs = truth.bodies.flatMap((t) => laid.map((l) => ({ t, l, ...(apart(t.body, l.body) ? { score: 0, fromMesh: [] } : overlap(pieceSolids(t), l.solids)) })));
   const match = new Map();
   const used = new Set();
   for (const { t, l, score, fromMesh } of pairs.filter((p) => p.score > 0).sort((x, y) => y.score - x.score)) {
@@ -309,7 +359,7 @@ function piecesAt(truth, model, pose) {
   const long = Math.max(...onto.size);
   return {
     moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, ...moveScore(t.joint, match.get(t)?.l.joint, t.body, long), as: match.get(t)?.l.group })),
-    pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0, fromMesh: match.get(t)?.fromMesh ?? false })),
+    pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0, fromMesh: match.get(t)?.fromMesh ?? [] })),
     bodies: truth.bodies,
     pairs: [...match].map(([t, { l }]) => ({ truth: t, model: { group: l.group, body: l.own, joint: l.joint } })),
     pose,
@@ -321,14 +371,14 @@ function piecesAt(truth, model, pose) {
 // on the truth once, as for `shape`, and no piece is moved on its own. Where the whole
 // looks the same from several sides, the pieces tell which it is, and then the joints.
 // `as` is the group of the model that was taken for a moving piece. Beside it stand the numbers of moveScore().
-// `fromMesh` says that the score of a piece was read off the meshes, for the solids could not be compared.
+// `fromMesh` names the solids of a piece that were read off the meshes, for they could not be compared exactly.
 // For tieScore() it also hands out the `bodies` of the truth, the `pairs` that belong together,
 // and the `pose` that lays the model on the truth. In a pair the model's body is as it was built,
 // and its joint is laid on the truth.
 export function pieceScore(truth, model, poses) {
   if (!model.bodies.length) {
     const none = ({ group }) => ({ group, score: 0 });
-    return { pieces: truth.bodies.map(none), moves: truth.bodies.filter((t) => t.joint).map(none), bodies: truth.bodies, pairs: [], pose: null };
+    return { pieces: truth.bodies.map((t) => ({ ...none(t), fromMesh: [] })), moves: truth.bodies.filter((t) => t.joint).map(none), bodies: truth.bodies, pairs: [], pose: null };
   }
   const tries = (poses ?? shapeScore(truth, model).poses()).map((pose) => piecesAt(truth, model, pose));
   const mean = (list) => list.reduce((sum, x) => sum + x.score, 0) / (list.length || 1);

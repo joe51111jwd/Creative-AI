@@ -5351,7 +5351,7 @@ function movesOnePiece(name, part) {
 
 // The names of the pieces that a name means, to say what happened to them: ["lid", "drawer"] for "lid and the drawer". Null when it is that of one piece.
 export function severalNamed(name, part) {
-  const isOne = jointsOfOne(name, part).length || (!jointsNamed(name, part).length && jointsMoved(name, part).length);
+  const isOne = jointsOfOne(name, part).length || !jointsNamed(name, part).length; // "the head" may be known only by the joint "head_roll"
   return isOne ? null : plain(name).split(LISTED);
 }
 
@@ -5542,6 +5542,7 @@ export function slidTo(plain, part) {
 // Without "to" the angle is added to where the joint stands, or taken away after "back" or "minus". Null for anything else, also for a slide or
 // the name of the whole part: turning all of it is no matter of its hinges.
 // "Set the elbow to 30 degrees" needs its "to". It may also give a size, as bend, tilt, swing and move may, so with an "Elbow angle" on the part all of these are null.
+// So may twist, roll and pan, which are also null when it is not clear which joint they mean.
 // "Turn the base left 45 degrees" goes by turnedAside().
 export function turnedTo(plain, part) {
   return turnedBy(plain, part) ?? turnedAside(plain, part);
@@ -5551,12 +5552,12 @@ function turnedBy(plain, part) {
   const { words: w, sizes } = readSizes(plain.replace(/ [-−–] ?(?=\.?\d)/g, ' minus ')); // "-30 degrees"
   const size = sizes.at(-1);
   if (size?.unit !== 'deg' || size.to < w.length) return null;
-  const said = /^(?:turn|rotate|spin|(?<maySize>bend|tilt|swing|move|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
+  const said = /^(?<verb>turn|rotate|spin|(?<maySize>bend|tilt|swing|move|twist|roll|pan|set(?=.* to(?: minus| negative)?$))) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?(?<minus> minus| negative)?$/.exec(w.slice(0, size.from).join(' '));
   if (!said) return null;
-  const { maySize, name, back, way, minus } = said.groups;
+  const { verb, maySize, name, back, way, minus } = said.groups;
   if (back && minus && way !== 'to') return null; // "back minus 30 degrees" may mean either way
-  const joints = jointsTurned(name, part);
-  if (!joints.length || (maySize && isAngleSize(name, part))) return null;
+  const joints = jointsTurnedBy(verb, name, part);
+  if (!joints.length || (maySize && isAngleSize(name, part, verb))) return null;
   const angle = minus ? 0 - size.value : size.value;
   return { name, joints, places: joints.map((j) => within(j, way === 'to' ? angle : j.now + (back ? -angle : angle))) };
 }
@@ -5600,10 +5601,24 @@ function jointsTurned(name, part) {
   return joints.some((j) => j.type === 'slide') ? [] : joints;
 }
 
-// Whether a size in degrees has this name: "elbow" for an "Elbow angle".
-function isAngleSize(name, part) {
+const ONE_WAY = /^(?:twist|roll|pan)$/; // these say which way it goes, so they don't fit just any hinge
+
+// The hinges that a verb and a name mean together: the one called after both, as "wrist_twist" for "twist the wrist", or else those that the name means.
+// For a verb that says which way it goes that must be the only joint with this name.
+function jointsTurnedBy(verb, name, part) {
+  const joints = jointsTurned(name, part);
+  if (verb === 'turn' || isPartName(name, part)) return joints; // every hinge turns, so "turn" tells none apart
+  const start = `${plain(name)} `;
+  const own = workingJoints(part).filter((j) => plain(j.id).startsWith(start));
+  const called = own.filter((j) => j.type !== 'slide' && plain(j.id).slice(start.length).split(' ').includes(verb));
+  if (called.length === 1) return called;
+  return ONE_WAY.test(verb) && new Set([...joints, ...own]).size > 1 ? [] : joints;
+}
+
+// Whether a size in degrees has this name: "elbow" for an "Elbow angle", and with the verb "twist" also for an "Elbow twist".
+function isAngleSize(name, part, verb) {
   const angles = labelled(part).filter(([, p]) => p.unit === 'deg');
-  return sizesNamed(angles, words(name), (t) => t === 'angle', false).length > 0;
+  return sizesNamed(angles, words(name), (t) => t === 'angle' || t === verb, false).length > 0;
 }
 
 const EITHER_WAY = 'open(?:s|ing)?|clos(?:es?|ing)|shut(?:s|ting)?|mov(?:es?|ing)|lift(?:s|ing)?';

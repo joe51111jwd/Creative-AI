@@ -5982,6 +5982,34 @@ test('bend, tilt, swing, move and set turn a hinge by or to an angle', () => {
   assert.deepEqual(turned('Turn the elbow 30 degrees', size('Elbow angle', 'deg')), [30]);
 });
 
+test('a verb that is in the id of a joint moves that one of several with the same name', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', min: -90, max: 90, now: 10, ...more });
+  const part = (name, joints, params = {}) => ({ ...emptyPart(), name, params, features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });
+  const turned = (said, on) => {
+    const to = turnedTo(plainWords(said), on);
+    return to && [to.name, to.joints.map((j) => j.id).join(), ...to.places];
+  };
+  const wrist = [joint('wrist_tilt', 'wrist'), joint('wrist_twist', 'roll')];
+  const arm = part('Robot arm', [joint('elbow', 'fore'), ...wrist]);
+  const camera = part('Camera mount', [joint('head_pan', 'yoke'), joint('head_tilt', 'cradle'), joint('head_roll', 'plate')]);
+  const crank = part('Winch', [joint('crank_hinge', 'crank')]);
+  for (const [said, on, want] of [
+    ['Twist the wrist 45 degrees.', arm, ['wrist', 'wrist_twist', 55]], ['Twist the wrist back by 45 degrees', arm, ['wrist', 'wrist_twist', -35]], ['Twist the wrist to -30 degrees', arm, ['wrist', 'wrist_twist', -30]],
+    ['Tilt the wrist 20 degrees', arm, ['wrist', 'wrist_tilt', 30]], ['Turn the wrist 45 degrees', arm, ['wrist', 'wrist_tilt', 55]], ['Roll the wrist 45 degrees', arm, null],
+    ['Twist the elbow 20 degrees', arm, ['elbow', 'elbow', 30]], ['Twist the elbow and the wrist 20 degrees', arm, null], ['Twist the robot arm 20 degrees', arm, null], ['Twist the wrist', arm, null],
+    ['Tilt the wrist 20 degrees', part('Arm', [joint('wrist_tilt', 'hand'), joint('wrist_twist', 'wrist')]), ['wrist', 'wrist_tilt', 30]],
+    ['Pan the head 20 degrees', camera, ['head', 'head_pan', 30]], ['Tilt the head 20 degrees', camera, ['head', 'head_tilt', 30]], ['Roll the head 20 degrees', camera, ['head', 'head_roll', 30]],
+    ['Twist the head 20 degrees', camera, null], ['Turn the head 20 degrees', camera, null],
+    ['Twist the crank 20 degrees', crank, ['crank', 'crank_hinge', 30]], ['Roll the crank to 20 degrees', crank, ['crank', 'crank_hinge', 20]],
+    ['Roll the head 20 degrees', part('Rig', [joint('head_roll_left', 'a'), joint('head_roll_right', 'b')]), null],
+    ['Twist the tray 20 degrees', part('Desk', [joint('tray_twist', 'tray', { type: 'slide' })]), null],
+  ]) assert.deepEqual(turned(said, on), want, said);
+  for (const label of ['Wrist angle', 'Wrist twist', 'Wrist twist angle']) {
+    assert.equal(turned('Twist the wrist 45 degrees', part('Arm', wrist, { size: { label, value: 20, unit: 'deg', source: 'said' } })), null, label);
+  }
+  assert.equal(severalNamed('head', camera), null, '"the head is", not "the head are"');
+});
+
 test('turn, rotate, bend, tilt and swing move a hinge a bit, halfway or all the way without a number', () => {
   const joint = (id, group, min, max, now = 0, type = 'hinge') => ({ id, group, type, min, max, now });
   const part = (name, joints, params = {}) => ({ ...emptyPart(), name, params, features: ['base', ...joints.map((j) => j.group)].map((group) => ({ id: `${group}_body`, group })), joints });

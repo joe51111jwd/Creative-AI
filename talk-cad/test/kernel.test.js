@@ -2854,6 +2854,56 @@ for (const [name, f, volume, shells] of [
   });
 }
 
+// Smooth bodies on their side, open underneath, such as a grip. Their closed ends have round corners, which lead a
+// rounding on over the rim of the open side. So no more than the wall fits there, and that is known before it is tried.
+const gripLoft = (secs, more) => ({ id: 'l', type: 'loft', axis: '+X', ruled: false, hollow: { t: 2, open: ['-Z'] }, sections: secs.map(([h, w, d, r]) => ({ h, shape: { kind: 'rect', w, h: d, r } })), ...more });
+const threeGrip = [[0, 30, 20, 6], [50, 40, 30, 8], [110, 26, 16, 5]];
+const fourGrip = [[0, 34, 24, 7], [35, 44, 32, 9], [80, 36, 26, 7], [120, 42, 30, 8]];
+const notWider = [{ id: 'l', level: 'warning', text: 'rounded by 2 mm, because 3 mm does not fit with a wall of 2 mm' }];
+for (const [name, secs, volume, size] of [['three sections', threeGrip, 21194, [110, 40, 30]], ['four sections', fourGrip, 27288, [120, 44.08, 32.03]]]) {
+  test.slow(`a smooth grip that is open along its length is rounded in one go: ${name}`, async (t) => {
+    // The engine gets compiled while it is first used, which is no part of what a grip takes.
+    (await loadKernel(() => ({}))).build(part([gripLoft(secs.map(([h, ...rest]) => [h * 1.1, ...rest]), { round: 2 })]));
+    for (const round of [2, 3]) {
+      const fresh = await loadKernel(() => ({}));
+      const { mock: fillet } = t.mock.method(_3DShape.prototype, 'fillet');
+      const from = now();
+      const out = fresh.build(part([gripLoft(secs, { round })]));
+      const took = minus(now(), from).processor / 1000;
+      const tries = fillet.callCount();
+      fillet.restore();
+      t.diagnostic(`round ${round}: ${took.toFixed(2)} s of processor time`);
+      assert.deepEqual(out.problems, round > 2 ? notWider : []);
+      assert.equal(out.pieces, 1);
+      near(out.volume, volume, 0.01);
+      out.box[1].forEach((v, k) => assert.ok(Math.abs(v - out.box[0][k] - size[k]) < 0.01, `box ${JSON.stringify(out.box)}`));
+      assert.equal(tries, 1);
+      assert.ok(took < 4, `${took} s`);
+      // Rods through both side walls and through the top.
+      for (const [axis, at, walls] of [['Y', [20, -50, 0], 2], ['Y', [60, -50, 0], 2], ['Z', [60, 0, 0], 1], ['X', [-5, 0, 0], 1]]) {
+        const met = fresh.build(part([gripLoft(secs, { round }), { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.5, h: axis === 'Y' ? 100 : 50 }])).volume / (PI * 0.25 ** 2);
+        assert.ok(met > walls * 2 * 0.99 && met < walls * 2 * 1.3, `${axis} ${at}: ${met}`);
+      }
+    }
+  });
+}
+
+test.slow('a smooth grip with a level open side, or with sharp corners, keeps a rounding larger than its wall', () => {
+  for (const secs of [[[0, 40, 24, 6], [50, 46, 24, 6], [100, 36, 24, 6]], [[0, 30, 20], [50, 40, 30], [110, 26, 16]]]) {
+    const out = kernel.build(part([gripLoft(secs, { round: 3 })]));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    assert.ok(out.volume < kernel.build(part([gripLoft(secs, { round: 2 })])).volume);
+  }
+});
+
+test('a smooth grip whose wall does not fit stays solid, with the rounding it has without a wall', () => {
+  const f = gripLoft([[0, 12, 20, 5], [50, 14, 30, 5], [110, 10, 16, 4]], { round: 6, hollow: { t: 5.5, open: ['-Z'] } });
+  const [out, solid] = [f, { ...f, hollow: undefined }].map((one) => kernel.build(part([one])));
+  assert.deepEqual(out.problems.map((p) => p.text), [...solid.problems.map((p) => p.text), 'it was left solid: a wall of 5.5 mm does not fit']);
+  near(out.volume, solid.volume, 0.01);
+});
+
 test('a smooth rounded body with sections of different kinds that cannot be hollow stays solid', () => {
   const out = kernel.build(part([mixedLoft(roundNeck, 13, ['+Z'])]));
   assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a wall of 13 mm does not fit']);

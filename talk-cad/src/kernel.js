@@ -2772,8 +2772,25 @@ export function createKernel(r) {
   // How much a face looks along `dir`, from 1 to -1, on average over the whole of it.
   function facing(face, dir) {
     const steps = [0.125, 0.375, 0.625, 0.875];
-    const all = steps.flatMap((u) => steps.map((v) => dot(unit(face.normalAt(face.pointOnSurface(u, v)).toTuple()), dir)));
-    return all.reduce((sum, v) => sum + v, 0) / all.length;
+    const oc = r.getOC();
+    const surface = oc.BRep_Tool.Surface(face.wrapped);
+    const tools = [new oc.gp_Pnt(), new oc.gp_Vec(), new oc.gp_Vec()];
+    const { uMin, uMax, vMin, vMax } = face.UVBounds;
+    try {
+      // Its normal at a point is slow, as that is looked for on the face first, so it only tells which side is out.
+      let out = 0;
+      const all = steps.flatMap((u) => steps.map((v) => {
+        surface.D1(uMin + (uMax - uMin) * u, vMin + (vMax - vMin) * v, ...tools);
+        const [at, along, up] = tools.map((x) => [x.X(), x.Y(), x.Z()]);
+        const way = cross(along, up);
+        if (!(size(way) > 1e-9)) return dot(unit(face.normalAt(at).toTuple()), dir);
+        out ||= Math.sign(dot(way, face.normalAt(at).toTuple()));
+        return (out * dot(way, dir)) / size(way);
+      }));
+      return all.reduce((sum, v) => sum + v, 0) / all.length;
+    } finally {
+      [surface, ...tools].forEach((x) => x.delete());
+    }
   }
 
   // The edges around the faces that reach `level` and mostly face that way. For a
@@ -3333,16 +3350,19 @@ export function createKernel(r) {
   // Rounds a step's own solids before they are placed and joined, while their
   // edges are still simple. One that cannot take the radius gets a half, a quarter
   // or an eighth of it, or only on some edges, or else stays sharp. Gives each solid
-  // with the radius used, and as `from` the sharp one it was made of.
-  function soften(list, f, num, warn) {
+  // with the radius used, and as `from` the sharp one it was made of. With `whole` the solids stay without their
+  // hollow, else a radius that its wall is known not to take is not tried, and `tight` has what to report then.
+  function soften(list, f, num, warn, whole = false) {
     if (!takes(f, 'round', warn)) return list.map((solid) => ({ solid, used: 0 }));
     const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
     let failed = null;
     let less = null;
     const out = list.map((s, i) => {
       try {
-        const asked = num(rad);
-        if (asked === 0) return { solid: s, used: 0 };
+        const wanted = num(rad);
+        if (wanted === 0) return { solid: s, used: 0 };
+        const t = f.hollow && !whole && (edges ?? 'all') === 'all' ? num(f.hollow.t) : 0;
+        const asked = t > 0 && wanted > t && roundsOverRim(s, f, points(f.at, num)[i], num) ? t : wanted;
         // A rounded rim cannot be opened, so rounding every edge spares it.
         const isOpen = (solid) => {
           if ((edges ?? 'all') !== 'all') return () => false;
@@ -3382,6 +3402,7 @@ export function createKernel(r) {
           made = withoutFaint() ?? filletSome(s, asked, { edges, skip }, num);
           if (!made) throw err;
         }
+        if (asked < wanted && !made.some) return { ...made, less: null, tight: lessRound(made.used, wanted, t) };
         less = made.less ?? less;
         return made;
       } catch (err) {
@@ -3391,6 +3412,37 @@ export function createKernel(r) {
     });
     if (failed || less) warn(failed ?? less);
     return out;
+  }
+
+  // Whether the rounding of a loft that is open along its length runs over the rim of a closed end. It goes on along
+  // a smooth outline, so round corners lead it from the other edges of the end onto the one at the open side. There a
+  // radius larger than the wall takes the whole end of the wall away. Not where the end reaches as far out as the open
+  // side does anywhere: opening() takes the rounding there for a part of that side.
+  function roundsOverRim(body, f, at, num) {
+    if (f.type !== 'loft' || (f.op ?? 'add') !== 'add' || halved(f, num, body, at)) return false;
+    const { dir } = axisOf(f.axis);
+    const isOpen = opening(body, f.hollow.open);
+    const rims = body.faces.filter((face) => face.geomType !== 'PLANE' && isOpen(face)).map((face) => ({ face, edges: face.edges }));
+    const sides = [f.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    const lids = rims.length ? body.faces.filter((face) => face.geomType === 'PLANE' && !isOpen(face) && Math.abs(dot(unit(face.normalAt().toTuple()), dir)) > 0.999) : [];
+    return lids.some((lid) => {
+      const edges = lid.edges.map((edge) => ({ edge, ends: [0, 1].map((k) => ({ p: edge.pointAt(k).toTuple(), way: unit(edge.tangentAt(k).toTuple()) })) }));
+      const runsOn = ({ edge, ends }) => edges.some((o) => !o.edge.isSame(edge)
+        && ends.some((a) => o.ends.some((b) => dist(a.p, b.p) < TOL && Math.abs(dot(a.way, b.way)) > 1 - 1e-6)));
+      const shared = edges.flatMap((e) => rims.filter(({ edges: own }) => own.some((x) => x.isSame(e.edge))).map(({ face }) => {
+        const p = e.edge.pointAt(0.5).toTuple();
+        const out = unit(face.normalAt(p).toTuple());
+        const side = sides.reduce((a, b) => (dot(b.dir, out) > dot(a.dir, out) ? b : a));
+        // The rounding reaches in by its radius times 1 - cos of the angle between the two, and 15 % of the wall may go.
+        return { side, face, level: dot(p, side.dir), eats: dot(out, unit(lid.normalAt().toTuple())) < 0.85 && runsOn(e) };
+      }));
+      return sides.some((side) => {
+        const own = shared.filter((e) => e.side === side);
+        if (!own.some(({ eats }) => eats)) return false;
+        const reach = Math.max(...own.map(({ face }) => boxOf(face)[side.sign > 0 ? 1 : 0]['XYZ'.indexOf(side.letter)] * side.sign));
+        return Math.max(...own.map(({ level }) => level)) < reach - 0.01;
+      });
+    });
   }
 
   const openings = new WeakMap(); // body -> sides -> what opening() gave, as looking for them is slow
@@ -3737,6 +3789,7 @@ export function createKernel(r) {
   }
 
   // Takes the space inside `plain` out of a solid with rounded edges. With `shut` no side is open.
+  // Where `plain` is `smooth`, no two of its faces run on in one another, and looking for such is slow.
   function without(solid, plain, isOpen, shut = false) {
     const { parts } = plain;
     // Sewing makes one shell only, and around a space closed all round there are two.
@@ -3758,7 +3811,7 @@ export function createKernel(r) {
         return r.measureArea(holed) < r.measureArea(face) ? holed : r.addHolesInFace(face, own.map((w) => r.cast(w.wrapped.Reversed())));
       });
       return [...solid.faces.filter((face) => !isOpen(face)), ...rims, ...parts.inner];
-    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? takeOut(solid, plain.space());
+    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? takeOut(solid, plain.space(), !plain.smooth);
   }
 
   // Cuts the space inside, or a list of solids at once, out of a body, or one body out of another close to it. Hollow walls run close
@@ -4038,10 +4091,12 @@ export function createKernel(r) {
             const [at, along, up] = look(u, v);
             const way = mixAt(places, v).reduce((sum, k, i) => add(sum, ins[i], k), [0, 0, 0]);
             const on = (step) => look(u + step[0] / size(along), Math.min(vMax, Math.max(vMin, v + step[1] / size(up))))[0];
-            return { at, way, on, keeps: -out * dot(way, unit(cross(along, up))) };
+            return { at, way, on, h: heightOf(at), keeps: -out * dot(way, unit(cross(along, up))) };
           });
         });
-      }).filter(({ at, keeps }) => keeps > 0.1 && heightOf(at) > low && heightOf(at) < high).sort((a, b) => a.keeps - b.keeps).slice(0, 8);
+      }).filter(({ at, keeps }) => keeps > 0.1 && heightOf(at) > low && heightOf(at) < high).sort((a, b) => a.keeps - b.keeps)
+        // Not all at one height: at an open end the walls slant most, but nothing comes near from beyond it.
+        .filter(({ h }, i, all) => i < 8 || all.slice(0, i).filter((o) => Math.abs(o.h - h) < TOL).length < 6).slice(0, 24);
       if (!spots.length) return null;
       const aim = t * 1.002; // less than what counts as too thick
       let by = aim / spots[0].keeps;
@@ -4054,6 +4109,50 @@ export function createKernel(r) {
         by *= aim / gap;
       }
       return by;
+    } catch {
+      return null;
+    } finally {
+      used.forEach((x) => x.delete());
+    }
+  }
+
+  // The part of a smooth loft between two heights, made of its own sides, which is far quicker than cutting it.
+  // `heightOf` gives the height of a point. Null where a side does not run all along or its lines are not level.
+  function loftBetween(solid, dir, heightOf, ends) {
+    const oc = r.getOC();
+    const used = [];
+    try {
+      const isEnd = (face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), dir)) > 0.999;
+      const [low, high] = [Math.min(...ends), Math.max(...ends)];
+      const sides = solid.faces.filter((face) => !isEnd(face)).map((face) => {
+        const surface = oc.BRep_Tool.Surface(face.wrapped);
+        const p = new oc.gp_Pnt();
+        used.push(surface, p);
+        const { uMin, uMax, vMin, vMax } = face.UVBounds;
+        const height = (v, k = 0.5) => {
+          surface.D0(uMin + (uMax - uMin) * k, v, p);
+          return heightOf([p.X(), p.Y(), p.Z()]);
+        };
+        const rises = height(vMin) < height(vMax);
+        const [first, last] = [low, high].map((h) => {
+          const end = [vMin, vMax].find((v) => Math.abs(height(v) - h) < 1e-7);
+          if (end !== undefined) return end;
+          let [a, b] = [vMin, vMax];
+          for (let i = 0; i < 50; i++) {
+            const middle = (a + b) / 2;
+            if ((height(middle) < h) === rises) a = middle;
+            else b = middle;
+          }
+          return (a + b) / 2;
+        });
+        if ([[first, low], [last, high]].some(([v, h]) => [0, 0.2, 0.5, 0.7, 1].some((k) => Math.abs(height(v, k) - h) > 1e-6))) throw new Error('its lines are not level');
+        const maker = new oc.BRepBuilderAPI_MakeFace(surface, uMin, uMax, Math.min(first, last), Math.max(first, last), 1e-6);
+        used.push(maker);
+        return r.cast(maker.Face());
+      });
+      const caps = [low, high].map((h) => r.makeFace(chain(sides.flatMap((face) => face.edges.filter((e) => [0, 0.5, 1].every((k) => Math.abs(heightOf(e.pointAt(k).toTuple()) - h) < 1e-5))))));
+      const out = r.makeSolid([...sides, ...caps]);
+      return volumeOf(out) > 0 && volumeOf(out) < volumeOf(solid) && sound(out) ? out : null;
     } catch {
       return null;
     } finally {
@@ -4254,6 +4353,7 @@ export function createKernel(r) {
     });
     const lids = lidsAt(ends.filter(({ cap, domed }) => !domed && !isOpen(cap)));
     const stops = long.length ? lidsAt(ends.filter((end) => end.domed)) : [];
+    const heightOf = (p) => dot(add(p, at, -1), ax.dir);
     const spaceFor = (moves) => {
       const inner = secs.map(({ d, h }, i) => ({ d: inwards((!domed && runs[i]?.out(2 * moves[i].by)) || d, moves[i].by), h: h + moves[i].up }));
       const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
@@ -4261,7 +4361,10 @@ export function createKernel(r) {
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
       if (within.some((height) => height < 0)) return null;
       const space = loftThrough(inner, step, at, within);
-      return lids.length ? takeOut(space, lids, step.ruled !== false) : space;
+      if (!lids.length) return space;
+      const trimmed = step.ruled === false && !domed && loops(inner[0].d).length === 1
+        && loftBetween(space, ax.dir, heightOf, ends.map(({ h, way, cap }) => h + (isOpen(cap) ? 0 : way * t)));
+      return trimmed || takeOut(space, lids, step.ruled !== false);
     };
     // The space between domes is closed all round, and a second one opens it. That one is a little
     // narrower, so that no two faces nearly lie in one another, and stops a wall before a dome.
@@ -4314,13 +4417,20 @@ export function createKernel(r) {
       const parts = insideOf(body, space, body.faces.filter(isOpen));
       // A space that comes out through a wall takes away less than its volume.
       parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
-      return keepsWall(body, out, parts, () => space, isOpen, t, gap) ? { out, space: () => space } : null;
+      // Through an open long side it reaches out of the body, but then the closed faces tell.
+      const closed = body.faces.filter((face) => !isOpen(face));
+      const passes = long.length > 0 && !domed && leavesWhole(closed, out);
+      parts.within ||= passes;
+      return keepsWall(body, out, parts, () => space, isOpen, t, gap) ? { out, space: () => space, parts: passes ? partsOf(body, out, closed) : undefined, smooth: step.ruled === false && !throughDomes } : null;
     };
     if (coaxial(step)) return result(spaceFor(coneMoves(secs.map(({ h, shape }) => ({ h, rad: num(shape.d) / 2 })), t)));
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
     const soft = twistsSoftly(secs);
-    const twist = soft && !domed && twistMove(
-      body.faces.filter((face) => !isCap(face) && face.geomType !== 'PLANE'), ax.dir, (p) => dot(add(p, at, -1), ax.dir), secs.map(({ h }) => h),
+    // A smooth side is steeper in some places than straight ones between its sections. Where a corner gets lost, no
+    // point of the space belongs to it.
+    const swings = step.ruled === false && !secs.some(({ d }) => shrinkingCorners(d).some(({ rad }) => rad < t + TOL));
+    const twist = (soft || swings) && !domed && twistMove(
+      body.faces.filter((face) => !isCap(face) && !isOpen(face) && face.geomType !== 'PLANE'), ax.dir, heightOf, secs.map(({ h }) => h),
       ends.map(({ h, way, cap }) => h + (isOpen(cap) ? 0 : way * t)), t,
     );
     // Where a wall is still thinner than asked, move the sections further to make up for it, and back where
@@ -4334,7 +4444,9 @@ export function createKernel(r) {
       try {
         for (let i = 0; i < 4 && space && volumeOf(space) > 1e-6; i++) {
           const parts = insideOf(body, space, opened);
-          gap = gauge.gap(parts.inner);
+          // The ends of the space come nearest to the walls along their edges, which its sides have as well.
+          const beside = parts.inner.filter((face) => face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) < 0.999);
+          gap = gauge.gap(domed ? parts.inner : beside);
           const thick = by > t && gap > t * 1.005;
           if (gap > t - TOL && (!thick || i === 3)) {
             if (flat.length) {
@@ -5066,7 +5178,7 @@ export function createKernel(r) {
       const long = [f.open ?? '+Z'].flat().some((side) => axisOf(side).letter !== axisOf(step.axis).letter);
       if (long) {
         const made = carveLoft(body, step, at, t, num);
-        if (made) return made;
+        if (made) return { ...made, moved: true };
       }
       if (!coaxial(step) && !domed) {
         const secs = step.sections.map(({ h, shape }) => ({ h: num(h), d: drawShape(shape, num) }));
@@ -5676,11 +5788,12 @@ export function createKernel(r) {
       try {
         const at = points(f.at, num)[i];
         const made = thinOne(one, one.from ?? sharp[i], at, readable(f, at, num, box), num);
-        less ??= made.less;
+        less ??= made.less ?? one.tight;
         return made;
       } catch (err) {
         failed = reason(err, f, 'hollow');
-        return { whole: one.solid, made: one.solid };
+        const { solid } = one.tight ? soften([sharp[i]], { ...f, at: points(f.at, num)[i] }, num, warn, true)[0] : one;
+        return { whole: solid, made: solid };
       }
     });
     if (less) warn(less);

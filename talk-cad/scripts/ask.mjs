@@ -5,6 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { GUIDE } from '../src/prompt.js';
 
 const IDLE = 10 * 60000; // a process started ahead is let go after this long unused
 
@@ -14,6 +15,8 @@ function command() {
   return places.filter(Boolean).map((dir) => path.join(dir, 'claude')).find((file) => existsSync(file)) ?? null;
 }
 
+const SYSTEM = 'You answer inside a web page. Follow the instructions in the message exactly.';
+
 const fail = (code, message) => Object.assign(new Error(message), { code });
 function reason(message) {
   if (/log ?in|logged|authenticat|oauth|401/i.test(message)) return 'signed_out';
@@ -21,7 +24,7 @@ function reason(message) {
   return 'failed';
 }
 
-function start({ model, effort }) {
+function start({ model, effort, guided = true }) {
   const file = command();
   if (!file) throw fail('missing', 'Claude Code is not installed');
   const args = [
@@ -29,7 +32,9 @@ function start({ model, effort }) {
     // Only the page's own message counts: no project notes, settings or connectors.
     '--setting-sources', '', '--strict-mcp-config',
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-    '--system-prompt', 'You answer inside a web page. Follow the instructions in the message exactly.',
+    // The cache only matches from the start, and pictures come first in the
+    // message, so what never changes goes ahead of them here.
+    '--system-prompt', guided ? `${SYSTEM}\n\n${GUIDE}` : SYSTEM,
   ];
   const child = spawn(file, args, { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
   child.log = '';
@@ -74,7 +79,9 @@ function take({ model, effort }) {
 
 export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onText = () => {}, signal }) {
   return new Promise((resolve, reject) => {
-    const child = take({ model, effort });
+    // Another guide (eval --prompt) must not be answered under this one as well.
+    const guided = prompt.startsWith(GUIDE);
+    const child = guided ? take({ model, effort }) : start({ model, effort, guided });
     const stop = () => child.kill();
     signal?.addEventListener('abort', stop, { once: true });
     let text = '';
@@ -110,7 +117,7 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
       reject(fail(reason(why), why)); // does nothing once answered
     });
     const content = images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
-    content.push({ type: 'text', text: prompt });
+    content.push({ type: 'text', text: guided ? prompt.slice(GUIDE.length).trimStart() : prompt });
     child.stdin.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
   });
 }

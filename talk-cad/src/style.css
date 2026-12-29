@@ -237,6 +237,8 @@ main:has(#stage[data-mode=idle]) #answer:not(:has(#said:not(:empty), #ask:not([h
 @keyframes dots { 0% { content: '' } 25% { content: '.' } 50% { content: '..' } 75% { content: '...' } }
 #ask { font: 600 clamp(21px, 1.8vw, 27px)/1.14 var(--head); text-wrap: balance }
 #bring-back { justify-self: start; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--ink) 9%, transparent); font-weight: 600 } #bring-back:hover { background: color-mix(in srgb, var(--ink) 16%, transparent) }
+/* Below "What can I say?", in the room #answer keeps free at its right, so nothing moves when it comes and goes. */
+#cancel { position: absolute; top: 132px; right: 12px; height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--ink) 9%, transparent); font-weight: 600 } #cancel:hover { background: color-mix(in srgb, var(--ink) 16%, transparent) }
 #type { display: flex; gap: 8px; padding: 0 12px 12px }
 #type button { flex: none; height: 52px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--ink); color: var(--panel); font: 600 18px var(--head); transition: background .15s, transform .15s }
 #type button:hover { background: color-mix(in srgb, var(--ink) 85%, var(--dye-light)) } #type button:active { transform: scale(.98) }
@@ -312,6 +314,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 12p
   main > aside { order: 2; overflow: visible; max-height: none; align-self: auto; box-shadow: none }
   #side > #log { overflow: visible }
   #answer { min-height: 68px; padding: 2px 112px 8px 12px } #type { padding: 0 8px 8px }
+  #cancel { top: 122px; right: 8px; height: 32px }
   #ask { font-size: 20px } #words { font-size: 16px } #heard { font-size: 15px; padding: 0 10px }
   #type #mic { width: 52px; padding: 0 14px; overflow: hidden; gap: 30px } #mic::before { flex: none }
   #type button { padding: 0 14px }

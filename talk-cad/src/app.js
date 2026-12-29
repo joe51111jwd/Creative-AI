@@ -81,7 +81,8 @@ const WORKING = { // what Claude is busy with, until it says something itself
   design: 'Checking the design',
 };
 const SHOW_WAITED = 10000; // how long a request runs before the time since it was sent stands behind one of WORKING
-const LONG_WAIT = 30000; // and before that says how long it can take
+const SHOW_CANCEL = 3000; // and before the button that calls it off shows, so that it does not flash by at a quick answer
+const LONG_WAIT = 30000; // and before the time says how long it can take
 const BRING_BACK = 20000; // how long a picture they took out can be brought back
 
 const PICTURE_STORE = `${STORE}-picture`; // a small picture of the part, with the `time` of the part it shows
@@ -1154,6 +1155,11 @@ function unanswered() {
 
 // A check or a look they asked for themselves, which has no words of theirs, while it has changed nothing yet.
 const askedFor = () => [turn, ...aside].filter((mine) => mine?.asked && !mine.said.length && !mine.before);
+// The requests that cancel() would stop for them. One that the app began by itself does not count, however long it runs.
+function cancellable() {
+  const words = unanswered();
+  return [...[turn, ...coming].filter((mine) => mine?.said.some((t) => words.includes(t))), ...askedFor()];
+}
 const canCancel = () => unanswered().length > 0 || checkWanted || askedFor().length > 0;
 
 // The sides it was given get no look of their own any more.
@@ -4882,6 +4888,16 @@ function drawWaited() {
   const ms = turn?.sentAt && saysWorking() ? Date.now() - turn.sentAt : 0;
   const text = ms < SHOW_WAITED ? '' : `, ${Math.floor(ms / 1000)} s${ms < LONG_WAIT ? '' : '. This can take up to a minute'}`;
   if ($('waited').textContent !== text) $('waited').textContent = text;
+  drawCancel();
+}
+
+function drawCancel() {
+  const button = $('cancel');
+  const on = $('said').classList.contains('busy') && cancellable().some((mine) => Date.now() - mine.askedAt >= SHOW_CANCEL);
+  if (button.hidden === !on) return;
+  const focused = document.activeElement === button;
+  button.hidden = !on;
+  if (focused) $('words').focus();
 }
 
 function workingOn({ task }) {
@@ -6403,6 +6419,10 @@ $('measure').onsubmit = (e) => {
 $('measure-close').onclick = closeMeasure;
 $('remove-picture').onclick = removePicture;
 $('bring-back').onclick = returnRemoved;
+$('cancel').onclick = () => {
+  settleTurn();
+  cancelUnanswered();
+};
 $('type').onsubmit = (e) => {
   e.preventDefault();
   const text = $('words').value.trim();

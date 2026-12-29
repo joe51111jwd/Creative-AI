@@ -223,9 +223,11 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
   // `units` is the unit the page is using, also while the person has not picked one.
   function draw(what) {
     last = what;
-    const { part, units, problems = [], asked = [] } = what;
+    const { part, units, asked = [] } = what;
+    const all = what.problems ?? [];
+    const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
-    drawJoints(workingJoints(part), problems, units, shades);
+    drawJoints(workingJoints(part), all, units, shades);
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems, shades);

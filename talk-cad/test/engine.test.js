@@ -18,7 +18,7 @@ async function build(features, hangs, more) {
     }
     postMessage({ id, type, part }) {
       setTimeout(() => {
-        if (type === 'check') return this.say({ type: 'reply', id, out: { problems: [] } });
+        if (type !== 'build') return this.say({ type: 'reply', id, out: { problems: [] } });
         const steps = part.features.filter((f) => !f.off);
         sent.push(steps);
         for (const f of steps) {

@@ -46,10 +46,12 @@ const letGo = () => new Promise((ok) => {
   port2.postMessage(null);
 });
 
-let stop = null; // ends the check under way, and answers it
+const ALIVE = 1000; // ms between two signs of life of a long look, which may take longer than the page waits for one step
 
-// Works in small pieces, so that a newer part does not wait for the whole check.
-async function check(kernel, id) {
+let stop = null; // ends the look under way, and answers it
+
+// Works in small pieces, so that a newer part does not wait for the whole look: check() or touch().
+async function look(kernel, id, type) {
   let over = false;
   const answer = (out) => {
     over = true;
@@ -58,12 +60,17 @@ async function check(kernel, id) {
   };
   stop = () => answer({ stopped: true });
   try {
-    const steps = kernel.check();
+    const steps = kernel[type]();
+    let told = performance.now();
     for (;;) {
       await letGo();
       if (over) return;
       const { done, value } = steps.next();
       if (done) return answer({ problems: value });
+      if (type === 'touch' && performance.now() - told > ALIVE) {
+        told = performance.now();
+        postMessage({ type: 'step', id: type });
+      }
     }
   } catch (err) {
     stop = null; // it is answered with the error
@@ -80,8 +87,8 @@ onmessage = async ({ data }) => {
       const out = kernel.build(data.part, { ghosts: data.ghosts, later: true, onStep: (step) => postMessage({ type: 'step', id: step }) });
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
-    } else if (type === 'check') {
-      await check(kernel, id);
+    } else if (type === 'check' || type === 'touch') {
+      await look(kernel, id, type);
     } else if (type === 'export') {
       kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');

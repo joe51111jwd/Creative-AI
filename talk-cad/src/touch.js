@@ -491,11 +491,12 @@ const tied = ({ joints, ties }, a, b) => ties.some((tie) => {
 });
 
 // Moves the joint `id` over its way, from where the pieces were modelled to both of its ends,
-// and gives { joint, at, groups: [a, b] } for the place nearest to the start where two pieces
+// and gives { joint, at, end, groups: [a, b] } for the place nearest to the start where two pieces
 // run into each other, or null. `meshes` are the pieces as modelled, { name, vertices,
 // triangles }, where the fixed body has no name. `at` is the last value found where they are
-// still free of each other. A generator that pauses after each step, so that it can be stopped.
-export function* findTouch(meshes, mechanism, id) {
+// still free of each other, on the way to `end`. `off` is how far the meshes may be from the real
+// faces, as round pieces that fit go that much into each other when they turn. A generator that pauses after each step, so that it can be stopped.
+export function* findTouch(meshes, mechanism, id, off = 0) {
   const { joints } = mechanism;
   const joint = joints.find((j) => j.id === id);
   const full = meshes.filter((m) => m.triangles.length).map(meshOf);
@@ -510,7 +511,7 @@ export function* findTouch(meshes, mechanism, id) {
   // How deep a pair was at the start is only worked out once the two move against each other.
   const limitOf = (pair, more) => {
     pair.start ??= depth(full[pair.a], full[pair.b], between(still[pair.a], still[pair.b]), 0, Infinity);
-    return pair.start * MORE + more;
+    return pair.start * MORE + more + off;
   };
 
   // The last value between two places, given as the values of all joints, where a pair is still free.
@@ -560,7 +561,7 @@ export function* findTouch(meshes, mechanism, id) {
       let found = null;
       for (const pair of hits) {
         const at = yield* narrow(pair, before, now);
-        if (!found || Math.abs(at) < Math.abs(found.at)) found = { joint: id, at, groups: [full[pair.a].name, full[pair.b].name] };
+        if (!found || Math.abs(at) < Math.abs(found.at)) found = { joint: id, at, end, groups: [full[pair.a].name, full[pair.b].name] };
       }
       if (found) return found;
     }

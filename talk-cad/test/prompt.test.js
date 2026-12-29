@@ -92,6 +92,7 @@ test('Claude is told about groups, joints and matching the pose', () => {
     const prompt = buildPrompt({ part: emptyPart(), task });
     assert.match(prompt.slice(prompt.indexOf('---- NOW ----')), /\{"joint"\} line/, task);
   }
+  assert.match(GUIDE, /says that a piece runs into another .*set the "min" or "max" of that joint to that place, if the real thing stops there, or mend the shape or the pivot\./);
 });
 
 test('Claude is told how to read a movement', () => {

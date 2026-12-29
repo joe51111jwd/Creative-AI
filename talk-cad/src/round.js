@@ -70,6 +70,9 @@ function plan(mechanism, names) {
   return { goals, values };
 }
 
+// The ids of the joints that are moved by hand, as no tie moves them along with another.
+export const leadersOf = (mechanism, names) => [...plan(mechanism, names).goals.keys()];
+
 // The moments of one full round, for writeGLB(): [{ t, values }], in seconds, with where every joint
 // stands. Each joint that no tie moves goes in turn from one end of its way to the other and
 // back, or once around when it can, and takes along what is tied to it. `names` are the

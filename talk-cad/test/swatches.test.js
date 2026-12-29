@@ -95,6 +95,15 @@ test('the swatches go and come back in the kept rows with the second piece', asy
   assert.ok(await bench.page.evaluate(() => window.kept === document.querySelector('#joints input')), 'the slider is the same one');
 });
 
+test('a piece that runs into another says so beside its slider, and not in the steps', async () => {
+  const post = [block('foot', 5, { at: [0, 45, 0], shape: { kind: 'rect', w: 10, h: 60 } }), block('stand', 35, { group: 'post', at: [0, 45, 5], shape: { kind: 'rect', w: 10, h: 6 } })];
+  await open({ name: 'Case', features: [features[0], features[2], ...post], joints: [{ ...joints[0], max: 170 }] });
+  await built(4);
+  await until(() => /^The top lid runs into the post at \d+ degrees, its joint allows 170$/.test(document.querySelector('#joints em')?.textContent));
+  assert.equal(await bench.page.locator('#joints em').isVisible(), true);
+  assert.equal(await bench.page.locator('#steps em').count(), 0);
+});
+
 test('a single body has no swatches', async () => {
   await open({ name: 'Block', features: [features[0], block('foot', 5, { at: [0, 0, -5] })] });
   await built(2);

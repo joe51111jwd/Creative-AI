@@ -10,7 +10,7 @@ const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1)
 
 const LANES = [
   ['Words', ['heard']], ['You pressed or showed', ['press', 'side', 'mark']], ['Stills, taller is sharper', ['still']], ['New sides kept', ['view', 'seen']],
-  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'check', 'model', 'kept', 'judged']], ['Errors', ['error']],
+  ['Asked of Claude', ['request', 'reply']], ['Claude’s lines', ['line', 'edit']], ['Model rebuilt', ['build', 'check', 'touch', 'model', 'kept', 'judged']], ['Errors', ['error']],
 ];
 const WORDS = {
   words: (e) => `Speech recognised: ${e.text}`,
@@ -32,6 +32,7 @@ const WORDS = {
     const later = events.findLast((x) => x.type === 'model' && x.t > e.t && x.file === e.file);
     return `Model after this answer${later ? `, but this picture was replaced at ${clock(later.t)}` : ''}`;
   },
+  touch: (e) => `Looked for pieces that run into each other in ${Math.round(e.ms)} ms${e.problems.length ? `, ${e.problems.length} problems` : ''}`,
   kept: (e) => `Kept the earlier model: ${e.before.errors} errors and ${e.before.warnings} warnings before the check, ${e.after.errors} and ${e.after.warnings} after`,
   judged: (e) => `Claude judged which model matches the pictures better: ${e.better}${e.kept ? ', so the earlier one was kept' : ''}`,
   overtaken: (e) => `Put aside for ${e.by ?? 'new words'}: ${e.task}`,

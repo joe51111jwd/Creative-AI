@@ -101,7 +101,8 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   let running = null;
   let current = null;
   let checking = null; // the check of the part that shows, until a newer one is asked for
-  let costly = null; // the steps and sizes whose check cost a worker: it is not tried on them again
+  let showing = null; // the part that shows, until a newer one is asked for
+  const costly = {}; // for each kind of look, the steps and sizes on which it cost a worker: it is not tried on them again
 
   const start = () => (builder = startWorker(onStatus, start));
 
@@ -145,21 +146,28 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     return { part: { ...part, features }, problems };
   }
 
-  // Nobody waits for this but checked(). When it fails, only its warnings are lost. The worker
-  // stops it for a newer build, whose own check then follows.
-  function check(part, cause) {
+  // When a look fails, only its warnings are lost. The worker stops it for a newer build,
+  // whose own looks then follow.
+  async function look(type, part, cause) {
     const key = JSON.stringify([part.features, part.params]);
-    if (key === costly) return;
+    if (costly[type] === key) return;
     const began = performance.now();
-    const mine = (checking = builder.call({ type: 'check' }, limit).then(({ stopped, problems }) => {
-      if (stopped || mine !== checking) return;
-      trace('check', { ms: +(performance.now() - began).toFixed(1), problems }, cause);
-      onChecked(problems, part);
-    }, (e) => {
-      if (e.restarted) costly = key;
-    }).finally(() => {
+    const { stopped, problems } = await builder.call({ type }, limit).catch((e) => {
+      if (e.restarted) costly[type] = key;
+      return { stopped: true };
+    });
+    if (stopped || part !== showing) return;
+    trace(type, { ms: +(performance.now() - began).toFixed(1), problems }, cause);
+    onChecked(problems, part);
+  }
+
+  // Only checked() waits for the check, and nobody for the look at the ways of the joints after it.
+  function lookOver(part, cause) {
+    showing = part;
+    const mine = (checking = look('check', part, cause).finally(() => {
       if (mine === checking) checking = null;
     }));
+    mine.then(() => part === showing && part.joints?.length && look('touch', part, cause));
   }
 
   async function run() {
@@ -176,7 +184,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         out.problems.push(...problems, ...linkageProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
-        if (!next) check(job.part, job.causes.at(-1));
+        if (!next) lookOver(job.part, job.causes.at(-1));
       } catch (e) {
         const unbegun = e.restarted && e.behind; // it was the check before it that cost the worker
         if (!unbegun) trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
@@ -207,7 +215,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     build(part, ghosts = [], cause = null, still = false, theirs = false) {
       const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [] };
       next = next ? join(next, job) : job;
-      checking = null;
+      checking = showing = null;
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),

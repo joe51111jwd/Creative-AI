@@ -1529,7 +1529,7 @@ async function repair(mine) {
   mine.errors.unshift(...unmended.errors);
   const { first, last } = unmended;
   unmended = nothingLeft();
-  const bad = report?.problems?.filter((p) => p.id === null || mine.touched.has(p.id)) ?? [];
+  const bad = report?.problems?.filter((p) => !p.meets && (p.id === null || mine.touched.has(p.id))) ?? []; // pieces that meet wait for the next request
   if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
   mine.since = first;
   if (!mine.before && last && past.at(-1) === last) mine.before = last; // nothing changed since, so this still belongs to that answer

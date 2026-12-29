@@ -4,10 +4,11 @@
 import { coilMesh, shortestCoil, turnsOf, turnsWithLegs } from './coil.js';
 import { unknownFields } from './fields.js';
 import { writeGLB } from './glb.js';
-import { mechanismOf } from './linkage.js';
+import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, paramsUsed, scopeOf } from './model.js';
-import { roundOf } from './round.js';
+import { leadersOf, roundOf } from './round.js';
 import { shadesOf } from './shades.js';
+import { findTouch } from './touch.js';
 
 const AXES = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 // Sketch axes per normal: always X,Y / X,Z / Y,Z whichever way the step points.
@@ -234,6 +235,8 @@ export function createKernel(r) {
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
   const nothing = function* () { return []; };
   let check = nothing; // looks the last built part over, see build()
+  let touch = nothing; // looks for pieces of it that run into each other on their way
+  let lastTouch = null; // the last such look, see touchLook()
 
   // The volume of a body, measured once: slow, and each step asks for what the one before it left.
   // Only for shapes that are never changed in place.
@@ -3442,13 +3445,16 @@ export function createKernel(r) {
 
   const stl = () => writeSTL(fileMeshes(shown()));
 
+  // A joint that could not be placed stands still, as in the other files.
+  const placedMechanism = (part, placed) => mechanismOf({
+    ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 })),
+  });
+
   // What a file that shows the movement is made from, of the part as it was last built. Each piece
   // is meshed as modelled, with every joint at 0.
   function moving(part) {
     const { rest, placed } = shown();
-    // A joint that could not be placed stands still, as in the other files.
-    const joints = part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 }));
-    const mechanism = mechanismOf({ ...part, joints });
+    const mechanism = placedMechanism(part, placed);
     const shades = shadesOf(part);
     const pieces = rest.map(({ group, made }) => ({
       name: group,
@@ -3675,6 +3681,49 @@ export function createKernel(r) {
     return found;
   }
 
+  // ---------- pieces that run into each other on their way ----------
+
+  function touchText({ joint: id, at, end, groups }, { joints }) {
+    const { type } = joints.find((j) => j.id === id);
+    const moved = (group) => chainOf(joints, group).some((j) => j.id === id);
+    const [a, b] = groups.toSorted((p, q) => moved(q) - moved(p)).map((group) => (group ? `the ${group.replaceAll('_', ' ')}` : 'the fixed body'));
+    // Rounded towards the start, so that the pieces are still free there when it becomes the limit.
+    const place = type === 'slide' ? `${Math.trunc(at * 10) / 10 || 0} mm` : `${Math.trunc(at) || 0} degrees`;
+    return `T${a.slice(1)} runs into ${b} at ${place}, its joint allows ${+end.toFixed(1)}`;
+  }
+
+  function* findTouches(meshes, mechanism, off) {
+    const found = [];
+    for (const id of leadersOf(mechanism, meshes.map((m) => m.name))) {
+      yield;
+      const hit = yield* findTouch(meshes, mechanism, id, off);
+      if (hit) found.push({ id, level: 'warning', meets: true, text: touchText(hit, mechanism) });
+    }
+    return found;
+  }
+
+  // The look at the pieces as modelled, without the springs, which give way. It is the last one
+  // again, as far as that got, until a body, a tie or anything of a joint but where it stands changes.
+  function touchLook(part, placed, full, off) {
+    const solid = full.filter(([, { solid }]) => solid);
+    const { joints, ties } = placedMechanism(part, placed);
+    const key = JSON.stringify([joints.map(({ now, ...j }) => j), ties, solid.map(([group]) => group)]);
+    if (lastTouch?.key !== key || solid.some(([, made], i) => made !== lastTouch.bodies[i])) {
+      const meshes = solid.map(([name, { mesh }]) => ({ name, vertices: mesh.body[0].vertices, triangles: mesh.body[0].triangles }));
+      lastTouch = { key, bodies: solid.map(([, made]) => made), steps: findTouches(meshes, { joints, ties }, off), found: null };
+    }
+    return lastTouch;
+  }
+
+  function* goOn(look) {
+    while (!look.found) {
+      const { done, value } = look.steps.next();
+      if (done) look.found = value ?? []; // nothing when it failed before
+      else yield;
+    }
+    return look.found;
+  }
+
   // ---------- springs inside solid material ----------
 
   // A spring lying on a face may be sunk into it by about its wire, which for a
@@ -3808,10 +3857,12 @@ export function createKernel(r) {
   // that stick out, groups that run through each other and springs without room are not looked
   // for: check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
+  // touch() is one more such look, at the ways of the joints. What it found is among the problems
+  // of later builds for as long as it holds.
   // `forFile` makes only the bodies that step(), stl() and glb() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
-    check = nothing;
+    check = touch = nothing;
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
     const chains = new Map(); // the steps of each group in this build
@@ -4000,6 +4051,15 @@ export function createKernel(r) {
       pieces += made.pieces;
       if (made.pieces > 1) problems.push({ id: null, level: 'warning', text: `${group ? `group "${group}"` : 'the part'} is in ${made.pieces} separate pieces that do not touch` });
     }
+    if (part.joints?.length) {
+      try {
+        const look = touchLook(part, joints, full, tolerance);
+        if (look.found) problems.push(...look.found);
+        else touch = () => goOn(look);
+      } catch {
+        // a tie cannot be worked out, and the part itself is fine
+      }
+    }
     const ghostMeshes = {};
     for (const id of ghosts) {
       if (!toolShapes[id]) continue;
@@ -4039,6 +4099,7 @@ export function createKernel(r) {
   return {
     build,
     check: () => check(),
+    touch: () => touch(),
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     glb,

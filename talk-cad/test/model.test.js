@@ -2678,7 +2678,7 @@ test('"160 by 40 by 30" sets the overall sizes, in the order that suits the part
   assert.equal(quickEdits('160 by 40 by 30', p, 'mm', ['al']), null, 'it may be the arm that Claude asked about');
 });
 
-test('one number for two or three named sizes sets each of them', () => {
+test('one number for several named sizes sets each of them', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ l: size('Length', 80), w: size('Width', 40), h: size('Height', 30) });
   const edits = (said, part = p, ...more) => quickEdits(said, part, ...more)?.map((line) => [line.param, line.value, line.unit]) ?? null;
@@ -2718,6 +2718,49 @@ test('one number for two or three named sizes sets each of them', () => {
   assert.deepEqual(edits('the hole count and the rib count are both 5', others), each('mn', 5, ''));
   assert.deepEqual(edits('the hole radius and slot depth are 4 mm', others), [['d', 8, 'mm'], ['s', 4, 'mm']]);
   for (const said of ['the wall and the hole are 6 mm', 'the slot depth and the hole are 6 mm', 'the tilt angle and the slot depth are 6', 'the hole radius and the hole diameter are 6 mm']) assert.equal(edits(said, others), null, said);
+});
+
+test('one number and one kind of size for several things sets each of them', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 3), l: size('Lid thickness', 2), b: size('Base thickness', 5), f: size('Shelf thickness', 3), d: size('Hole diameter', 6), k: size('Knob diameter', 10), sd: size('Slot depth', 5), gd: size('Groove depth', 4), g: size('Groove width', 5) });
+  const edits = (said, part = p) => quickEdits(said, part)?.map((line) => [line.param, line.value, line.unit]) ?? null;
+  const cases = [
+    ['make the lid and the wall 4 mm thick', { l: 4, t: 4 }],
+    ['make the wall and the lid 4 mm', { t: 4, l: 4 }],
+    ['set the wall and the lid thickness to 4 mm', { t: 4, l: 4 }],
+    ['Can you make the lid and the wall 4 mm thick, please.', { l: 4, t: 4 }],
+    ['the lid and the walls are both 4 mm thick', { l: 4, t: 4 }],
+    ['the lid and the wall are 4 mm thick each', { l: 4, t: 4 }],
+    ['make the lid and the wall 4 mm in thickness', { l: 4, t: 4 }],
+    ['the lid thickness and the wall are 4 mm', { l: 4, t: 4 }],
+    ['make the lid, the wall and the base 4 mm thick', { l: 4, t: 4, b: 4 }],
+    ['make the lid, the wall, the base and the shelf 4 mm thick', { l: 4, t: 4, b: 4, f: 4 }],
+    ['make the hole and the knob 8 mm', { d: 8, k: 8 }],
+    ['set the hole and the knob radius to 4 mm', { d: 8, k: 8 }],
+    ['make the slot and the groove 6 mm deep', { sd: 6, gd: 6 }],
+    ['the slot and the groove depth are 6 mm', { sd: 6, gd: 6 }],
+  ];
+  for (const [said, sizes] of cases) assert.deepEqual(edits(said), Object.entries(sizes).map(([name, value]) => [name, value, 'mm']), said);
+
+  const toClaude = [
+    'make the lid and the handle 4 mm thick', 'make the lid and the handle 4 mm', 'set the handle and the lid thickness to 4 mm',
+    'make the lid and the hole 4 mm thick', 'make the wall and the hole 4 mm', 'the hole and the wall thickness are 4 mm', 'the hole radius and the knob are 5 mm',
+    'make the slot and the groove 6 mm', 'make the slot and the groove 6 mm wide', 'the lid and the groove width are 4 mm thick',
+    'make the lid and the wall 4 mm thick at the top', 'make the lid and the wall 1 mm thicker', 'make the lid and the wall 4 mm apart', 'make the lid or the wall 4 mm thick',
+    'are the lid and the wall 4 mm thick', 'the lid and the wall are 4 mm thick?', 'make a lid and a wall 4 mm thick', 'hide the lid and make the wall 4 mm thick',
+  ];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+
+  const three = ['make the lid and the wall 4 mm thick', 'make the wall and the lid 4 mm', 'set the wall and the lid thickness to 4 mm'];
+  const twoWalls = withParams({ a: size('Left wall thickness', 3), b: size('Right wall thickness', 3), l: size('Lid thickness', 2) });
+  for (const said of three) assert.equal(edits(said, twoWalls), null, `${said}: which wall`);
+  assert.deepEqual(edits('make the left wall and the lid 4 mm thick', twoWalls), [['a', 4, 'mm'], ['l', 4, 'mm']]);
+  const joined = { lw: size('Lid and wall thickness', 3), b: size('Base thickness', 5) };
+  for (const part of [withParams(joined), withParams({ ...joined, t: size('Wall thickness', 3), l: size('Lid thickness', 2) })]) {
+    for (const said of ['make the lid and wall and the base 4 mm thick', 'make the lid and wall and the base 4 mm', 'set the base and the lid and wall thickness to 4 mm']) assert.equal(edits(said, part), null, said);
+  }
+  const plain = withParams({ x: size('Wall', 5), sd: size('Slot depth', 5) });
+  assert.deepEqual(edits('the wall and the slot depth are 6 mm', plain), [['x', 6, 'mm'], ['sd', 6, 'mm']], 'a label without a kind');
 });
 
 test('sizes given together are all kept, and the longest scales the other guesses', () => {

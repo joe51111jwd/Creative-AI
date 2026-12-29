@@ -2597,31 +2597,44 @@ function sizeByOther(text, part) {
 const BEFORE_SHARED = new Set([...FILLER, 'both', 'all', 'each'].filter((t) => t !== 'and'));
 const IN_NAME = new Set(['the', 'its', 'of']);
 
-// "The width and height are both 50" as a line for each of the two or three sizes named, each read by quickEdit(), or null
-// when one of them is not clear. A name must say what kind of size it is: "the wall and the hole are 8 mm" may be about others.
+// "The width and height are both 50" as a line for each of the sizes named, each read by quickEdit(), or null when one
+// of them is not clear. A kind of size at the end counts for every name: "the lid and the wall are 4 mm thick", "the lid and
+// the wall thickness are 4 mm". With no kind said the sizes must be of one kind: "the wall and the hole are 8 mm" may be about others.
 function sameForEach(text, part, fallbackUnit, asked) {
   if (text.includes('?')) return null;
   const { words: w, sizes } = readSizes(asStatement(text.split(COMMA).join(' and ')));
   if (sizes.length !== 1 || QUESTION.test(w.join(' '))) return null;
   const [{ from, to }] = sizes;
-  if (!w.slice(to).every((t) => FILLER.has(t) || t === 'each')) return null;
+  const after = w.slice(to).filter((t) => t !== 'each');
+  const kindAfter = kindSaid([...w.slice(0, to), ...after], to);
+  if (!kindAfter && !after.every((t) => FILLER.has(t))) return null;
   const end = w.slice(0, from).findLastIndex((t) => !BEFORE_SHARED.has(t)) + 1;
   const names = bareSentence(w.slice(0, end)).replace(/^(?:make|set|change) /, '').replace(/^both /, '').split(/(?: and)+ /);
-  if (names.length < 2 || names.length > 3) return null;
+  if (names.length < 2) return null;
   const said = names.map((name) => name.split(' ').filter((t) => !IN_NAME.has(t)));
   if (said.some((name) => !name.length || name.some((t) => FILLER.has(t)))) return null;
 
-  const lines = names.map((name) => quickEdit(`${name} is ${w.slice(from, to).join(' ')}`, part, fallbackUnit, asked));
-  if (!lines.every(Boolean) || new Set(lines.map((l) => l.param)).size < lines.length || new Set(lines.map((l) => l.unit)).size > 1) return null;
   const labels = labelled(part);
+  const last = said.at(-1);
+  const kind = kindAfter ?? (last.length > 1 && SIZE_KINDS.has(last.at(-1)) ? last.at(-1) : null);
+  const number = [...w.slice(from, to), ...(kindAfter ? after : [])].join(' ');
+  const lines = names.map((name, i) => {
+    const lacksKind = kind && !said[i].some((t) => SIZE_KINDS.has(t)) && !labelledJust(said[i], labels).length;
+    if (lacksKind) said[i].push(kind);
+    return quickEdit(`${name}${lacksKind && !kindAfter ? ` ${kind}` : ''} is ${number}`, part, fallbackUnit, asked);
+  });
+  if (!lines.every(Boolean) || new Set(lines.map((l) => l.param)).size < lines.length || new Set(lines.map((l) => l.unit)).size > 1) return null;
   const has = (list, t) => list.some((other) => sameButPlural(other, t));
-  const saysKind = (name, i) => name.some((t) => SIZE_KINDS.has(t)) || labels.find(([param]) => param === lines[i].param)[2].every((t) => isOverall(t) || has(name, t));
-  if (!said.every(saysKind)) return null;
+  const labelOf = (i) => labels.find(([param]) => param === lines[i].param)[2];
+  const saysKind = (name, i) => name.some((t) => SIZE_KINDS.has(t)) || labelOf(i).every((t) => isOverall(t) || has(name, t));
+  const [first, ...others] = said.map((name, i) => [name, labelOf(i)].map((list) => list.find((t) => SIZE_KINDS.has(t))).find(Boolean));
+  const oneKind = first && others.every((other) => other === first);
+  if (!oneKind && !said.every(saysKind)) return null;
   // "The base width and height" may mean the height of the base.
-  const others = labels.filter(([param]) => !lines.some((l) => l.param === param));
+  const rest = labels.filter(([param]) => !lines.some((l) => l.param === param));
   const unclear = said.some((name) => {
     const more = said.flat().filter((t) => !has(name, t));
-    return others.some(([, , label]) => name.every((t) => has(label, t)) && more.some((t) => has(label, t)));
+    return rest.some(([, , label]) => name.every((t) => has(label, t)) && more.some((t) => has(label, t)));
   });
   return unclear ? null : lines.map(stored);
 }

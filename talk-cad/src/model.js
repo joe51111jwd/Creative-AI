@@ -4991,6 +4991,8 @@ export function dropStandIns(part, standIn, sent = new Set(), sizes = []) {
 }
 
 export const isBody = (f) => (f.op ?? 'add') === 'add' && !['hole', 'pocket', 'fillet', 'chamfer', 'shell', 'spring'].includes(f.type);
+/** Whether a step adds a part that is bought, and not the opening for one. */
+export const isBought = (f) => f.type === 'bought' && (f.op ?? 'add') === 'add';
 const cutsAway = (f) => ['hole', 'pocket'].includes(f.type) || f.op === 'cut';
 
 // What "show only the lid" leaves: { shown: the steps of that name, rest: those to hide }. Null when the name finds only cuts or roundings, or nothing.
@@ -5025,6 +5027,13 @@ export function pieceAlone(name, part) {
   }
   out.aside = [...needed];
   return { part: out, steps };
+}
+
+// Whether all that these steps add is bought, or a copy of what is.
+export function onlyBought(steps, part, met = []) {
+  const solid = steps.filter((f) => isBody(f) || f.type === 'spring');
+  const copied = (f) => part.features.filter((x) => x.group === f.of && !x.off);
+  return solid.length > 0 && solid.every((f) => isBought(f) || (f.type === 'copy' && !met.includes(f) && onlyBought(copied(f), part, [...met, f])));
 }
 
 const ONLY_SIDE = /^(?:front|back|left|right|top|bottom|side|inside|outside)$/;

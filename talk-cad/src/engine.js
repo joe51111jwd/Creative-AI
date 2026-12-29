@@ -279,5 +279,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       return [...out.problems, ...problems, ...linkageProblems(part), ...meshingProblems(part)];
     },
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
+    // The same for a printer, without what is bought: { data, bought, pieces }, with a list of { part, count } and how many pieces are in it.
+    toPrint: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format, toPrint: true }),
   };
 }

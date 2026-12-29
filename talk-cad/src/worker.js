@@ -99,10 +99,10 @@ onmessage = async ({ data }) => {
     } else if (type === 'size') {
       postMessage({ type: 'reply', id, out: kernel.sizeOf(data.group) });
     } else if (type === 'export') {
-      kernel.build(data.part, { forFile: true });
+      const bought = data.toPrint ? kernel.buildToPrint(data.part) : void kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');
       const write = { step: () => kernel.step(data.part.name), stl: () => kernel.stl(), pieces: () => kernel.stlApart(), glb: () => kernel.glb(data.part), moving: () => kernel.moving(data.part) }[data.format];
-      postMessage({ type: 'reply', id, out: write() });
+      postMessage({ type: 'reply', id, out: data.toPrint ? { data: write(), bought, pieces: kernel.bodies().length } : write() });
     }
   } catch (err) {
     postMessage({ type: 'reply', id, error: err?.message || 'the CAD engine stopped' });

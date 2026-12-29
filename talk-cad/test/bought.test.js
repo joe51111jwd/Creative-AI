@@ -1,8 +1,9 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
-import { BOUGHT, boughtPart, boxAround, hasLength } from '../src/bought.js';
-import { emptyPart, paramsUsed, scaleWhole } from '../src/model.js';
+import { BOUGHT, boughtPart, boxAround, hasLength, toBuy } from '../src/bought.js';
+import { withoutBought } from '../src/kernel.js';
+import { emptyPart, onlyBought, paramsUsed, scaleWhole } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -186,4 +187,86 @@ test('making the whole part twice as big moves a servo and leaves it as it was',
   scaleWhole(part, 2);
   assert.deepEqual(part.features, [{ ...features[0], at: ['reach', 0, 20] }, features[1], features[2]]);
   alone().forEach((corner, i) => corner.forEach((v, k) => near(v, before[i][k] + [50, 0, 10][k])));
+});
+
+// ---------- files for printing ----------
+
+const bracket = { id: 'bracket', type: 'extrude', at: [0, 0, -30], depth: 26, shape: { kind: 'rect', w: 120, h: 60 } };
+const window = servo('servo standard', { id: 'window', op: 'cut', gap: 0.3 });
+const partOf = (...features) => ({ name: 't', params: {}, features, notes: [] });
+const bytes = async (blob) => Buffer.from(await blob.arrayBuffer());
+const stepSolids = async () => (await kernel.step('t').text()).match(/MANIFOLD_SOLID_BREP\(/g).length;
+
+for (const group of [undefined, 'motor']) {
+  test(`files for printing hold a bracket with its opening and not the servo ${group ? 'beside' : 'in'} it`, async () => {
+    const whole = partOf(bracket, window, servo('servo standard', { group }));
+    const servoVolume = measureVolume(made(servo('servo standard')));
+    kernel.build(partOf(bracket, window), { forFile: true });
+    const [stl, apart] = [await bytes(kernel.stl()), await bytes(kernel.stlApart())];
+    const volume = measureVolume(kernel.body());
+
+    assert.deepEqual(kernel.buildToPrint(whole), [{ part: 'servo standard', count: 1 }]);
+    near(measureVolume(kernel.body()), volume);
+    assert.ok(stl.equals(await bytes(kernel.stl())));
+    assert.ok(apart.equals(await bytes(kernel.stlApart())));
+    assert.equal(kernel.bodies().length, 1);
+
+    kernel.build(whole, { forFile: true });
+    near(measureVolume(kernel.body()), volume + servoVolume, 0.1);
+    assert.equal(await stepSolids(), group ? 2 : 1, 'in one group they touch, so they are one solid');
+  });
+}
+
+test('what to buy counts every place, repeat and copy, and no hidden one or twin', () => {
+  const part = partOf(
+    bracket,
+    servo('servo standard', { group: 'motor', at: [[0, 0, 0], [0, 40, 0]], repeat: { linear: { count: 2, step: [80, 0, 0] } } }),
+    { id: 'others', type: 'copy', group: 'others', of: 'motor', move: [0, 0, 100] },
+    servo('servo micro', { id: 'small', repeat: { mirror: 'Y' } }),
+    servo('servo micro', { id: 'spare', off: true }),
+  );
+  const bought = kernel.buildToPrint(part);
+  assert.deepEqual(bought, [{ part: 'servo standard', count: 8 }, { part: 'servo micro', count: 1 }]);
+  assert.equal(toBuy(bought), '8 standard servos, 1 micro servo');
+  assert.equal(kernel.bodies().length, 1);
+});
+
+test('what to buy names every kind of part, and screws by their length', () => {
+  const screws = (id, len, at) => ({ id, type: 'bought', part: 'screw M3', len, at });
+  const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
+  assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
+  assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
+});
+
+test.slow('a pocket for a piece with a servo in it keeps the shape of the servo', () => {
+  const block = { ...bracket, at: [0, 0, -60], depth: 100 };
+  const horn = { id: 'horn', type: 'cylinder', group: 'motor', at: [0, 0, 6], d: 20, h: 3 };
+  const pocket = { id: 'room', type: 'pocket', for: 'motor', gap: 0.3 };
+  const part = partOf(servo('servo standard', { group: 'motor' }), horn, block, pocket);
+  const out = kernel.build(part);
+  assert.deepEqual(out.problems.filter((p) => p.level === 'error'), []);
+  const volumeOf = (name) => measureVolume(kernel.bodies().find(({ group }) => group === name).body);
+  const wanted = volumeOf('');
+  assert.equal(kernel.buildToPrint(part)[0].count, 1);
+  near(volumeOf(''), wanted);
+  near(volumeOf('motor'), Math.PI * 100 * 3);
+  assert.equal(kernel.bodies().length, 2);
+});
+
+test('a part without bought solids is printed as it is', () => {
+  const part = partOf(bracket, window);
+  assert.equal(withoutBought(part), part);
+  assert.deepEqual(kernel.buildToPrint(part), []);
+});
+
+test('a piece is bought when all it adds is, also as a copy', () => {
+  const copy = { id: 'twin', type: 'copy', group: 'twin', of: 'motor', mirror: 'X' };
+  const part = partOf(servo('servo micro', { group: 'motor' }), copy, bracket, window);
+  const only = (...ids) => onlyBought(part.features.filter((f) => ids.includes(f.id)), part);
+  assert.ok(only('servo'));
+  assert.ok(only('twin'));
+  assert.ok(!only('window'));
+  assert.ok(!only('servo', 'bracket'));
+  const round = [{ ...copy, of: 'b', group: 'a' }, { ...copy, of: 'a', group: 'b' }];
+  assert.ok(!onlyBought(round, partOf(...round)));
 });

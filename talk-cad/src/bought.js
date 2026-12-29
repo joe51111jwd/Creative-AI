@@ -152,6 +152,12 @@ export function boughtPart(name, len) {
   throw new Error(name === undefined ? `"part" is missing: ${known}` : `unknown part ${JSON.stringify(name)}: ${known}`);
 }
 
+/** What to buy, from a list of { part, len, count }: "4 standard servos, 1 NEMA 17 stepper, 8 M3 screws 12 long". */
+export const toBuy = (list) => list.map(({ part, len, count }) => {
+  const [kind, size] = part.split(' ');
+  return `${count} ${size.replace('nema', 'NEMA ')} ${kind}${count === 1 ? '' : 's'}${len ? ` ${len} long` : ''}`;
+}).join(', ');
+
 /** The solids of the opening for a part, with `gap` mm of room around it. */
 export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, clear = 0, ...rod }) => {
   const deeper = seat ? 0 : gap;

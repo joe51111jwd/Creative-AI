@@ -13,7 +13,7 @@ import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
-import { evaluate, isFixed, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
+import { evaluate, isBought, isFixed, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
 import { shadesOf } from './shades.js';
 import { holdsPoint, mayFace, meetingPlaces, meshed, OFF, planeBetween, planesAround, surelyThrough, surfacesApart, toTriangle } from './through.js';
@@ -143,6 +143,25 @@ export function groupOrder(features) {
   };
   for (const group of groups.keys()) visit(group);
   return [...order];
+}
+
+// The part without the solids that are bought, for printing. The openings they cut stay. A pocket keeps the shape of all that sits
+// in it: a group with bought solids is then built a second time, whole, as one of the groups in `aside`.
+export function withoutBought(part) {
+  const steps = part.features.filter((f) => !f.off);
+  if (!steps.some(isBought)) return part;
+  const holding = new Set(steps.filter(isBought).map((f) => f.group)); // this and `whole` grow while they are walked
+  for (const group of holding) for (const f of steps) if (f.type === 'copy' && group && f.of === group) holding.add(f.group);
+  const whole = new Set(steps.filter((f) => f.type === 'pocket' && f.for !== f.group && f.for && holding.has(f.for)).map((f) => f.for));
+  for (const group of whole) for (const f of steps) if (f.group === group && f.type === 'copy' && holding.has(f.of)) whole.add(f.of);
+  const twin = (group) => `${group} whole`; // no name has a space in it
+  const inPocket = (f) => (f.type === 'pocket' && f.for !== f.group && whole.has(f.for) ? { ...f, for: twin(f.for) } : f);
+  const twins = steps.filter((f) => whole.has(f.group)).map((f) => ({ ...inPocket(f), group: twin(f.group), ...(f.type === 'copy' && whole.has(f.of) && { of: twin(f.of) }) }));
+  return {
+    ...part,
+    features: [...part.features.map((f) => (isBought(f) ? { ...f, off: true } : inPocket(f))), ...twins],
+    aside: [...(part.aside ?? []), ...[...whole].map(twin)],
+  };
 }
 
 // Why a step cannot copy the group it names, or null when it can. Hidden steps count only as a group that is there.
@@ -11901,6 +11920,26 @@ export function createKernel(r) {
     };
   }
 
+  // Builds what is printed of a part, for stl() and stlApart(). Gives what is left out of it, to buy, as a list of { part, count },
+  // with the `len` of a part that comes in any length.
+  function buildToPrint(part) {
+    build(withoutBought(part), { forFile: true });
+    const scope = scopeOf(part);
+    const num = (v) => evaluate(v, scope);
+    const steps = part.features.filter((f) => !f.off);
+    const namesIn = (list) => list.flatMap((f) => {
+      if (f.type === 'copy') return copyRefused(f, part.features) ? [] : namesIn(steps.filter((x) => x.group === f.of));
+      if (!isBought(f)) return [];
+      try {
+        return place(tools(f, num, null, () => {}), f, num).map(() => ({ part: f.part, ...(hasLength(f.part) && { len: +num(f.len).toFixed(2) }) }));
+      } catch {
+        return []; // the page tells that it could not be built
+      }
+    });
+    const found = namesIn(steps.filter((f) => !part.aside?.includes(f.group)));
+    return [...Map.groupBy(found, (one) => JSON.stringify(one)).values()].map((all) => ({ ...all[0], count: all.length }));
+  }
+
   const last = () => shown().body;
 
   // The closed bodies by group, where their joints put them, each with its joint as turns() gives it.
@@ -11915,6 +11954,7 @@ export function createKernel(r) {
 
   return {
     build,
+    buildToPrint,
     check: () => check(),
     touch: () => touch(),
     pick: (group, point) => pick(group, point),

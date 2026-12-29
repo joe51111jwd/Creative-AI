@@ -2,8 +2,9 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
+import { toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
 import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
@@ -5527,10 +5528,11 @@ const TO_CHECK = {
 };
 
 // What to check before printing a file made now. One with only the `steps` of a piece has just the faults of groups that are wholly in it.
-function toCheck(steps = null) {
+function toCheck(steps = null, toPrint = false) {
   if (engine.busy()) return ''; // the report is still on the part before the last change
   const inFile = (group) => !steps || s.part.features.every((f) => (f.group ?? '') !== group || (!f.off && steps.some(({ id }) => id === f.id)));
-  const found = (kind) => report?.problems.some((p) => p.kind === kind && p.groups.every(inFile));
+  const leftOut = (group) => toPrint && onlyBought(s.part.features.filter((f) => (f.group ?? '') === group && !f.off), s.part);
+  const found = (kind) => report?.problems.some((p) => p.kind === kind && p.groups.every((group) => inFile(group) && !leftOut(group)));
   return Object.keys(TO_CHECK).filter(found).map((kind) => TO_CHECK[kind]).join('');
 }
 
@@ -5601,9 +5603,25 @@ async function saveAloud(asked, piece = null, toPrint = false) {
   await saveFile(format, true, piece, toPrint);
 }
 
+const TO_PRINT = ['stl', 'pieces']; // the kinds of file that leave out what is bought
+
+// What to say when all that a file for printing would hold is bought, or nothing.
+function allBought(format, piece = null) {
+  if (!TO_PRINT.includes(format)) return '';
+  const { steps, part } = (piece && pieceAlone(piece, s.part)) || { steps: s.part.features.filter((f) => !f.off), part: s.part };
+  if (!onlyBought(steps, part)) return '';
+  if (!piece) return 'All of it is bought, so there is nothing to print.';
+  return isPlural(piece) ? `The ${piece} are bought parts, so there is nothing to print.` : `The ${piece} is a bought part, so there is nothing to print.`;
+}
+
+// What a file for printing left out, with a space before it. `from` names the file when there are more.
+const leftOutText = (bought, from = '') => (bought?.length ? ` Left out${from}, to buy: ${toBuy(bought)}.` : '');
+
 // Why this kind of file cannot be made of the part now, or nothing when it can.
 function whyNoFile(format, piece = null) {
   if (!piece && allHidden(format)) return ALL_HIDDEN;
+  const bought = allBought(format, piece);
+  if (bought) return bought;
   if (format === 'pieces' && !(report?.bodies > 1)) return 'It is one piece, so save it as an STL.';
   if (format === 'film' && !canFilm()) return 'No piece of it can move, so there is no film to save.';
   if (format === 'film' && filmButton().disabled) return 'The film is already being made.';
@@ -5645,10 +5663,12 @@ async function saveAllAloud(formats) {
   const names = [...alike].map(([what, some]) => `${FILE_LIST.format(some.map(({ filename }) => filename))}${what}`).join(', and ');
   const went = [names && `saved ${names}`, failed.join(', and ')].filter(Boolean).join(', but ');
   const guesses = saved.find((file) => file.guesses)?.guesses;
-  const other = saved.map((file) => `${file.other}${file.format === 'pieces' ? PIECES_TOGETHER : ''}`).join('');
+  const other = saved.map((file) => `${file.other}${file.format === 'pieces' && file.pieces > 1 ? PIECES_TOGETHER : ''}`).join('');
+  const printed = saved.filter(({ bought }) => bought?.length);
+  const leftOut = leftOutText(printed[0]?.bought, ` of ${FILE_LIST.format(printed.map(({ filename }) => filename))}`);
   const later = saved[0]?.later ?? '';
   const check = saved.find((file) => file.check)?.check ?? '';
-  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}${check}`;
+  const text = `${went[0].toUpperCase()}${went.slice(1)}.${other}${leftOut}${[...reasons, guesses].filter(Boolean).map((more) => ` ${more}`).join('')}${later}${check}`;
   note.textContent = text;
   say(text);
   filesInMaking--;
@@ -5670,7 +5690,7 @@ function fileNow(format, aloud, piece = null) {
     // The menu shows the guesses, but it is closed when a file is asked for in words.
     guesses: aloud && !s.invented && !['json', 'film'].includes(format) ? guessesText(alone ? withoutHidden(part) : part) : '',
     later: notInYet(),
-    check: ['json', 'film', 'glb'].includes(format) ? '' : toCheck(alone?.steps),
+    check: ['json', 'film', 'glb'].includes(format) ? '' : toCheck(alone?.steps, TO_PRINT.includes(format)),
     ...(format === 'json' && { project: { ...snapshot(), part }, views: [...camera.views] }),
   };
 }
@@ -5691,9 +5711,11 @@ async function writeFile({ format, piece, part, steps, unseen, without, project,
   try {
     let data;
     let extension = format;
+    let printed = {};
     if (format === 'json') {
       data = new Blob([JSON.stringify({ ...project, pictures: await picturesToText(views) }, null, 2)], { type: 'application/json' });
     } else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
+    else if (TO_PRINT.includes(format)) ({ data, ...printed } = await engine.toPrint(part, format));
     else data = await engine.export(part, format);
     const lacks = unseen ? lacking(steps, [], (await engine.unseen(part)).problems) : without;
     const what = piece ? `, with only the ${piece}${lacks && ` but${lacks}`}` : lacks;
@@ -5707,7 +5729,7 @@ async function writeFile({ format, piece, part, steps, unseen, without, project,
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
-    return { filename, what, other: format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '' };
+    return { ...printed, filename, what, other: format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '' };
   } finally {
     button.disabled = false;
   }
@@ -5717,8 +5739,9 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
   whichFile = 0; // the menu answers it too
   const note = $('save-result');
   note.hidden = false;
-  if (!piece && allHidden(format)) {
-    note.textContent = ALL_HIDDEN;
+  const reason = !piece && allHidden(format) ? ALL_HIDDEN : allBought(format, piece);
+  if (reason) {
+    note.textContent = reason;
     return;
   }
   const file = fileNow(format, aloud, piece);
@@ -5732,10 +5755,10 @@ async function saveFile(format, aloud = false, piece = null, toPrint = false) {
   };
   filesInMaking++;
   try {
-    const { filename, what, other } = await writeFile(file, aloud ? PREPARING_FILM : '');
-    const together = aloud && format === 'pieces' ? PIECES_TOGETHER : '';
+    const { filename, what, other, bought, pieces } = await writeFile(file, aloud ? PREPARING_FILM : '');
+    const together = aloud && format === 'pieces' && pieces > 1 ? PIECES_TOGETHER : '';
     const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
-    tell(`Saved ${filename}${what}.${other}${together}${next}${file.guesses && ` ${file.guesses}`}${file.later}${file.check}`, say);
+    tell(`Saved ${filename}${what}.${other}${together}${leftOutText(bought)}${next}${file.guesses && ` ${file.guesses}`}${file.later}${file.check}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);

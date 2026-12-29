@@ -253,3 +253,24 @@ test('a part of one piece cannot be saved with its pieces apart', async () => {
   assert.ok(await bench.page.locator('[data-save=stl]').isVisible());
   assert.equal(await pieces().isVisible(), false);
 });
+
+test('a file for printing leaves out what is bought and says what to buy', async () => {
+  const servo = { id: 'servo', type: 'bought', group: 'servo', part: 'servo standard', at: [0, 0, 0] };
+  const bracket = { id: 'bracket', type: 'extrude', at: [0, 0, -30], depth: 26, shape: { kind: 'rect', w: 120, h: 60 } };
+  const project = { part: { name: 'Mount', params: {}, features: [bracket, { ...servo, id: 'window', group: undefined, op: 'cut', gap: 0.3 }, servo] } };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await dimsAre('120 mm', '60 mm', '42.9 mm');
+  await bench.page.locator('#save').evaluate((d) => (d.open = true));
+  await save('stl');
+  await saidSaved('Saved mount.stl. Left out, to buy: 1 standard servo.');
+  await save('step');
+  await saidSaved('Saved mount.step.');
+  const saying = async (words, want) => {
+    await bench.page.fill('#words', words);
+    await bench.page.press('#words', 'Enter');
+    await until((t) => document.querySelector('#said').textContent === t, want).catch(async () => assert.equal(await text('#said'), want));
+  };
+  await saying('save the pieces side by side', 'Saved mount-pieces.stl. Left out, to buy: 1 standard servo.');
+  await saying('save it as STL and STEP', 'Saved mount.stl and mount.step. Left out of mount.stl, to buy: 1 standard servo.');
+  await saying('print the servo', 'The servo is a bought part, so there is nothing to print.');
+});

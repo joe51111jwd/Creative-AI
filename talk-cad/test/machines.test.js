@@ -33,9 +33,10 @@ async function designed(...answers) {
   return { ...made, requests };
 }
 
-test('machines_are_four_to_practise_on_and_four_blind_with_wants_that_the_check_can_read', async () => {
-  assert.equal(new Set(MACHINES.map((m) => m.name)).size, 8);
+test('machines_are_five_to_practise_on_and_four_blind_with_wants_that_the_check_can_read', async () => {
+  assert.equal(new Set(MACHINES.map((m) => m.name)).size, 9);
   assert.equal(MACHINES.filter((m) => m.blind).length, 4);
+  assert.equal(MACHINES.filter((m) => !m.blind).length, 5);
   for (const { name, say, wants } of MACHINES) {
     assert.ok(say.trim(), name);
     assert.ok(say.split(/(?<=[.!?])\s+/).length <= 2, name);
@@ -53,7 +54,7 @@ test('machines_a_run_without_blind_never_lists_the_blind_ones', () => {
   // As it is typed, with a name that does not exist, so that no machine is asked for.
   const script = fileURLToPath(new URL('../scripts/machines.mjs', import.meta.url));
   assert.throws(() => execFileSync(process.execPath, [script, 'no-such'], { encoding: 'utf8', stdio: 'pipe' }), ({ stdout, stderr }) => {
-    assert.match(stderr, /gearbox, piston, gripper, scissor-lift/);
+    assert.match(stderr, /gearbox, piston, gripper, scissor-lift, wiper/);
     return blind.every((name) => !`${stdout}${stderr}`.includes(name));
   });
 });

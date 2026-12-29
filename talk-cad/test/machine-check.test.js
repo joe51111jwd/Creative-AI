@@ -303,21 +303,56 @@ test('machine_with_an_arm_in_the_air_fails_until_a_post_holds_it', async () => {
   assert.deepEqual(failed(await machineCheck(made({ features: [plate, post, arm], joints }))), []);
 });
 
+const wheel = (group, teeth, x) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 5.5], teeth, module: 2, h: 8 });
+const geared = (ratio, reach = 360) => made({
+  features: [{ ...block('base', '', [0, 0, 0], 100), depth: 5 }, wheel('small', 12, 0), wheel('big', 24, 36)],
+  joints: [['small', 0], ['big', 36]].map(([group, x]) => ({ id: `${group}_turn`, group, axis: '+Z', at: [x, 0, 0], min: -reach, max: reach })),
+  ties: ratio ? [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio }] : [],
+});
+
 test('machine_with_tied_gears_fails_when_their_ratio_is_not_that_of_their_teeth', async () => {
   const check = 'gears that are tied fit each other';
-  const wheel = (group, teeth, x) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 5.5], teeth, module: 2, h: 8 });
-  const turn = (group, x) => ({ id: `${group}_turn`, group, axis: '+Z', at: [x, 0, 0], min: -360, max: 360 });
-  const geared = (ratio) => made({
-    features: [{ ...block('base', '', [0, 0, 0], 100), depth: 5 }, wheel('small', 12, 0), wheel('big', 24, 36)],
-    joints: [turn('small', 0), turn('big', 36)],
-    ties: ratio ? [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio }] : [],
-  });
   const line = async (ratio) => (await machineCheck(geared(ratio))).lines.find((l) => l.check === check);
   const wrong = await line(-1);
   assert.equal(wrong.passed, false);
   assert.match(wrong.reason, /ratio of -1 but 12 and 24 teeth turn at -0\.5/);
   assert.equal((await line(-0.5)).passed, true);
   assert.equal(await line(), undefined); // nothing is tied
+});
+
+// A crank of 20, a rod of 80 and a rocker of 40, with the two pivots on the base 80 apart. Discs carry the pins.
+function crankAndRocker() {
+  const [crank, rod, rocker, apart] = [20, 80, 40, 80];
+  const along = (rod ** 2 - rocker ** 2 + (apart - crank) ** 2) / (2 * (apart - crank));
+  const pin = [crank + along, Math.sqrt(rod ** 2 - along ** 2)];
+  const disc = (id, x, d) => ({ id, type: 'cylinder', group: id, at: [x, 0, 5.5], d, h: 5 });
+  const turn = (group, at, reach, on) => ({ id: `${group}_turn`, group, ...(on && { on }), axis: '+Z', at: [...at, 0], min: -reach, max: reach });
+  const part = made({
+    features: [
+      { ...block('base', '', [40, 0, 0]), depth: 5, shape: { kind: 'rect', w: 180, h: 100 } },
+      disc('crank', 0, 48), disc('rocker', apart, 86),
+      { id: 'rod', type: 'extrude', group: 'rod', at: [0, 0, 11], depth: 4, shape: { kind: 'path', start: [crank, -4], to: [[pin[0] + 4, pin[1]], [pin[0] - 4, pin[1] + 4], [crank - 4, 4]] } },
+    ],
+    joints: [turn('crank', [0, 0], 360), turn('rod', [crank, 0], 720, 'crank'), turn('rocker', [apart, 0], 180)],
+    ties: [{ id: 'rod_pin', groups: ['rod', 'rocker'], at: [...pin, 11] }],
+  });
+  // The rocker is at an end when the crank and the rod lie in one line.
+  const [near, far] = [rod - crank, rod + crank].map((reach) => (Math.acos((rocker ** 2 + apart ** 2 - reach ** 2) / (2 * rocker * apart)) * 180) / Math.PI);
+  return { part, swing: far - near };
+}
+
+test('machine_rocker_swings_as_far_as_its_bars_let_it_and_no_further', async () => {
+  const { part, swing } = crankAndRocker();
+  const result = await machineCheck(part, [{ swing }, { swing: swing * 1.2 }, { swing: 360 }]);
+  assert.deepEqual(failed(result), [`wanted: swing ${swing * 1.2}`, 'wanted: swing 360'], describe(result));
+  assert.match(result.lines.find((l) => l.check === `wanted: swing ${swing}`).reason, new RegExp(`rocker_turn swings ${swing.toFixed(1)}\\d* degrees with crank_turn`));
+});
+
+test('machine_gears_that_turn_each_other_do_not_swing', async () => {
+  for (const reach of [360, 80]) { // more than a whole turn, and less
+    const { lines } = await machineCheck(geared(-0.5, reach), [{ swing: reach }]);
+    assert.deepEqual([lines.at(-1).passed, lines.at(-1).reason], [false, 'no hinge swings back and forth with another joint']);
+  }
 });
 
 test('machine_wants_with_a_mistake_are_refused', async () => {

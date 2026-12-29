@@ -30,6 +30,12 @@ export const MACHINES = [
     blind: false,
   },
   {
+    name: 'wiper',
+    say: 'Make a wiper that is driven by a crank. I turn the crank round and round, and the wiper arm swings back and forth over 80 degrees.',
+    wants: [{ joints: 2 }, { swing: 80 }],
+    blind: false,
+  },
+  {
     name: 'drill-stand',
     say: 'Make me a bench stand for a drill, with a base, a column and a head that holds the drill. When I pull the lever down, the head should come down by 50 mm.',
     wants: [{ joints: 2 }, { stroke: 50 }],

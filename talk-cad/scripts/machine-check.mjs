@@ -2,10 +2,12 @@
 //   node scripts/machine-check.mjs <project.json of a recording, or a part> [--wants wants.json] [--json]
 // Prints a table, or the same as JSON with --json. Ends with 1 when the machine fails and 2 when it could not be checked.
 // The wants are a list of what the machine was asked to do, in words that fit any design of it:
-//   [{ "joints": 5 }, { "ratio": 3 }, { "stroke": 40 }]
+//   [{ "joints": 5 }, { "ratio": 3 }, { "stroke": 40 }, { "swing": 80 }]
 //   joints  at least so many joints that can move
 //   ratio   two joints turn at this ratio to each other all the way, either way round, within 2 percent
 //   stroke  a slide goes this far, in mm, within 5 percent, when another joint is driven
+//   swing   a hinge goes back and forth over this many degrees, within 5 percent, when another joint is driven; one that
+//           keeps turning the same way, such as a gear or a wheel, does not count
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -22,7 +24,7 @@ const FINE = 4; // degrees between two places on the way of a hinge, so that the
 const [FEWEST, MOST] = [90, 5000]; // places on one way
 const STILL = 1e-3; // mm or degrees: less than this is no movement
 const CLEAR = 0.1; // degrees between two places from which a ratio can be told
-const WITHIN = { ratio: 0.02, stroke: 0.05 };
+const WITHIN = { ratio: 0.02, stroke: 0.05, swing: 0.05 };
 
 let engine; // one for all machines, as it keeps the steps that stay the same
 
@@ -117,6 +119,27 @@ const strokesOf = ({ joints, trips }) => joints.filter((j) => !hinged(j)).flatMa
   return goes(range) ? [{ id, by: by.id, far: range[1] - range[0] }] : [];
 }));
 
+// Whether a joint goes both up and down on its way from one end of a trip to the other. The two ways of a trip both begin
+// at its start, so the first is taken backwards.
+function turnsBack([down, up], id) {
+  const values = [...down.places.toReversed(), ...up.places.slice(1)].map((place) => place[id]);
+  let [low, high] = [values[0], values[0]];
+  let [rises, falls] = [false, false];
+  for (const v of values) {
+    [low, high] = [Math.min(low, v), Math.max(high, v)];
+    rises ||= goes([low, v]);
+    falls ||= goes([v, high]);
+  }
+  return rises && falls;
+}
+
+// How far each hinge swings back and forth when another joint is driven: [{ id, by, far }]. One that gets a whole turn round
+// goes round, also when it is unsteady and turns back a little on its way, as a rod does on its crank.
+const swingsOf = ({ joints, trips }) => joints.filter(hinged).flatMap(({ id }) => joints.filter((j) => j.id !== id).flatMap((by) => {
+  const [low, high] = rangeOf(trips.get(by.id), id);
+  return high - low < 360 - STILL && turnsBack(trips.get(by.id), id) ? [{ id, by: by.id, far: high - low }] : [];
+}));
+
 const listed = (texts, none) => [...new Set(texts)].join(', ') || none;
 
 const WANTS = {
@@ -133,6 +156,11 @@ const WANTS = {
     const all = strokesOf(movement);
     const right = all.filter(({ far }) => Math.abs(far - wanted) <= wanted * WITHIN.stroke);
     return [right.length > 0, listed((right.length ? right : all).map(({ id, by, far }) => `${id} goes ${show(far)} mm with ${by}`), 'no slide goes along with another joint')];
+  },
+  swing(movement, wanted) {
+    const all = swingsOf(movement);
+    const right = all.filter(({ far }) => Math.abs(far - wanted) <= wanted * WITHIN.swing);
+    return [right.length > 0, listed((right.length ? right : all).map(({ id, by, far }) => `${id} swings ${show(far)} degrees with ${by}`), 'no hinge swings back and forth with another joint')];
   },
 };
 

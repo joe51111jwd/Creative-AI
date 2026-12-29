@@ -2693,8 +2693,8 @@ export function createKernel(r) {
   }
 
   function keepOpening(body, sides, faces) {
-    opening(body, sides);
-    openings.get(body).set([sides ?? '+Z'].flat().join(), (face) => faces.some((x) => x.isSame(face)));
+    const known = openings.get(body) ?? openings.set(body, new Map()).get(body);
+    known.set([sides ?? '+Z'].flat().join(), (face) => faces.some((x) => x.isSame(face)));
   }
 
   function findOpening(body, sides) {
@@ -3016,23 +3016,28 @@ export function createKernel(r) {
     }
     return (parts && sewn(() => {
       const holes = mouths(parts);
+      if (!holes.length) throw new Error('its opening goes on from one side to the next');
       const rims = solid.faces.filter(isOpen).map((face) => {
         const [at, out] = [face.center.toTuple(), unit(face.normalAt().toTuple())];
-        const own = holes.filter((w) => Math.abs(dot(add(w.startPoint.toTuple(), at, -1), out)) < TOL);
-        return own.length ? r.addHolesInFace(face, own) : face;
+        const own = holes.filter((w) => (face.geomType === 'PLANE' ? Math.abs(dot(add(w.startPoint.toTuple(), at, -1), out)) < TOL
+          : r.measureDistanceBetween(r.makeVertex(w.startPoint.toTuple()), face) < TOL));
+        if (!own.length) return face;
+        const holed = r.addHolesInFace(face, own);
+        // On a curved face a hole that runs the wrong way round adds to it.
+        return r.measureArea(holed) < r.measureArea(face) ? holed : r.addHolesInFace(face, own.map((w) => r.cast(w.wrapped.Reversed())));
       });
       return [...solid.faces.filter((face) => !isOpen(face)), ...rims, ...parts.inner];
-    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? solid.cut(plain.space());
+    }, volumeOf(solid) - parts.volume, volumeOf(solid))) ?? takeOut(solid, plain.space());
   }
 
-  // Cuts the space inside out of a body. Its walls run close to each other all over, so the boxes
+  // Cuts the space inside, or a list of solids at once, out of a body. Its walls run close to each other all over, so the boxes
   // along the axes of most faces meet. Boxes that lie along the faces rule out far more pairs.
   function takeOut(body, space, simplify = true) {
     const oc = r.getOC();
     const [from, tools, cutter] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape(), new oc.BRepAlgoAPI_Cut()];
     try {
       from.Append(body.wrapped);
-      tools.Append(space.wrapped);
+      for (const { wrapped } of [space].flat()) tools.Append(wrapped);
       cutter.SetArguments(from);
       cutter.SetTools(tools);
       cutter.SetUseOBB(true);
@@ -3042,6 +3047,22 @@ export function createKernel(r) {
     } finally {
       [cutter, from, tools].forEach((x) => x.delete());
     }
+  }
+
+  // Whether all these faces of a body are still whole once the space inside is taken out. One that comes out through
+  // a wall leaves a hole in it. This also tells where the space goes on out of a curved open side.
+  function leavesWhole(faces, out) {
+    const left = out.faces;
+    return faces.every((face) => left.some((x) => x.isSame(face)));
+  }
+
+  // The same as insideOf() and the volume taken, for without(), where the open sides may be curved: `closed` are the
+  // faces of the body that are still whole in `out`, and only a rim shares an edge with them.
+  function partsOf(body, out, closed) {
+    const edges = closed.flatMap((face) => face.edges);
+    const isRim = (face) => face.edges.some((e) => edges.some((x) => x.isSame(e)));
+    const { true: rims = [], false: inner = [] } = Object.groupBy(out.faces.filter((face) => !closed.some((x) => x.isSame(face))), isRim);
+    return { inner, rims, volume: volumeOf(body) - volumeOf(out) };
   }
 
   // Whether two lists of shapes stay at least `limit` apart. Two points at just that distance,
@@ -3686,7 +3707,9 @@ export function createKernel(r) {
     const faces = [];
     const long = [];
     for (const side of new Set([step.hollow.open ?? '+Z'].flat().map((o) => nameOf(axisOf(o))))) {
-      const own = body.faces.filter(opening(body, side));
+      // Looking for the opening is slow, and an end that faces another way is never it.
+      const { dir } = axisOf(side);
+      const own = ends.some((end) => Math.abs(dot(unit(end.normalAt().toTuple()), dir)) > 0.7) ? body.faces.filter(opening(body, side)) : [];
       if (own.length && own.every(isEnd)) faces.push(...own);
       else long.push(axisOf(side));
     }
@@ -3741,7 +3764,8 @@ export function createKernel(r) {
       return inner;
     })).translate(at);
     // Reaching past the end on both sides, so that no two faces lie in one plane.
-    const openEnds = sweepEnds(body, step, at, num).filter(isOpen);
+    const ends = sweepEnds(body, step, at, num);
+    const openEnds = ends.filter(isOpen);
     const lidsFor = (by) => (layout.closed ? [] : [0, places.length - 1]).flatMap((i) => {
       const { at: o, way, u, n, v, d } = places[i];
       const [x, y] = loops(d)[0].curves[0].firstPoint;
@@ -3751,28 +3775,39 @@ export function createKernel(r) {
     });
     const closed = body.faces.filter((face) => !isOpen(face));
     const open = body.faces.filter(isOpen);
+    const [shut, sides] = [true, false].map((atEnd) => closed.filter((face) => ends.some((end) => end.isSame(face)) === atEnd));
     // Where the body widens, its walls slant and come out thinner than asked: move the sections further.
-    const gauge = wallGauge(closed, t - TOL);
-    let by = t;
-    for (let i = 0; i < 5; i++) {
-      const space = lidsFor(by).reduce((acc, lid) => takeOut(acc, lid), spaceFor(by));
-      const parts = insideOf(body, space, open);
-      const gap = gauge.gap(parts.inner, true);
-      if (!(gap > TOL)) break;
-      if (gap < t - TOL) {
-        by *= t / gap;
-        continue;
+    // The lids are as thick as the wall whatever the sections do, so they are cut off only once the sides fit.
+    const gauge = wallGauge(sides, t - TOL);
+    try {
+      let by = t;
+      for (let i = 0; i < 5; i++) {
+        const whole = spaceFor(by);
+        const caps = sweepEnds(whole, step, at, num); // their edges are those of the other faces
+        const beside = gauge.gap(whole.faces.filter((face) => !caps.some((cap) => cap.isSame(face))), true);
+        if (!(beside > TOL)) return null;
+        if (beside < t - TOL) {
+          by *= t / beside;
+          continue;
+        }
+        const lids = lidsFor(by);
+        const space = lids.length ? takeOut(whole, lids) : whole;
+        const parts = insideOf(body, space, open);
+        const lidGauge = wallGauge(shut, t - TOL);
+        const gap = Math.min(beside, shut.length ? lidGauge.gap(parts.inner) : Infinity);
+        lidGauge.done();
+        const out = takeOut(body, space);
+        if (!sound(out)) return null;
+        if (runs) parts.within = leavesWhole(closed, out);
+        // A space that comes out through a wall takes away less than its volume.
+        else parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
+        if (!keepsWall(body, out, parts, () => space, isOpen, t, gap)) return null;
+        return { out, space: () => space, parts: parts.within ? partsOf(body, out, closed) : undefined };
       }
-      const out = takeOut(body, space);
-      if (!sound(out)) break;
-      // A space that comes out through a wall takes away less than its volume.
-      parts.within &&= Math.abs(volumeOf(body) - volumeOf(out) - volumeOf(space)) < volumeOf(space) * 1e-5;
-      if (!keepsWall(body, out, parts, () => space, isOpen, t, gap)) break;
+      return null;
+    } finally {
       gauge.done();
-      return { out, space: () => space };
     }
-    gauge.done();
-    return null;
   }
 
   // Leaves a space inside a sweep that goes round, which has no ends to keep closed: its sections moved
@@ -4556,21 +4591,22 @@ export function createKernel(r) {
       const isOpen = openingOf(whole, f, at, num);
       const openings = whole.faces.filter(isOpen);
       const parts = insideOf(whole, inner, openings);
-      const volume = volumeOf(inner);
-      const made = without(whole, { parts: parts.within ? { ...parts, volume } : null, space: () => inner }, isOpen);
       const deep = once(() => (lip ? inner.cut(lip) : inner));
       const walls = lip ? insideOf(whole, deep(), openings) : parts;
-      // Points don't tell inside from outside: a space that comes out through a wall takes away less than its volume.
-      walls.within &&= Math.abs(volumeOf(whole) - volumeOf(made) - volume) < volume * 1e-4;
+      const closed = whole.faces.filter((face) => !isOpen(face));
+      const misfit = () => new Error('the wall does not fit its rounded edges');
       // Looks a little further than the limit, because the nearest spot may lie between two points.
-      const measured = () => {
-        const gauge = wallGauge(whole.faces.filter((face) => !isOpen(face)), t * 0.95);
-        const found = gauge.gap(walls.inner);
-        gauge.done();
-        return found;
-      };
-      const gap = walls.within && walls.inner.length ? measured() : 0;
-      if (!sound(made) || !keepsWall(whole, made, walls, deep, isOpen, t * 0.85 + TOL, gap)) throw new Error('the wall does not fit its rounded edges');
+      const gauge = wallGauge(closed, t * 0.95);
+      const gap = walls.inner.length ? gauge.gap(walls.inner) : 0;
+      gauge.done();
+      // Two points too close to each other settle it, before anything is cut or measured exactly.
+      if (walls.inner.length && gap < t * 0.85 - TOL) throw misfit();
+      const volume = volumeOf(inner);
+      const made = without(whole, { parts: parts.within ? { ...parts, volume } : null, space: () => inner }, isOpen);
+      // Points don't tell inside from outside: a space that comes out through a wall takes away less than its volume.
+      if (openings.every((face) => face.geomType === 'PLANE')) walls.within &&= Math.abs(volumeOf(whole) - volumeOf(made) - volume) < volume * 1e-4;
+      else walls.within = leavesWhole(closed, made);
+      if (!sound(made) || !keepsWall(whole, made, walls, deep, isOpen, t * 0.85 + TOL, gap)) throw misfit();
       return { whole, made };
     };
     const round = (solid, rad, edges, skip) => blend(solid, { type: 'fillet', r: rad, edges, skip }, num, () => {}, true);

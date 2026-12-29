@@ -3908,6 +3908,20 @@ test('a sweep open along its length can open at an end, change its size and have
   }
 });
 
+test('a bent cover with rounded edges is hollowed without measuring its whole wall exactly, also when its round is too large', async () => {
+  let exact = 0;
+  const watched = await loadKernel((all) => ({ makeCompound: (...args) => { exact++; return all.makeCompound(...args); } }));
+  const sections = [[30, 20], [24, 14]].map(([w, h], t) => ({ t, shape: { kind: 'rect', w, h, r: 4 } }));
+  const cover = (round) => watched.build(part([{ id: 's', type: 'sweep', path: [[0, 0, 0], [50, 0, 8], [100, 0, 0]], sections, round, hollow: { t: 2, open: '-Z' } }]));
+  for (const [round, text] of [[1, []], [2, []], [3, ['rounded by 2 mm, because 3 mm does not fit with a wall of 2 mm']]]) {
+    const out = cover(round);
+    assert.deepEqual(out.problems.map((p) => p.text), text);
+    assert.equal(out.pieces, 1);
+    near(out.volume, round === 1 ? 13478.44 : 13375.48, 1e-3);
+  }
+  assert.equal(exact, 0);
+});
+
 test('a bent handle of ellipses that change size opens underneath at its widest line', () => {
   const [path, shapes] = [[[0, 0, 0], [50, 0, 8], [100, 0, 0]], [oval(30, 20), oval(24, 14)]];
   const solid = swept(path, shapes);

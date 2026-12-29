@@ -1718,6 +1718,48 @@ function changedBy(text, w, size, part, fallbackUnit, asked) {
   return null;
 }
 
+// The sentences that change a size without a number: "make the wall a little thicker", "the hole should be smaller".
+// In "make the wall much thicker" the "much" is left in the name, so no size fits.
+const SOME = '(?: (?:just )?(?<bit>slightly|a (?:little )?bit|a little|a tad|a touch))?';
+const BY_SOME_MORE = [
+  new RegExp(`^make (?<piece>.+?)${SOME} (?<word>\\w+)$`),
+  new RegExp(`^(?<piece>.+?) should be${SOME} (?<word>\\w+)$`),
+];
+const SOME_PERCENT = { bit: 10, plain: 20 };
+const MAY_MOVE = new Set(['higher', 'lower']); // "make the shelf lower" may move it, so the height must be named
+
+// The steps that small sizes are rounded to, in their own unit. From 200 steps on, a size is large and its step ten times as big.
+const FINE_STEP = { mm: 0.1, cm: 0.01, in: 0.01, deg: 0.1 };
+
+// About `percent` more or less than `value`, rounded, and always at least a step away from it.
+function someMore(value, unit, percent, grows) {
+  const fine = FINE_STEP[unit];
+  const step = value / fine >= 200 - 1e-6 ? fine * 10 : fine;
+  const now = Math.round(+(value / step).toFixed(6));
+  const next = Math.round(+((value * (1 + (grows ? percent : -percent) / 100)) / step).toFixed(6));
+  return (grows ? Math.max(next, now + 1) : Math.min(next, now - 1)) * step;
+}
+
+// "Make the wall a little thicker" as the new size, when it can only be about one known size. A count never is.
+function changedBySome(text, w, part, asked) {
+  if (text.includes('?')) return null;
+  const sentence = bareSentence(w);
+  const { piece, bit, word } = BY_SOME_MORE.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
+  const grows = Object.hasOwn(GROWS, word ?? '');
+  if (!grows && !Object.hasOwn(SHRINKS, word ?? '')) return null;
+  const kinds = grows ? GROWS[word] : SHRINKS[word];
+  const labels = labelled(part).filter(([, p]) => Object.hasOwn(FINE_STEP, p.unit));
+  const named = pieceWords(piece);
+  const isSaid = (t) => named.some((other) => sameButPlural(other, t));
+  let meant = named.length && !(MAY_MOVE.has(word) && !isSaid('height')) ? sizeMeant(labels, named, word, kinds, false) : null;
+  // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
+  if (meant && !meant[2].every((t) => isOverall(t) || isSaid(t)) && hasOthers(meant[0], part)) return null;
+  if (!meant && WHOLE_PART.has(piece)) meant = overallMeant(labels, kinds, asked);
+  if (!meant) return null;
+  const [, p] = meant;
+  return changedLine(meant, someMore(p.value, p.unit, bit ? SOME_PERCENT.bit : SOME_PERCENT.plain, grows));
+}
+
 // "All the holes", "both holes" and "all four holes" are the holes. The words up to the first one in the plural
 // must be a name, so "all the way" and "all the wall is" are left as they are.
 const NAMED = `(?!(?:${[...FILLER].join('|')})\\b)[a-z]`;
@@ -1741,7 +1783,7 @@ function hasOthers(name, part) {
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
-// changedByFactor(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
+// changedByFactor(). "A little thicker" is worked out by changedBySome(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
 // "two more ribs" changes it, see countChangedBy(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, which may mean half of the present size, and a
@@ -1804,6 +1846,7 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   const readAnswer = () => read && answer(asked[0], read.size, read.words, part, fallbackUnit);
   // "This one is 45" seems to have two numbers.
   if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked) ?? corrected(text, w, sizes, part, fallbackUnit, asked) ?? readAnswer();
+  if (!sizes.length) return changedBySome(text, w, part, asked);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;

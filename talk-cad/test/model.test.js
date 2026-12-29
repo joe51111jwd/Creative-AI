@@ -1511,7 +1511,7 @@ test('a size is changed at once by a factor', () => {
 
   const toClaude = [
     'is it twice as long', 'should the wall be half as thick', 'can you make it twice as long', "don't make it twice as long", 'the wall is twice as thick',
-    'make it a bit wider', 'make the hole bigger', 'make the wall as thick', 'make the width half', 'make the width twice', 'make the wall 2 as thick', 'make the wall 2 mm as thick',
+    'make the wall as thick', 'make the width half', 'make the width twice', 'make the wall 2 as thick', 'make the wall 2 mm as thick',
     'make it twice as thick', 'make it twice as big', 'make the arm twice as long', 'make the wall twice as long', 'make the wall twice as thin', 'make it zero times as long', // no size fits
     'double it', 'double the hole', 'double the holes', 'make the second hole twice as big',
     'make it twice as long as the width', 'make it twice as long at the end', 'make it twice as long and half as wide', 'double the length and the width', 'double the wall thickness to 6 mm', 'make it three times longer',
@@ -1536,7 +1536,7 @@ test('bigger and smaller change the only size of the thing they name', () => {
     assert.deepEqual(quickEdit(said, p), { param, value, unit, source, label }, said);
   }
   const toClaude = [
-    'make the hole 1 mm bigger?', 'is the hole 1 mm bigger', 'the hole is 1 mm bigger', 'make the hole a bit bigger', 'make the hole 6 mm smaller', 'make the hole 5 degrees bigger', 'make it 1 mm bigger', 'make the diameter 1 mm bigger', 'make the arm 1 mm bigger',
+    'make the hole 1 mm bigger?', 'is the hole 1 mm bigger', 'the hole is 1 mm bigger', 'make the hole 6 mm smaller', 'make the hole 5 degrees bigger', 'make it 1 mm bigger', 'make the diameter 1 mm bigger', 'make the arm 1 mm bigger',
     'make the pocket 1 mm bigger', 'make the corner 1 mm bigger', // not what bigger says
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
@@ -1597,6 +1597,54 @@ test('a size is changed at once by a factor or a percentage', () => {
   assert.equal(quickEdit('double wall thickness', withParams({ t: size('Wall thickness', 2), d: size('Double wall gap', 4) })), null, 'the name of a size, not a verb');
   assert.equal(quickEdit('undo twice', p), null);
   assert.equal(stepsToUndo('undo twice'), 2);
+});
+
+test('a size gets a little bigger or smaller at once without a number', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Overall width', 45, 'mm', 'said'), t: size('Wall thickness', 2), d: size('Hole diameter', 6, 'mm', 'measured'), h: size('Lid height', 3, 'cm'), s: size('Slot width', 0.5, 'in', 'said'), k: size('Shelf depth', 12, 'in'), a: size('Tilt angle', 30, 'deg'), g: size('Gap width', 0.3), n: size('Rib count', 4, '') });
+  const cases = [
+    ['make the wall a little thicker', 't', 2.2],
+    ['Make the wall thicker.', 't', 2.4],
+    ['make the walls thinner', 't', 1.6],
+    ['okay, can you make the wall just a little bit thicker please', 't', 2.2],
+    ['the wall should be slightly thinner', 't', 1.8],
+    ['the wall needs to be thicker', 't', 2.4],
+    ['make the hole smaller', 'd', 4.8],
+    ['make the hole slightly smaller', 'd', 5.4],
+    ['make all the holes a bit bigger', 'd', 6.6],
+    ['make the hole radius a bit bigger', 'd', 6.6],
+    ['make the lid a bit taller', 'h', 3.3],
+    ['make the lid height a bit lower', 'h', 2.7],
+    ['make it a bit longer', 'l', 176],
+    ['make the whole thing slightly wider', 'w', 50],
+    ['make the slot a bit wider', 's', 0.55],
+    ['make the shelf deeper', 'k', 14.4],
+    ['make the tilt angle a little smaller', 'a', 27],
+    ['make the gap a bit wider', 'g', 0.4],
+    ['make the gap a bit narrower', 'g', 0.2],
+  ];
+  for (const [said, param, value] of cases) {
+    const { unit, source, label } = p.params[param];
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source, label }], said);
+    assert.equal(quickEdits(`${said}?`, p), null, `${said}?`);
+  }
+  const toClaude = [
+    'make the wall much thicker', 'make the wall a lot thicker', 'make the wall even thicker', 'make the wall a bit too thick', 'the wall is a bit too thick', 'make the wall no thicker',
+    'the wall is thicker', 'is the wall thicker', 'should the wall be thicker', "don't make the wall thicker", 'thicker', 'a bit longer',
+    'make the wall thicker at the base', 'make the wall thicker than the lid', 'make the wall thicker and the hole smaller', 'make the wall a bit thicker instead',
+    'make it bigger', 'make it a bit smaller', 'make it thicker', 'make the wall longer', 'make the arm longer', // which size?
+    'make the lid a bit higher', 'make the lid lower', // may move it
+    'make the ribs bigger', 'make the rib count a bit bigger', // a count
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  assert.equal(quickEdits('make it wider', p, 'mm', ['s']), null, 'it may be what Claude asked about');
+  assert.equal(quickEdits('make the gap smaller', withParams({ g: size('Gap width', 0.1) })), null, 'nothing left');
+
+  for (const [one, other] of [['Hole diameter', 'Large hole diameter'], ['Left hole diameter', 'Right hole diameter']]) {
+    const two = withParams({ a: size(one, 6), b: size(other, 9) });
+    for (const said of ['make the hole bigger', 'make the hole a bit wider', 'make the holes smaller']) assert.equal(quickEdits(said, two), null, `${said}: ${other}`);
+    assert.equal(quickEdits(`make the ${one.toLowerCase()} bigger`, two)[0].value, 7.2);
+  }
 });
 
 test('a guess changed by an amount stays a guess and scales nothing', () => {

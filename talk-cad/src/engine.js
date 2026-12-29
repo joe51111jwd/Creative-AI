@@ -11,6 +11,7 @@ import { meshingProblems } from './meshing.js';
 import { clone, paramsUsed, scopeOf } from './model.js';
 import { mountProblems } from './mount-check.js';
 import { rackProblems } from './rack-check.js';
+import { railProblems } from './rail-check.js';
 import { ringProblems } from './ring-check.js';
 import { screwProblems } from './screw-check.js';
 import { seatProblems } from './seat-check.js';
@@ -22,7 +23,7 @@ import { wormProblems } from './worm.js';
 const FILES_IDLE = 10000; // ms the file worker is kept after its last file: it holds a whole CAD engine in memory
 
 /** What is wrong with the joints and ties of a part, as far as it can be told without building it. */
-export const movementProblems = (part) => [linkageProblems, carrierProblems, meshingProblems, beltProblems, rackProblems, camProblems, ringProblems, screwProblems, wormProblems, shaftProblems, boreProblems, mountProblems, seatProblems, servoProblems].flatMap((find) => find(part));
+export const movementProblems = (part) => [linkageProblems, carrierProblems, meshingProblems, beltProblems, rackProblems, camProblems, ringProblems, screwProblems, wormProblems, shaftProblems, boreProblems, mountProblems, seatProblems, servoProblems, railProblems].flatMap((find) => find(part));
 
 // The newer job's part, with what both were to show.
 const join = (old, job) => ({

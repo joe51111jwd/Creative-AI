@@ -2562,7 +2562,7 @@ function newStandIn() {
   const used = [s.part, ...past, ...future].flatMap((p) => p.features.map((f) => f.id));
   let id;
   do id = `new_${++standIns}`; while (used.some((other) => isStandIn(id, other)));
-  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), joints: new Set(), older: [], of: [] }; // `joints`: those it gave to pieces that had none. `older`: the others that the same request replaces. `of`: the sentences it is for
+  return { id, before: null, begun: false, sent: new Set(), sizes: new Set(), joints: new Set(), older: [], of: [], after: null }; // `joints`: those it gave to pieces that had none. `older`: the others that the same request replaces. `of`: the sentences it is for. `after`: those that the first of them finishes, when their answer had begun
 }
 
 const standInsOf = (stand) => (stand ? [stand, ...stand.older] : []);
@@ -2631,13 +2631,41 @@ const talkAbout = (said, covered) => s.talk.filter((t) => !t.fresh || said.inclu
 function askAhead() {
   if (!turn || !building || blocked || finishing || turn.task === 'rough' || !s.part.features.length) return;
   const covered = [...turn.said, ...(standing?.said ?? []), ...(ahead?.said ?? [])]; // words that failed keep their stand-in, and are tried again when no other request is running
-  const waiting = s.talk.filter((t) => t.fresh && !covered.includes(t));
+  const fresh = s.talk.filter((t) => t.fresh && !covered.includes(t));
+  const { joined, after } = joinNewest(fresh, covered);
+  covered.push(...joined);
+  const waiting = fresh.filter((t) => !joined.includes(t));
   if (questionsFrom(waiting, s.ask.text).length) { // a remark goes with the next sentence, or with the full question
     // `lines` is what its quick answers have put in, and `from` and `to` are the part without and with that.
     ahead ??= { said: [], stands: [], quicks: [], lines: [], before: null, notes: null, from: null, to: null };
+    const at = ahead.stands.length;
     ahead.said.push(...askEach(ahead, waiting, covered, ahead.stands));
+    if (after) ahead.stands[at].after = after;
   }
   askComing();
+}
+
+// The newest full request may be about half a sentence, with the other half in `waiting`. Until its answer has begun it is
+// stopped, and askComing() sends one for both in its place. Returns the words that `joined` it, or else those that the first
+// of `waiting` goes on `after`.
+function joinNewest(waiting, covered) {
+  const newest = coming.at(-1);
+  if (!newest || newest.stand !== ahead?.stands.at(-1)) return { joined: [] }; // another sentence came between
+  const { stand, said } = newest;
+  const [group = []] = questionsFrom([...said, ...waiting], s.ask.text);
+  const joined = group.slice(said.length);
+  if (!questionsFrom(joined, s.ask.text).length) return { joined: [] }; // a remark is no reason to ask anew
+  if (newest.answered || newest.held.length || newest.lines.length) return { joined: [], after: said };
+  trace('overtaken', { task: newest.task, by: 'the rest of the sentence' }, newest.event);
+  coming.pop();
+  newest.stop.abort();
+  endQuick(stand);
+  stand.of = group;
+  ahead.said.push(...joined);
+  // What it has put in stays until the full answer, which replaces it. A new one would not know that from its own.
+  const shows = ahead.lines.some(({ quick }) => quick.stand === stand) || ahead.quicks.some((quick) => quick.stand === stand && quick.touched.size);
+  if (!shows) askQuick(ahead, { stand, said: group, part: clone(s.part), talk: talkAbout(group, covered.filter((t) => !group.includes(t))) });
+  return { joined };
 }
 
 // Sends the full request of each group in `ahead` too, as far as there is room. Not beside anything but words, as that
@@ -3000,7 +3028,7 @@ async function ask(task, unprompted = false, beside = false, next = null) {
   failedTask = null;
   const wanted = task;
   const said = next ? next.of : unprompted ? [] : s.talk.filter((t) => t.fresh);
-  const unfinished = loose.filter((t) => said[0]?.at - t.at <= JOIN); // only speech has a time, so nothing typed is joined
+  const unfinished = next?.after ?? loose.filter((t) => said[0]?.at - t.at <= JOIN); // only speech has a time, so nothing typed is joined
   const blank = !s.part.features.length;
   if (blank) s.invented = !camera.stream && !camera.views.length && mode !== 'photo';
   if (task === 'talk' && !said.length) task = 'look';

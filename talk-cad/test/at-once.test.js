@@ -141,6 +141,67 @@ test('after a refusal the later sentences are asked anew', async () => {
   await count(1);
 });
 
+const HALF = 'There is a round hole in the';
+const REST = 'left side of the block.';
+const asksOf = (text, from) => bench.asked.slice(from).filter((a) => news(a.prompt).includes(text));
+async function askedOf(text, from) {
+  for (const end = Date.now() + 9000; !asksOf(text, from).length; await wait(20)) assert.ok(Date.now() < end, `no full request for "${text}"`);
+  return asksOf(text, from)[0];
+}
+
+test('the other half of a sentence that was sent already joins it in one request', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove']);
+  const both = gate();
+  const idIn = (prompt) => /The id of a new step is "(\w+)"/.exec(prompt)[1];
+  bench.quicks = [[{ say: 'It comes.' }], (prompt) => [peg(idIn(prompt), 0)]];
+  bench.answers = [answers.groove, [{ wait: both.opened }], [{ wait: both.opened }, { say: 'A hole.' }, peg('hole', 9)]];
+  const from = bench.asked.length;
+  const [first] = await say(['groove']);
+  await speak(HALF);
+  const half = await askedOf(HALF, from);
+  await count(2); // its stand-in
+  await speak(REST);
+  const whole = await askedOf(REST, from);
+  await over(half);
+  assert.ok(news(whole.prompt).includes(HALF), 'both halves are new words');
+  assert.ok(!whole.ended && !first.ended);
+  gates.groove.open();
+  both.open();
+  await idsAre('body', 'groove', 'hole');
+  await idle();
+  assert.equal(bench.asked.length, from + 3);
+  await undo();
+  await idsAre('body', 'groove');
+  await undo();
+  await idsAre('body');
+});
+
+test('once the answer to the first half has begun, the second is told of it', async () => {
+  await idle();
+  const { gates, answers } = pegs(['groove']);
+  const rest = gate();
+  bench.quicks = [];
+  bench.answers = [answers.groove, [{ say: 'A hole.' }, { wait: rest.opened }], [{ wait: rest.opened }, peg('hole', 9)]];
+  const from = bench.asked.length;
+  await say(['groove']);
+  await speak(HALF);
+  const half = await askedOf(HALF, from);
+  await wait(300);
+  await speak(REST);
+  const second = await askedOf(REST, from);
+  assert.ok(!half.ended, 'it goes on');
+  assert.ok(!news(second.prompt).includes(HALF));
+  assert.match(second.prompt, new RegExp(`read them together:\\n${HALF}\\n`));
+  gates.groove.open();
+  rest.open();
+  await idsAre('body', 'groove', 'hole');
+  await idle();
+  await undo();
+  await undo();
+  await idsAre('body');
+});
+
 test('stand-ins that they changed the part above by hand still make way for the full answers', async () => {
   await idle();
   const names = ['groove', 'post', 'knob'];

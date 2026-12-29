@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -362,19 +362,32 @@ function stopThere(ids) {
   if (!joints.length) return;
   const said = [];
   edit(() => {
-    for (const { id, group } of joints) {
+    for (const { id } of joints) {
       const { end, at } = stops.get(id);
-      const joint = () => s.part.joints.find((j) => j.id === id);
-      const { now } = joint();
-      if (end === 'max' ? now > at : now < at) standAt(moveTied(s.part, id, at), [id]); // what is tied to it goes along
-      applyLine(s.part, { joint: { ...asWritten(joint()), [end]: at } });
-      inFlight().forEach((r) => r.limited.add(id));
-      byHand(`I set the "${end}" of the joint "${id}" to ${at} by hand, where it runs into another piece. Keep that limit unless I ask.`);
-      said.push(`The ${group.replaceAll('_', ' ')} now stops ${placesText([joint()], [at])}.`);
+      said.push(setEnd(id, end, at, 'by hand, where it runs into another piece'));
     }
     report.problems = report.problems.filter((p) => !(p.meets && joints.some((j) => j.id === p.id)));
   });
   say(said.join(' '));
+}
+
+// Makes `at` the end of a joint, for within edit(). An answer that is still to come leaves it so. Returns what to say.
+function setEnd(id, end, at, how) {
+  const joint = () => s.part.joints.find((j) => j.id === id);
+  const { now, group } = joint();
+  if (end === 'max' ? now > at : now < at) standAt(moveTied(s.part, id, at), [id]); // what is tied to it goes along
+  applyLine(s.part, { joint: { ...asWritten(joint()), [end]: at } });
+  inFlight().forEach((r) => r.limited.add(id));
+  byHand(`I set the "${end}" of the joint "${id}" to ${at} ${how}. Keep that limit unless I ask.`);
+  return `The ${group.replaceAll('_', ' ')} now stops ${placesText([joint()], [at])}.`;
+}
+
+// Makes the place that limitSaid() found the open end of the joint.
+function limitJoint({ joint, at }) {
+  if (arrived(joint.max, at)) return say(`The ${joint.group.replaceAll('_', ' ')} already stops ${placesText([joint], [at])}.`);
+  let said;
+  edit(() => (said = setEnd(joint.id, 'max', at, 'myself')));
+  say(said);
 }
 
 // The joints that "it", or the piece with that name, means among those.
@@ -1265,6 +1278,8 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
   [{ exec: (words) => wholeSizeAsked(words, s.part) }, viewOnly(sayWholeSize)],
+  // Only alone: what follows "the drawer slides out 60 mm and" is mostly about the drawer too. "The lid only opens 90 degrees?" is a question.
+  [{ exec: (words, text) => (text.includes('?') && !words.startsWith('limit ') ? null : limitSaid(words, s.part)) }, limitJoint],
   ...SAVE_COMMANDS,
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // "Make a new part for the lid", "start a new one" and "delete it" may mean a piece of the model, so those go to Claude.

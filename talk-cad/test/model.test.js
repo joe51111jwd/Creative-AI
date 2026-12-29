@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3703,6 +3703,31 @@ test('a piece on a hinge turns by an angle from where it stands, or to one, held
   ]) assert.equal(turned(said), null, said);
   p.name = 'Crank';
   assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
+});
+
+test('a sentence about how far a piece can go gives its joint and the new open end', () => {
+  const joint = (group, more) => ({ id: `${group}_joint`, group, type: 'hinge', min: 0, max: 100, now: 0, ...more });
+  const part = (...joints) => ({ ...emptyPart(), name: 'Case', features: joints.map(({ group }) => ({ id: `${group}_body`, group })), joints });
+  const p = part(joint('top_lid'), joint('drawer', { type: 'slide' }), joint('left_door'), joint('right_door'), joint('flap', { min: 10 }), joint('wheel', { min: -90 }));
+  const limited = (said, on = p) => {
+    const to = limitSaid(plainWords(said), on);
+    return to && [to.joint.group, to.at];
+  };
+  const cases = {
+    'The lid only opens 90 degrees.': ['top_lid', 90], 'the lid opens only 90 degrees': ['top_lid', 90], 'The lid can only open ninety degrees': ['top_lid', 90], 'the lid should only open to 90°': ['top_lid', 90],
+    'the lid opens to 120 degrees at most': ['top_lid', 120], 'the lid opens 120 degrees max': ['top_lid', 120], 'the lid should open up to 120 degrees': ['top_lid', 120], 'the lid opens no further than 80 degrees': ['top_lid', 80],
+    "the lid can't open more than 80 degrees": ['top_lid', 80], 'the lid opens to 120 degrees': ['top_lid', 120], 'the lid opens 90 degrees': ['top_lid', 90],
+    'Limit the lid to 90 degrees': ['top_lid', 90], 'can you limit the top lid to 90 degrees please': ['top_lid', 90],
+    'the drawer slides out 60 mm at most': ['drawer', 60], 'the drawer only slides out 6 cm': ['drawer', 60], 'the drawer slides out 60 mm': ['drawer', 60], 'the drawer only comes out 2 inches': ['drawer', 50.8],
+    'the left door only opens 80 degrees': ['left_door', 80], 'the flap opens to 80 degrees at most': ['flap', 80],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(limited(said), want, said);
+  for (const said of [
+    'Open the lid to 45 degrees', 'the lid should open to 45 degrees', 'the lid is open 90 degrees', 'the lid opens 90', 'the lid opens 90 mm', 'the drawer slides out 60 degrees', 'limit the drawer to 60 mm', 'the drawer slides in 60 mm',
+    'the doors only open 90 degrees', 'the door only opens 90 degrees', 'the window only opens 90 degrees', 'the lid only opens 0 degrees', 'the flap only opens 80 degrees', 'the flap opens to 5 degrees at most', 'the wheel only turns 45 degrees',
+    'does the lid only open 90 degrees', 'the lid only opens 90 degrees when it is empty', 'the lid only opens', 'the lid is 60 mm at most',
+  ]) assert.equal(limited(said), null, said);
+  assert.deepEqual(limited('the case opens to 90 degrees at most', part(joint('lid'))), ['lid', 90], 'the whole part, when one piece opens it');
 });
 
 test('what differs between two versions of a part is named', () => {

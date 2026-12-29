@@ -133,6 +133,14 @@ test('several pieces are moved by one command, and that is listed only when two 
   assert.deepEqual(splits('Open the lid and make the wall 3 mm'), ['open the lid', 'make the wall 3 mm']);
 });
 
+test('how far a piece can go is set only by the whole sentence, and moving it stays what it was', () => {
+  const { runs, splits } = appWith(STATES[12]);
+  for (const words of ['The lid only opens 80 degrees.', 'No, the lid opens to 120 degrees at most', 'Can you limit the lid to 80 degrees?', 'the drawer slides out 60 mm at most']) assert.equal(runs(words), 'limitJoint', words);
+  assert.match(runs('open the lid to 45 degrees'), /swingPartly/);
+  for (const words of ['The lid only opens 80 degrees?', 'the handle only opens 80 degrees']) assert.equal(runs(words), false, words);
+  assert.equal(splits('The drawer slides out 60 mm and it is 40 mm wide'), null);
+});
+
 test('closing the cut, putting back and playing are listed only when they do something', () => {
   for (const words of ['slower', 'stop']) assert.deepEqual(having(words), [8], words);
   assert.deepEqual(having('show me how it works'), [3, 4, 12]);

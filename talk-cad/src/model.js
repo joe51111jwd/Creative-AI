@@ -3214,6 +3214,41 @@ export function turnedTo(plain, part) {
   return { name, joints, places: joints.map((j) => within(j, j.now + (back ? -size.value : size.value))) };
 }
 
+const GOES = '(?:opens?|swings?(?: open)?|(?:slides?|pulls?|comes?)(?: out)?|turns?|rotates?)';
+const AT_MOST = 'at (?:the )?most|max(?:imum)?|and no (?:more|further)';
+// The ways to say how far a piece can go, with # for the size.
+const LIMITS = [
+  new RegExp(`^the (?<name>.+?)(?: (?:can|should|must|may))?(?<only> only)? ${GOES}(?<just> only)?(?<to> (?:up )?to| by| no (?:more|further) than)? #(?<most> (?:${AT_MOST}))?$`),
+  new RegExp(`^the (?<name>.+?) (?:can't|cannot|can not|must not|mustn't|should not|shouldn't) ${GOES} (?:more|further|wider) than #$`),
+  /^the (?<name>.+?) (?:opens|can open|slides out|can slide out)(?<to> to)? #$/,
+  /^limit the (?<name>.+?)(?<to> to) #$/,
+];
+
+// "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees" or "the drawer slides out 60 mm at most":
+// the joint of the named piece and its new open end `at`, in degrees or mm. Null for anything else, also when the name means several joints,
+// when the unit does not fit the joint, and for "limit the drawer to 60 mm", which may be about its size.
+// "The lid should open to 45 degrees" is null too: that may be where to put it.
+export function limitSaid(plain, part) {
+  const { words: w, sizes } = readSizes(plain);
+  const size = sizes.at(-1);
+  if (!size?.unit) return null;
+  const said = [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ');
+  for (const [i, pattern] of LIMITS.entries()) {
+    const m = pattern.exec(said)?.groups;
+    if (!m || (i === 0 && !m.only && !m.just && !m.most && !/up|than/.test(m.to ?? ''))) continue;
+    const joints = jointsNamed(m.name, part);
+    if (joints.length !== 1) continue;
+    const [joint] = joints;
+    const slides = joint.type === 'slide';
+    if (slides !== Object.hasOwn(MM, size.unit) || (slides && said.startsWith('limit '))) return null;
+    // From a closed end that is not 0, "90 degrees" may be counted from there or from 0.
+    if (joint.min < 0 || (joint.min > 0 && !m.to?.endsWith(' to'))) return null;
+    const at = +toBase(size.value, size.unit).toFixed(6);
+    return at > joint.min ? { joint, at } : null;
+  }
+  return null;
+}
+
 const FOR_SIZE = '(?: (?:for|about|on) (?<name>.+))?';
 const USE_RULER = [`(?:use|take) the ruler(?: size)?${FOR_SIZE}`, `the ruler is right${FOR_SIZE}`];
 const KEEP_MINE = [`keep (?:mine|my size)${FOR_SIZE}`, `my size is right${FOR_SIZE}`, `ignore the ruler${FOR_SIZE}`, 'keep my (?<name>.+)', 'my (?<name>.+) is right'];

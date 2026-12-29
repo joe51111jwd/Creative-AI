@@ -528,6 +528,23 @@ test('a piece is removed by a whole sentence, when its name leaves no doubt', ()
   for (const words of ['remove the handle', 'remove it', 'remove the lid and make the wall 3 mm', 'remove the lid from the picture', 'remove the edge of the lid']) assert.equal(runs(words), false, words);
 });
 
+test('a piece that is not wanted is removed by a whole sentence, unless that may answer Claude', () => {
+  const spring = { ...body, id: 'coil', group: 'spring' };
+  const state = { part: partWith([body, { ...body, id: 'rib' }, lid, spring], [{ ...joint, type: 'hinge' }]), pieces: 3 };
+  const [runs, asked] = [state, { ...state, asks: 'Does it need a lid?' }].map(commandsWith);
+  const starts = ["I don't want", 'I don’t want', "we don't need", "I don't need", 'We do not need'];
+  const removes = [
+    ...starts.flatMap((start) => ['the lid', 'the lid any more.', 'the lid anymore, please', 'the lid and the spring', 'the lid, the spring and the lid any more'].map((rest) => `${start} ${rest}`)),
+    'Lose the lid.', 'Can you lose the lid?', 'lose the lid and the spring', "okay, we don't need the lid", "Right, we don't need the lid", 'right, lose the lid',
+  ];
+  for (const words of removes) {
+    assert.equal(runs(words), 'removeNamed', words);
+    assert.equal(asked(words), false, `${words}, as an answer`);
+  }
+  assert.equal(asked('remove the lid'), 'removeNamed');
+  for (const words of ["I don't want the lid to open so far", "I don't want the lid that thick", "we don't need the lid any more than 3 mm thick", "I don't want the lid and the spring to touch", "we don't need the lid and the handle", "we don't need the body", "we don't need the lid?", "I don't want it", 'lose the edge of the lid', "I don't want the lid any more, make the wall 3 mm"]) assert.equal(runs(words), false, words);
+});
+
 test('"take out the" and "remove all the" remove a piece too, but what may mean opening or sliding it goes to Claude', () => {
   const hole = (id) => ({ id, label: 'Hole', type: 'hole' });
   const one = commandsWith({ part: partWith([body, { ...hole('holes'), label: 'Holes' }]), pieces: 1 });

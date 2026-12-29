@@ -71,6 +71,27 @@ test('"bring back the lid" returns it with its hinge and keeps the changes since
   assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I put the lid back myself, which is these steps: "cover"/);
 });
 
+test('"we don\'t need the lid" removes it at once, and a longer sentence about the lid goes to Claude', async () => {
+  const [before, from] = [await part(), wordsSent()];
+  for (const words of ["We don't need the lid.", "I don't want the lid any more."]) {
+    await speak(words);
+    await saidIs('The lid is removed. Say undo to bring it back.');
+    await dimsAre('60 mm', '40 mm', '31 mm');
+    assert.deepEqual(await steps(), ['body']);
+    await speak('Undo.');
+    await dimsAre('60 mm', '40 mm', '36 mm');
+    assert.deepEqual(await part(), before);
+  }
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+
+  bench.answers = [[{ say: 'How far then?' }]];
+  await speak("I don't want the lid to open so far.");
+  await saidIs('How far then?');
+  await idle();
+  assert.equal(wordsSent(), from + 1);
+  assert.deepEqual(await part(), before);
+});
+
 test('"bring it back" returns what was just removed or hidden, and goes to Claude when that is not the last change', async () => {
   const [before, from] = [await part(), wordsSent()];
   const WHOLE = ['60 mm', '40 mm', '36 mm'];

@@ -3522,9 +3522,9 @@ const POLITE_START = 'no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so';
 const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
-const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
+const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
   + '|(?:slide|pull|push|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold) (?:the|it|that|this|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
-  + '|the|its?|that|this|i|in|from|what|how|where|which|is|are|does|can|could';
+  + '|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could';
 const startWith = (reactions) => {
   const before = `(?:${POLITE_START}|${reactions})[\\s,.!]+`;
   return new RegExp(`^(?:${before}|right[\\s,.!]+(?=(?:${before}|right[\\s,.!]+)*(?:${COMMAND_VERB})(?![\\w'’-])))+`, 'i');
@@ -3777,7 +3777,7 @@ export function piecesListed(start, words, text, fits) {
   if (!verb) return null;
   const whole = words.slice(verb.length);
   if (fits([whole])) return [whole];
-  const said = text.toLowerCase().replace(/\s+/g, ' ');
+  const said = text.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
   const at = said.indexOf(verb);
   if (at < 0) return null;
   const names = said.slice(at + verb.length).split(/,(?!\s*(?:please|now|for me|again)\b)|\band\b/).map((name) => plainWords(name).replace(/^the /, '')).filter(Boolean);

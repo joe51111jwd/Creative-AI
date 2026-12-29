@@ -1410,6 +1410,11 @@ const liftedNamed = (names) => names.flatMap((name) => outNamed(name, s.part, vi
 const canReturn = (names) => eachNamed(names) && (allNamed(names).some((f) => f.off) || names.every((name) => liftedNamed([name]).length > 0));
 // A pattern for the table of commands that finds the pieces listed after `start`.
 const pieces = (start, fits) => ({ exec: (words, text) => piecesListed(start, words, text, fits) });
+const canRemove = (names) => removalNamed(names, s.part) !== null;
+const NOT_WANTED = pieces(/^(?:i|we) (?:don't|do not) (?:want|need) the /, canRemove);
+const ANY_MORE = /,?\s+any\s?more(?=(?:[\s,.!]+(?:please|now|for me|again))*[\s,.!]*$)/i;
+// The pieces that "we don't need the lid any more" says can go. "We don't need the lid?" is a question.
+const notWanted = (words, text) => (text.includes('?') ? null : NOT_WANTED.exec(words.replace(ANY_MORE, ''), text.replace(ANY_MORE, '')));
 const claudeAsks = () => Boolean(s.ask.text) && s.ask.text === s.asks.at(-1); // the page puts sentences of its own there too
 
 // The piece that "show only the lid" names, or for "hide everything else" the one named last, if that is on screen.
@@ -1565,8 +1570,10 @@ const WHOLE_COMMANDS = [
   // Before removing a piece, so that no step with a similar name is taken for "the whole thing".
   NEW_PART,
   NEW_PROJECT,
-  [pieces(/^(?:remove|delete|get rid of) the /, (names) => removalNamed(names, s.part) !== null), (names) => removeNamed(names)],
-  [pieces(/^take out the /, (names) => removalNamed(names, s.part) !== null && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
+  [pieces(/^(?:remove|delete|get rid of) the /, canRemove), (names) => removeNamed(names)],
+  [pieces(/^lose the /, canRemove), (names) => removeNamed(names), () => !claudeAsks()],
+  [{ exec: notWanted }, (names) => removeNamed(names), () => !claudeAsks()], // else it is an answer
+  [pieces(/^take out the /, (names) => canRemove(names) && !anySlides(names)), (names) => removeNamed(names)], // "take out the drawer" may mean sliding it
   [pieces(/^(?:remove|delete|get rid of|take out) all (?:of )?the /, (names) => removalNamed(names, s.part, true) !== null), (names) => removeNamed(names, true)],
   [/^(?:remove|delete|get rid of) this$/, removeClicked, () => clickedStep() !== null && removalOf([clickedStep()], s.part) !== null],
   // "From the top" starts many a sentence about the part, and answers "is that from the top or the bottom?".

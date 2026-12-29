@@ -682,6 +682,15 @@ test('something made from words alone is designed, and nothing is asked of a cam
   assert.doesNotMatch(buildPrompt({ part: emptyPart(), task: 'words' }), /MADE FROM WORDS ALONE/);
 });
 
+test('a check of something made from words alone looks at screws and small gaps, and adds nothing for looks', () => {
+  const now = buildPrompt({ part: emptyPart(), task: 'check', real: false }).split('---- NOW ----')[1];
+  assert.match(now, /screws fit their holes and can be reached/);
+  assert.match(now, /a picture does not show a small gap/);
+  assert.match(now, /Add nothing for looks/);
+  assert.match(now, /the design holds up/);
+  assert.doesNotMatch(now, /They asked whether the model matches the real part|ruler|measure/);
+});
+
 test('a check of something made from words alone is about the design, and one of a real part about the photos', () => {
   const now = (real) => buildPrompt({ part: twoPieces(), task: 'check', pictures: ['MODEL: the current CAD model.'], real }).split('---- NOW ----')[1];
   const design = now(false);

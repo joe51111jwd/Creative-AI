@@ -80,6 +80,23 @@ test('what was said stays on screen as a conversation', async () => {
   ]);
 });
 
+test('"check it" has the design reviewed, also when it has to wait for an answer', async () => {
+  const from = bench.asked.length;
+  let answer;
+  bench.answers = [[{ wait: new Promise((ok) => (answer = ok)) }, { say: 'Noted.' }], [{ say: 'The design holds up.' }]];
+  await speak('It will stand on a shelf.');
+  for (let i = 0; i < 100 && bench.asked.length === from; i++) await wait(50);
+  await speak('Check it');
+  await until(() => document.querySelector('#said').textContent === 'I will check it after this.');
+  answer();
+  await until(() => document.querySelector('#said').textContent === 'The design holds up.');
+  await idle();
+  assert.equal(bench.asked.length, from + 2);
+  const { prompt } = bench.asked.at(-1);
+  assert.match(prompt, /They asked you to check the design/);
+  assert.doesNotMatch(prompt, /They asked whether the model matches the real part/);
+});
+
 test('it is filmed all the time, also while nothing moves and when the window changes size', async () => {
   const films = () => readdirSync(session()).filter((f) => /^model-/.test(f));
   const size = () => films().reduce((sum, f) => sum + statSync(path.join(session(), f)).size, 0);

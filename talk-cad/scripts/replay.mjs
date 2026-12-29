@@ -18,17 +18,19 @@ import { loadKernel } from '../test/load-kernel.js';
 import { applyLine, clone, emptyPart, hasInside, lineForPiece, lineReader, modelText, plainWords, stillWanted } from '../src/model.js';
 import { piecesOf as findPieces } from '../src/pieces.js';
 import { buildPrompt } from '../src/prompt.js';
+import { knownBefore, newSide, seenAs } from '../src/turned.js';
 
 const OUT = fileURLToPath(new URL('../.eval/replay', import.meta.url));
 const AT_ONCE = 4;
-const LOOK = 3; // new sides in one look
+const LOOK = 3; // new sides in one look; with the model and a known side that is 5 pictures, and the app sends 6 at most
 const ASKS = 8; // as many of its own asks as the app reminds it of
 const NONE = 'none';
 const SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside', NONE];
 
-// The kept sides in the order they were seen. The last line of an unfinished recording may be cut short.
+// The kept sides in the order they were seen, with the time each was kept in milliseconds. The last line of an unfinished recording may be cut short.
 export function readViews(folder) {
   const views = [];
+  const times = new Map();
   for (const line of readFileSync(path.join(folder, 'events.ndjson'), 'utf8').split('\n')) {
     let event;
     try {
@@ -37,12 +39,15 @@ export function readViews(folder) {
       continue;
     }
     if (event?.type !== 'view' || !event.file) continue;
+    // As in the app: a better picture of a side keeps the time of the one it replaces.
+    const kept = times.get(event.replaces) ?? event.t;
+    times.set(event.view, kept);
     const file = path.join(folder, 'views', path.basename(event.file));
-    if (existsSync(file)) views.push({ name: path.parse(file).name, file });
+    if (existsSync(file)) views.push({ name: path.parse(file).name, file, kept });
     else console.error(`${event.file} is missing, so it is left out.`);
   }
   if (!views.length) throw new Error(`No kept sides in ${folder}`);
-  return views;
+  return views.sort((a, b) => a.kept - b.kept);
 }
 
 function checkTruth(truth, views) {
@@ -110,8 +115,6 @@ export async function fourAtATime(count, job) {
   }));
 }
 
-const seenAs = ({ side, open, sure }) => `seen as the ${side}${open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
-
 // Where a picture shows a piece, as piecePictures in src/app.js looks it up.
 function boxOf(piece, seen) {
   const same = (a, b) => plainWords(a.replaceAll('_', ' ')) === plainWords(b.replaceAll('_', ' '));
@@ -121,11 +124,12 @@ function boxOf(piece, seen) {
 
 // One session without words. `sheet` draws the model as it was last built, and `sheet.cut`,
 // where there is one, cuts a box out of a picture.
-async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
+async function replayOnce({ views: all, ask, sheet, kernel, byPiece }) {
+  const views = all.map((v) => ({ ...v })); // each run sees its own sides in them
+  let shown = views; // those without the part are dropped, as in the app
   let part = emptyPart();
   let report = null;
   const [talk, asks, named, replies, failed, unchanged] = [[], [], {}, [], [], []];
-  const seen = new Map(); // what each picture shows, by its name
   const began = performance.now();
   const seconds = { first: null, pieces: null, all: null };
   const time = () => (performance.now() - began) / 1000;
@@ -137,20 +141,30 @@ async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
 
   // Gives what the answer could not do, and the steps it touched.
   async function send(task, sides, effort) {
-    const pics = sides.map((view) => ({ view, data: readFileSync(view.file, 'base64'), text: 'A new side of the part, not studied yet.' }));
+    const picture = (view, text) => ({ view, data: readFileSync(view.file, 'base64'), text });
+    const pics = sides.toReversed().map((view) => picture(view, newSide(view, shown)));
+    const earlier = sides.length && knownBefore(sides.at(-1), shown);
+    if (earlier) pics.push(picture(earlier.view, earlier.text));
     if (task !== 'repair' && report && !report.empty) pics.unshift({ data: await sheet(report, part), text: modelText(part) });
-    const name = (picture, side, shown = null) => {
-      const view = pics[picture - 1]?.view; // the MODEL picture has none
-      if (!view) return;
-      named[view.name] = side;
-      seen.set(view.name, shown);
-    };
+    const viewOf = (n) => pics[n - 1]?.view; // the MODEL picture has none
     const about = sides.map((v) => v.name).join(' ');
     const answer = await takeAnswer({ part, ask, prompt: promptFor(task, pics), images: pics.map((p) => p.data), effort, onLine(res) {
       if (res.kind === 'say') talk.push({ who: 'claude', text: res.text });
       if (res.kind === 'ask') asks.push(res.text);
-      if (res.kind === 'empty') res.numbers.forEach((n) => name(n, NONE));
-      if (res.kind === 'seen') res.pictures.forEach(({ picture, ...shown }) => name(picture, shown.side, shown));
+      if (res.kind === 'empty') {
+        for (const view of res.numbers.map(viewOf).filter(Boolean)) {
+          named[view.name] = NONE;
+          shown = shown.filter((v) => v !== view);
+        }
+      }
+      if (res.kind === 'seen') {
+        for (const { picture: n, ...seen } of res.pictures) {
+          const view = viewOf(n);
+          if (!view || (view.seen?.sure && !seen.sure)) continue; // as in the app, a doubt does not undo what was sure
+          view.seen = { ...(view.seen?.boxes && { boxes: view.seen.boxes }), ...seen }; // the boxes may be left out the second time
+          named[view.name] = seen.side;
+        }
+      }
     } });
     keepReply(task, about, answer);
     if (answer.failed !== null) failed.push(`${task} ${about}`.trim() + `: ${answer.failed}`);
@@ -160,7 +174,7 @@ async function replayOnce({ views, ask, sheet, kernel, byPiece }) {
   }
 
   // Of the sides sent so far, without those that do not show the part.
-  const shots = () => views.filter((v) => named[v.name] && named[v.name] !== NONE).map((v) => ({ ...v, seen: seen.get(v.name) }));
+  const shots = () => views.filter((v) => named[v.name] && named[v.name] !== NONE);
 
   async function piecePictures(piece) {
     const photos = await Promise.all(piece.pictures.map(async (shot) => {

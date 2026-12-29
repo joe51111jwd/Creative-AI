@@ -17,6 +17,7 @@ import { picturesToCheck } from './choose.js';
 import { REMEMBERED, SIDE_NAMES, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { keepFile, recording, trace } from './trace.js';
+import { NEW_SIDE, knownBefore, newSide, seenAs, takenAfter } from './turned.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -681,15 +682,6 @@ async function withPart(taken) {
   return taken.filter((p) => p.main || !p.shot || !useless.has(p.quote) || camera.shows(p.shot)).map((p) => found.get(p) ?? p);
 }
 
-// What the time and the earlier answers tell of a kept side, so that Claude can work out
-// how the part was turned. Photos added by hand were not taken one after the other.
-const seconds = (from, to) => Math.round((to.kept - from.kept) / 1000);
-function takenAfter(side) {
-  const before = !side.added && camera.views.findLast((v) => !v.added && v.kept < side.kept);
-  return before ? ` Taken ${seconds(before, side)} s after the side kept before it.` : '';
-}
-const seenAs = ({ side, open, sure }) => `seen as the ${side}${open === undefined ? '' : open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
-
 async function pictures(task, said, shots) {
   const out = [];
   const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
@@ -749,7 +741,7 @@ async function pictures(task, said, shots) {
   await (quick ? Promise.race([engine.settled(), wait(GLIMPSE)]) : engine.settled());
   const model = s.part.features.length && !engine.busy() ? await viewer.sheet(hasInside(s.part)) : null;
   // Whole photos come before any closer cut; those that do not fit go in the next look.
-  for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, 'A new side of the part, not studied yet.');
+  for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, NEW_SIDE);
   if (model) out.push({ blob: model, text: modelText(s.part), model: true });
   if (photos.length) {
     for (const [i, { shot }] of [...out].entries()) {
@@ -760,16 +752,15 @@ async function pictures(task, said, shots) {
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
     for (const v of camera.views.filter((o) => !o.sent).toReversed()) {
-      if (add(v, `A new side of the part, not studied yet.${takenAfter(v)}`) && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
+      if (add(v, newSide(v, camera.views)) && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
     if (cut && out.length > room && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
-    // The turn from a side that is known tells which side this is.
-    const known = !newest.added && camera.views.findLast((v) => !v.added && v.kept < newest.kept && v.seen?.sure);
-    if (known) add(known, `The picture before it, ${seconds(known, newest)} s earlier, seen as the ${known.seen.side}.`);
+    const known = knownBefore(newest, camera.views);
+    if (known) add(known.view, known.text);
   }
   for (const p of taken.toReversed()) addTaken(p);
-  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v)}`);
+  const addSide = (v) => add(v, `Another side of the part, ${v.seen ? seenAs(v.seen) : 'seen a little earlier'}.${takenAfter(v, camera.views)}`);
   if (task === 'check') {
     const sent = out.filter((o) => o.shot).map((o) => o.shot);
     const covered = sent.flatMap((shot) => [saidSide(shot) && { side: saidSide(shot) }, shot.seen, ...camera.views.filter((v) => shows(shot, v)).map((v) => v.seen)].filter(Boolean));

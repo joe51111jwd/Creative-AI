@@ -17,14 +17,14 @@ mkdirSync(path.join(folder, 'views'), { recursive: true });
 ORDER.forEach((name, i) => cpSync(path.join(example, `${i + 1}.jpg`), path.join(folder, 'views', `${name}.jpg`)));
 writeFileSync(path.join(folder, 'events.ndjson'), [
   { type: 'words', text: 'this is the secret word' },
-  ...ORDER.map((name) => ({ type: 'view', view: +name, file: `views/${name}.jpg` })),
+  ...ORDER.map((name, i) => ({ type: 'view', t: 1000 + i * 4000, view: +name, file: `views/${name}.jpg` })),
 ].map((e) => JSON.stringify(e)).join('\n') + '\n{"id":9,"type":"vi');
 
 const picture = (i) => readFileSync(path.join(example, `${i}.jpg`), 'base64');
 const seen = (...sides) => ({ seen: sides.map(([n, side]) => ({ picture: n, side, open: false, pieces: [], sure: true })) });
 const box = (id, z, group) => ({ feature: { id, type: 'extrude', axis: '+Z', at: [0, 0, z], shape: { kind: 'rect', w: 40, h: 20 }, depth: 5, ...(group && { group }) } });
-const FILL = [{ say: 'A box.' }, seen([2, 'front'], [3, 'top']), { empty: [1] }, box('base', 0), box('lid_top', 5, 'lid')];
-const LOOK = [{ say: 'The back.' }, seen([1, 'left'], [2, 'back']), box('lid_rim', 10, 'lid')];
+const FILL = [{ say: 'A box.' }, seen([2, 'front'], [1, 'top']), { empty: [3] }, box('base', 0), box('lid_top', 5, 'lid')];
+const LOOK = [{ say: 'The back.' }, seen([1, 'left'], [2, 'back'], [3, 'top']), box('lid_rim', 10, 'lid')];
 const files = () => readdirSync(folder, { recursive: true }).sort().map((f) => [f, statSync(path.join(folder, f)).mtimeMs]);
 const openSheet = async () => async () => 'SHEET';
 
@@ -66,13 +66,48 @@ Pieces in run 2: lid (lid_top, lid_rim), base`);
   assert.deepEqual(readFileSync(path.join(out, 'recording-2.jpg')), Buffer.from('SHEET', 'base64'));
   assert.equal(asked.length, 4);
   const [fill, look] = ['fill', 'look'].map((task) => asked.find((a) => a.task === task));
-  assert.deepEqual(fill.images, [1, 2, 3].map(picture));
-  assert.deepEqual(look.images, ['SHEET', picture(4)]);
+  assert.deepEqual(fill.images, [3, 2, 1].map(picture));
+  assert.deepEqual(look.images, ['SHEET', picture(4), picture(3)]);
   assert.match(look.prompt, /1\. MODEL: .*\n2\. A new side/);
   assert.match(look.prompt, /every step built/);
   assert.ok(asked.every((a) => !a.prompt.includes('secret word') && !a.prompt.includes('NEW words:')));
   assert.deepEqual(files(), before, 'the recording is as it was');
   assert.equal(readFileSync(path.join(out, 'recording.txt'), 'utf8'), `${text}\n`);
+});
+
+// The numbered notes on the pictures in a prompt, without the one on the model.
+const notes = (prompt) => prompt.split('\n').filter((l) => /^\d+\. (A new side|The picture before)/.test(l)).map((l) => l.replace(/^\d+\. /, ''));
+const NEW = 'A new side of the part, not studied yet.';
+
+test('each side goes with its time and the last known side before it, as in the app', async () => {
+  const turned = path.join(dir, 'turned');
+  mkdirSync(path.join(turned, 'views'), { recursive: true });
+  // Picture 4 is a better one of side 2, so it counts from when that was kept.
+  const events = [[1, 1000], [2, 6000], [3, 14000], [4, 15000, 2], [5, 30400], [6, 41000], [7, 50000]].map(([view, t, replaces]) => ({ type: 'view', view, t, file: `views/00${view}.jpg`, ...(replaces && { replaces }) }));
+  events.forEach((e) => writeFileSync(path.join(turned, e.file), `picture ${e.view}`));
+  writeFileSync(path.join(turned, 'events.ndjson'), events.map((e) => JSON.stringify(e)).join('\n'));
+  const data = (...names) => names.map((n) => Buffer.from(`picture ${n}`).toString('base64'));
+  const unsure = (n, side) => ({ seen: [{ picture: n, side, open: false, pieces: [], sure: false }] });
+  // The first look has 4, 2 and 1, and is only sure of 1. The second has the model, 6, 5, 3 and 1.
+  const { ask, asked } = standIn({
+    fill: [unsure(1, 'left'), unsure(2, 'left'), seen([3, 'front']), box('base', 0)],
+    look: [{ empty: [2] }, seen([3, 'top']), unsure(5, 'back')],
+  });
+  const { runs } = await replay({ folder: turned, runs: 1, out: path.join(dir, 'turned-out'), ask, openSheet });
+
+  assert.deepEqual(asked.map((a) => a.images), [data(4, 2, 1), ['SHEET', ...data(6, 5, 3, 1)], ['SHEET', ...data(7, 5)]]);
+  assert.deepEqual(asked.map((a) => notes(a.prompt)), [
+    [`${NEW} Taken 5 s after the side kept before it.`, `${NEW} Taken 5 s after the side kept before it.`, NEW],
+    [
+      `${NEW} Taken 11 s after the side kept before it.`,
+      `${NEW} Taken 16 s after the side kept before it.`,
+      `${NEW} Taken 8 s after the side kept before it.`,
+      'The picture before it, 40 s earlier, seen as the front.',
+    ],
+    // Picture 6 did not show the part, so the time runs from 5.
+    [`${NEW} Taken 20 s after the side kept before it.`, 'The picture before it, 20 s earlier, seen as the top.'],
+  ]);
+  assert.equal(runs[0].named['001'], 'front', 'a doubt does not undo what was sure');
 });
 
 test('without a truth file the table only shows what was named', async () => {
@@ -85,7 +120,7 @@ test('a step that cannot be built gets one repair', async () => {
   const bad = { feature: { ...box('lid_rim', 10, 'lid').feature, depth: 'nowhere' } };
   const { ask, asked } = standIn({ fill: FILL, look: [bad], repair: [box('lid_rim', 10, 'lid')] });
   await replay({ folder, runs: 1, out: path.join(dir, 'mended'), ask, openSheet });
-  assert.deepEqual(asked.map((a) => [a.task, a.images.length, a.effort]), [['fill', 3, 'low'], ['look', 2, 'low'], ['repair', 0, 'medium']]);
+  assert.deepEqual(asked.map((a) => [a.task, a.images.length, a.effort]), [['fill', 3, 'low'], ['look', 3, 'low'], ['repair', 0, 'medium']]);
   assert.match(asked[2].prompt, /error in "lid_rim"/);
 });
 

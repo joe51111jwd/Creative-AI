@@ -6588,11 +6588,11 @@ export function createKernel(r) {
     return solid;
   }
 
-  // The faces of a shell, but each on a surface that runs smoothly. The surface of an egg is one
+  // The same faces, but each on a surface that runs smoothly. The surface of an egg is one
   // of several stretches, and a face on more of it than one stretch cannot be offset.
-  function smoothFaces(shell) {
+  function smoothFaces(list) {
     const oc = r.getOC();
-    return shell.faces.flatMap((face) => {
+    return list.flatMap((face) => {
       if (face.geomType !== 'BSPLINE_SURFACE') return [face];
       const surface = oc.BRep_Tool.Surface(face.wrapped);
       if (surface.IsCNu(1) && surface.IsCNv(1)) return [face];
@@ -6615,7 +6615,10 @@ export function createKernel(r) {
 
   // The same shell on smooth surfaces.
   function smoothShell(shell) {
-    const solid = r.makeSolid(smoothFaces(shell));
+    const { faces } = shell;
+    const smooth = smoothFaces(faces);
+    if (smooth.every((face) => faces.includes(face))) throw new Error('its surface is smooth already');
+    const solid = r.makeSolid(smooth);
     const want = volumeOf(closed(shell));
     if (Math.abs(volumeOf(solid) - want) > want * 1e-5) throw new Error('its surface could not be made smooth');
     return r.cast([...r.iterTopo(solid.wrapped, 'shell')][0]);
@@ -6628,13 +6631,31 @@ export function createKernel(r) {
     return shells.reduce((a, b) => (across.get(b) > across.get(a) ? b : a));
   }
 
+  // As r.makeOffset, but every face is cut with every other one and not only with its neighbours. That is
+  // several times slower, and gets past a slight kink between smooth faces, such as the foot of a dome.
+  function offsetThoroughly(shell, gap) {
+    const oc = r.getOC();
+    const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
+    const range = new oc.Message_ProgressRange();
+    try {
+      maker.PerformByJoin(shell.wrapped, gap, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, range);
+      return r.cast(maker.Shape());
+    } finally {
+      maker.delete();
+      range.delete();
+    }
+  }
+
   // One solid with its outside moved out by the gap, or in when that is negative. Null when it fails.
-  function offsetSolid(solid, gap) {
+  // `thorough` takes seconds more where the quick ways fail.
+  function offsetSolid(solid, gap, thorough = false) {
     const outside = once(() => outerShell(solid));
-    for (const shell of [outside, () => smoothShell(outside())]) {
+    const ways = [outside, () => smoothShell(outside())].map((shell) => () => r.makeOffset(shell(), gap));
+    if (thorough) ways.push(() => offsetThoroughly(outside(), gap));
+    for (const way of ways) {
       try {
         // The offset of a joined or rounded body is only a shell, and cutting with that fails.
-        const out = closed(r.makeOffset(shell(), gap));
+        const out = closed(way());
         const more = volumeOf(out) - volumeOf(solid);
         if (sound(out) && volumeOf(out) > 0 && more * gap > 0) return out;
       } catch {
@@ -6642,6 +6663,33 @@ export function createKernel(r) {
       }
     }
     return null;
+  }
+
+  // A face pushed along the way it looks, from one distance to another.
+  function goingOn(face, from, to) {
+    const way = unit(face.normalAt().toTuple());
+    return r.basicFaceExtrusion(face.clone().translate(way.map((v) => v * from)), new r.Vector(way.map((v) => v * (to - from))));
+  }
+
+  // A space made smaller by the gap first, and then taken out through its mouths. Where the sides slant, the
+  // way out makes a kink with them that the offset of both together fails on. Null when it does not work out.
+  function carriedOut(space, mouths, gap) {
+    const small = offsetSolid(space, -gap, true);
+    if (!small) return null;
+    try {
+      const ways = mouths.map((mouth) => {
+        const [middle, way] = [mouth.center.toTuple(), unit(mouth.normalAt().toTuple())];
+        const moved = small.faces.find((face) => face.geomType === 'PLANE' && dot(unit(face.normalAt().toTuple()), way) > 0.999
+          && Math.abs(dot(add(face.center.toTuple(), middle, -1), way) + gap) < gap / 100);
+        // Clear of the edge of the mouth, and of the sides behind it: the one is narrower or the other, as they slant.
+        const clear = offsetSolid(goingOn(mouth, -2 * gap, 4 * gap), -gap, true);
+        return goingOn(moved, 0, 4 * gap).intersect(clear);
+      });
+      const out = combine(small, ways, 'fuse');
+      return out.solids.length === 1 && sound(out.solids[0]) ? out.solids[0] : null;
+    } catch {
+      return null;
+    }
   }
 
   // The two flat ends of a solid that runs straight from one to the other, as { end, way, long }: one of them, the way
@@ -6707,7 +6755,34 @@ export function createKernel(r) {
     }
   }
 
+  // What is left of the space in hollow walls when they get thicker by the gap: `outer` is the solid
+  // before it was hollowed. An open side stays open, so there the space first goes on out through the mouth.
+  function smallerSpace(outer, walls, gap) {
+    const skins = outer.solids.map(outerShell);
+    const atSkin = (p) => skins.some((skin) => r.measureDistanceBetween(r.makeVertex(p), skin) < 0.02);
+    // The middle of every triangle counts: a wall that runs from mouth to mouth has all its corners on the skin.
+    const isMouth = (face) => {
+      const { vertices, triangles } = face.mesh({ tolerance: 0.01, angularTolerance: 0.5 });
+      const corner = (i) => vertices.slice(triangles[i] * 3, triangles[i] * 3 + 3);
+      for (let i = 0; i < triangles.length; i += 3) {
+        const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+        if (!atSkin(a.map((v, k) => (v + b[k] + c[k]) / 3))) return false;
+      }
+      return triangles.length > 0;
+    };
+    return pieces(outer.cut(walls)).flatMap((space) => {
+      const mouths = space.faces.filter(isMouth);
+      const on = mouths.map((face) => goingOn(face, 0, gap * 3));
+      const long = on.length ? combine(space, on, 'fuse').solids[0] : space;
+      const small = offsetSolid(long, -gap) ?? (on.length ? carriedOut(space, mouths, gap) : null) ?? offsetSolid(long, -gap, true);
+      // One too narrow for that closes, which makes the pocket larger there.
+      if (!small && r.measureVolume(space) / r.measureArea(space) > gap) throw new Error('its space could not be made smaller');
+      return small ?? [];
+    });
+  }
+
   // A loft with a dome drawn again, larger all round by the gap: its outside can't be moved in one go.
+  // Gives { list, loose }, with `loose` for one that is much further away where it does not slant.
   // Null for any other step, and when it does not work out.
   function largerDomes(f, gap, num) {
     const domes = f.type === 'loft' ? domesOf(f, num) : [];
@@ -6721,7 +6796,7 @@ export function createKernel(r) {
       for (let i = 0; i < 3; i++) {
         const larger = loftThrough(secs, f, [0, 0, 0], domes, by);
         const left = r.measureDistanceBetween(outerShell(larger), piece);
-        if (left > gap * 0.96) return place(points(f.at, num).map((at) => larger.clone().translate(at)), f, num);
+        if (left > gap * 0.96) return { list: place(points(f.at, num).map((at) => larger.clone().translate(at)), f, num), loose: by > gap * 1.1 };
         if (!(left > gap / 2)) return null;
         by *= gap / left;
       }
@@ -6761,12 +6836,21 @@ export function createKernel(r) {
     }
   }
 
-  // The body made again from its steps, each larger by the gap. A cut gets smaller by it, and
-  // a soft joint curves less by it. Null when that fails or does not give the gap.
+  // The body made again from its steps, each larger by the gap. A cut gets smaller by it, and so does the
+  // space in a hollow step. A soft joint curves less by it. Null when that fails or does not give the gap.
   function grownSteps(body, chain, gap, num) {
+    const hollowed = (large, outer, walls) => {
+      const spaces = smallerSpace(outer, walls, gap);
+      return spaces.length ? combine(large, spaces, 'cut') : large;
+    };
     try {
       let out = null;
-      for (const { f, tools: list, solid: made } of chain) {
+      for (const [i, { f, tools: list, solid: made }] of chain.entries()) {
+        if (f.type === 'shell') {
+          const [before, after] = besideShell(chain, i);
+          if (out && before && after !== before) out = hollowed(out, before, after);
+          continue;
+        }
         if (!made || !list?.length || f.type === 'spring') continue; // it failed, or changes edges only
         const solids = list.flatMap((s) => s.solids);
         if (made.op === 'cut') {
@@ -6775,7 +6859,13 @@ export function createKernel(r) {
           if (out && smaller.length) out = combine(out, smaller, 'cut');
           continue;
         }
-        const larger = largerDomes(f, gap, num) ?? largerWithin(f, gap, num) ?? solids.map((s) => offsetSolid(s, gap));
+        const domed = largerDomes(f, gap, num);
+        const hollows = made.bodies?.();
+        const outers = hollows?.map(({ outer }) => outer) ?? solids;
+        const drawn = (k) => (domed?.list.length === outers.length ? domed.list[k] : null);
+        // Moving the outside itself takes seconds on a dome, but gives the same gap everywhere.
+        const large = largerWithin(f, gap, num) ?? outers.map((s, k) => (domed?.loose ? null : drawn(k)) ?? offsetSolid(s, gap, true) ?? drawn(k));
+        const larger = hollows && !large.includes(null) ? large.map((s, k) => hollowed(s, outers[k], hollows[k].walls)) : large;
         if (larger.includes(null)) return null;
         if (made.op === 'intersect') {
           out = larger.reduce((a, s) => a.intersect(s), out);
@@ -6859,19 +6949,22 @@ export function createKernel(r) {
     }
   };
 
-  // What the shell at this place in a chain took out.
+  // The body before and after the shell at this place in a chain. It keeps them itself where steps were left out.
+  const besideShell = (chain, i) => chain[i].sides ?? [chain[i - 1], chain[i]].map((e) => e && bodyOf(e.made.held));
+
+  // What that shell took out.
   function shelled(chain, i) {
-    const [before, after] = [chain[i - 1], chain[i]].map((e) => e && bodyOf(e.made.held));
+    const [before, after] = besideShell(chain, i);
     return before && after !== before ? [before.cut(after)] : [];
   }
 
   // The steps of a body without what makes it hollow. A cut that opens into the space inside goes
-  // too, or a pin would stand in the pocket where it was. Gives { steps, spaces, opened }, with `opened` for
-  // whether there was such a cut, or null when nothing is hollow.
+  // too, or a pin would stand in the pocket where it was. Gives { steps, spaces, opened, unopened }, with `opened` for
+  // whether there was such a cut and `unopened` for the steps without those, still hollow, or null when nothing is hollow.
   function filledChain(chain) {
     const spaces = [];
     const out = [];
-    let opened = false;
+    const cuts = new Set();
     chain.forEach((entry, i) => {
       const { f, tools: list, solid: made } = entry;
       if (f.type === 'shell') {
@@ -6879,11 +6972,11 @@ export function createKernel(r) {
       } else if (made?.op === 'add' && made.bodies) {
         const bodies = made.bodies();
         spaces.push(...bodies.map(({ space }) => space()));
-        out.push({ ...entry, tools: bodies.map(({ outer }) => outer) });
+        out.push({ ...entry, tools: bodies.map(({ outer }) => outer), solid: { ...made, bodies: null } });
       } else if (made?.op !== 'cut' || !spaces.some((space) => list.some((tool) => opensInto(space, tool)))) out.push(entry);
-      else opened = true;
+      else cuts.add(entry);
     });
-    return spaces.length ? { steps: out, spaces, opened } : null;
+    return spaces.length ? { steps: out, spaces, opened: cuts.size > 0, unopened: chain.filter((entry) => !cuts.has(entry)) } : null;
   }
 
   // The body that these steps make. Without `edges` its later fillets and chamfers are left out, and
@@ -7000,7 +7093,7 @@ export function createKernel(r) {
     if (full && hollow.opened) {
       try {
         const walls = combine(full.body, hollow.spaces, 'cut').fuse(body);
-        if (sound(walls)) yield { body: walls, chain: null };
+        if (sound(walls)) yield { body: walls, chain: hollow.unopened };
       } catch {
         // filled up, then
       }
@@ -7029,7 +7122,7 @@ export function createKernel(r) {
     const plain = [];
     chain.forEach((entry, i) => {
       const { f, solid } = entry;
-      if (f.type === 'shell') steps.push({ ...entry, tools: shelled(chain, i), solid: { op: 'cut' } });
+      if (f.type === 'shell') steps.push({ ...entry, tools: shelled(chain, i), solid: { op: 'cut' }, sides: besideShell(chain, i) });
       else if (f.type !== 'thread') steps.push(entry);
       else if (solid && !isGroove(f)) plain.push({ after: steps.length, entry: { ...entry, tools: plainThread(f, num, body) } });
     });

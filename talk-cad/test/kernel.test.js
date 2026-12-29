@@ -7329,6 +7329,65 @@ test('a pocket for a piece with a closed space inside leaves nothing standing in
   assert.equal(out.pieces, 2);
 });
 
+// A block with a pocket for the group "tray". Where the pocket runs is measured from the tray's own surface: the places
+// `away` lie more than the gap from it and must be in the block, and the places `close` lie closer and must not.
+const pocketRound = (steps, { away, close }, off = 0.01) => {
+  const gap = 0.4;
+  clean(kernel.build(part([block(100, 80, 60), ...steps, pocketFor('tray', { gap })])));
+  const [base, tray] = kernel.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
+  near(measureVolume(base.intersect(tray)), 0);
+  // Two arcs around the same middle cannot be measured, so the tray is moved a hair.
+  near(measureDistanceBetween(base, tray.clone().translate([4e-4, 3e-4, 2e-4])), gap, off);
+  const inBase = (p) => measureDistanceBetween(makeVertex(p), base) < 1e-6;
+  for (const p of away) assert.ok(inBase(p), `the pocket takes away ${p}`);
+  for (const p of close) assert.ok(!inBase(p), `the pocket leaves ${p} standing`);
+};
+const roundedTray = (open, more = {}) => ({ id: 'tray', type: 'extrude', group: 'tray', at: [0, 0, 10], depth: 40, shape: { kind: 'rect', w: 50, h: 40, r: 8 }, hollow: { t: 2, open }, ...more });
+// Just outside the gap beside its walls, and just within it.
+const besideTray = [[25.45, 0, 30], [0, 20.45, 30]];
+const inTrayGap = [[25.35, 0, 30], [0, 20.35, 30]];
+
+test('a pocket for a hollow box with rounded corners leaves the gap all round it, and what stands inside when it is open', () => {
+  const inside = [[22.55, 0, 30], [0, 0, 30]];
+  const insideGap = [[22.65, 0, 30]];
+  pocketRound([roundedTray(['+Z'])], { away: [...besideTray, ...inside, [0, 0, 50], [0, 0, 12.45]], close: [...inTrayGap, ...insideGap, [0, 0, 12.35], [0, 0, 9.65]] });
+  pocketRound([roundedTray(['-Z'])], { away: [...besideTray, ...inside, [0, 0, 10], [0, 0, 47.55]], close: [...inTrayGap, ...insideGap, [0, 0, 47.65], [0, 0, 50.35]] });
+  pocketRound([roundedTray([])], { away: besideTray, close: [...inTrayGap, ...inside] });
+});
+
+test('a pocket for a rounded box counts its later steps, and a shell as well as a hollow', () => {
+  const knob = { id: 'knob', type: 'cylinder', group: 'tray', axis: '+X', at: [24, 0, 30], d: 8, h: 8 };
+  pocketRound([roundedTray(['+Z']), knob], { away: [[32.45, 0, 30], [30, 4.45, 30], [0, 0, 30]], close: [[32.35, 0, 30], [30, 4.35, 30]] });
+  const shell = { id: 'shell', type: 'shell', group: 'tray', t: 2, open: ['+Z'] };
+  pocketRound([roundedTray([], { hollow: undefined }), shell], { away: [...besideTray, [0, 0, 30]], close: inTrayGap });
+});
+
+const domedTray = (open) => {
+  const sections = [[0, 50, 40, 15], [10, 60, 48, 20], [24, 52, 42, 18]].map(([h, w, d, r]) => ({ h, shape: { kind: 'rect', w, h: d, r } }));
+  return { id: 'tray', type: 'loft', ruled: false, group: 'tray', at: [0, 0, 10], sections, dome: { end: 6 }, hollow: { t: 2, open } };
+};
+
+test.slow('a pocket for a hollow smooth loft with a dome leaves the gap all round it, and what stands inside when it is open', () => {
+  pocketRound([domedTray(['-Z'])], { away: [[0, 0, 40.5], [0, 0, 30], [0, 0, 10]], close: [[0, 0, 40.3], [0, 0, 39]] }, 0.05);
+  pocketRound([domedTray([])], { away: [[0, 0, 40.5]], close: [[0, 0, 40.3], [0, 0, 30]] }, 0.05);
+});
+
+// Two sections whose sides slant: the space inside is wider or narrower at its mouth than further in.
+const slantedCap = ([w, d, q], [w2, d2, q2], end) => ({ ...domedTray(['-Z']), dome: { end }, sections: [
+  { h: 0, shape: { kind: 'rect', w, h: d, r: q } }, { h: 24, shape: { kind: 'rect', w: w2, h: d2, r: q2 } },
+] });
+
+test.slow('a pocket for a domed cap with slanted sides keeps what stands inside', () => {
+  const places = { away: [[0, 0, 10], [0, 0, 15], [0, 0, 25]], close: [[0, 0, 39]] };
+  pocketRound([slantedCap([50, 40, 10], [46, 36, 8], 6)], places, 0.05);
+  pocketRound([slantedCap([46, 36, 8], [50, 40, 10], 6)], places, 0.05);
+});
+
+test.slow('a pocket for a domed cap keeps what stands inside, but not in a hole through its wall', () => {
+  const vent = { id: 'vent', type: 'hole', group: 'tray', axis: '-Z', at: [0, 0, 42], d: 8, depth: 10 };
+  pocketRound([domedTray(['-Z']), vent], { away: [[0, 0, 30], [0, 0, 10]], close: [[0, 0, 39], [10, 0, 39]] }, 0.05);
+});
+
 // A block with a pocket for a round piece with teeth, and what is sunk into it.
 const gear = (d, count = 20, more = {}) => [
   { id: 'disc', type: 'cylinder', group: 'g', at: [0, 0, 12], d, h: 8 },
@@ -7647,7 +7706,8 @@ test('a pocket that cannot be made says why', () => {
 });
 
 test('a piece that cannot be grown is reported on the pocket', async () => {
-  const k = await loadKernel(() => ({ makeOffset: () => { throw new Error('no'); } }));
+  const no = () => { throw new Error('no'); };
+  const k = await loadKernel(({ getOC }) => ({ makeOffset: no, getOC: () => new Proxy(getOC(), { get: (oc, name) => (name === 'BRepOffsetAPI_MakeOffsetShape' ? no : oc[name]) }) }));
   const { problems } = k.build(caseWithBud(12, ...stemmedBud(), pocketFor('bud')));
   assert.deepEqual(problems.map((p) => [p.id, p.level]), [['bud_pocket', 'error'], [null, 'warning']]); // without the pocket the two run through each other
   assert.match(problems[0].text, /^"bud" could not be made 0.3 mm larger all round/);

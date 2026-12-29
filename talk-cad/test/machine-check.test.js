@@ -338,6 +338,74 @@ test.slow('machine_arm_moved_by_a_cylinder_built_as_told_swings_and_keeps_its_ro
   assert.ok(failed(await machineCheck(part)).length > 0, 'without the pin at its eye the rod is not held');
 });
 
+// B, P, H, D, c and the angles are those of its entry. The balls of the base are at height 20.
+function motionPlatform() {
+  const [B, P] = [100, 70];
+  const [H, D, T, low] = [1.1 * B, 0.12 * B, 8, 20];
+  const top = [0, 0, low + H];
+  const around = (r, deg, z) => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180), z];
+  const legs = [0, 120, 240].flatMap((middle) => [1, -1].map((side) => [around(B, middle + 12 * side, low), around(P, middle + 48 * side, low + H)]));
+  const cylinder = (id, group, op, [x, y], d, z, h) => ({ id, type: 'cylinder', op, ...(group && { group }), at: [x, y, z], d, h });
+  const ball = (id, group, op, at, d) => ({ id, type: 'sphere', op, ...(group && { group }), at, d });
+  const wide = { min: -360, max: 360 };
+  const ways = [['lift', 'slide', '+Z', 10], ['turn', 'hinge', '+Z', 15], ['tilt_x', 'hinge', '+X', 12], ['tilt_y', 'hinge', '+Y', 12]];
+  const carrier = (i) => (i === ways.length - 1 ? 'platform' : `${ways[i][0]}_way`);
+  return made({
+    features: [
+      cylinder('plate', 'base', 'add', [0, 0], 2 * (B + D), 0, T),
+      cylinder('top_plate', 'platform', 'add', [0, 0], 2 * (P + D), low + H + D, T),
+      ...legs.flatMap(([from, to], i) => {
+        const c = Math.hypot(...to.map((v, k) => v - from[k]));
+        const along = (far) => from.map((v, k) => v + ((to[k] - v) * far) / c);
+        const bar = (id, group, op, d, a, b) => ({ id: `${id}_${i}`, type: 'tube', op, group: `${group}_${i}`, d, path: [along(a), along(b)] });
+        return [
+          cylinder(`low_cup_${i}`, 'base', 'add', from, 1.5 * D, T - 1, low + 0.15 * D - T + 1),
+          ball(`low_seat_${i}`, 'base', 'cut', from, D + 0.4),
+          cylinder(`high_cup_${i}`, 'platform', 'add', to, 1.5 * D, low + H - 0.15 * D, 1.15 * D + 1),
+          ball(`high_seat_${i}`, 'platform', 'cut', to, D + 0.4),
+          ball(`low_ball_${i}`, `tube_${i}`, 'add', from, D),
+          bar('neck', 'tube', 'add', 0.5 * D, 0, 1.3 * D),
+          bar('barrel', 'tube', 'add', D, 1.2 * D, 0.65 * c),
+          bar('bore', 'tube', 'cut', 0.5 * D + 0.4, 0.17 * c, 0.66 * c),
+          bar('rod', 'rod', 'add', 0.5 * D, 0.35 * c, c),
+          ball(`high_ball_${i}`, `rod_${i}`, 'add', to, D),
+        ];
+      }),
+    ],
+    joints: [
+      ...ways.map(([id, type, axis, far], i) => ({ id, group: carrier(i), ...(i && { on: carrier(i - 1) }), type, axis, ...(type === 'hinge' && { at: top }), min: -far, max: far })),
+      ...legs.flatMap(([from, to], i) => {
+        const c = Math.hypot(...to.map((v, k) => v - from[k]));
+        return [
+          { id: `swing_${i}_turn`, group: `swing_${i}`, on: 'platform', axis: '+X', at: to, ...wide },
+          { id: `leg_${i}_turn`, group: `leg_${i}`, on: `swing_${i}`, axis: '+Y', at: to, ...wide },
+          { id: `rod_${i}_mount`, type: 'fixed', group: `rod_${i}`, on: `leg_${i}` },
+          { id: `tube_${i}_slide`, type: 'slide', group: `tube_${i}`, on: `leg_${i}`, axis: from.map((v, k) => v - to[k]), min: -0.17 * c, max: 0.17 * c },
+        ];
+      }),
+    ],
+    ties: legs.map(([from], i) => ({ id: `ball_${i}`, groups: [`tube_${i}`, 'base'], at: from })),
+  });
+}
+
+test.slow('machine_motion_platform_built_as_told_lifts_turns_and_tilts_on_its_legs', async () => {
+  const part = motionPlatform();
+  const result = await machineCheck(part, [{ joints: 22 }]);
+  assert.deepEqual(failed(result), [], describe(result));
+  for (const id of ['lift', 'turn', 'tilt_x', 'tilt_y']) assert.match(result.lines.find((l) => l.joint === id).reason, /^goes from -/, id);
+  const mechanism = mechanismOf(part);
+  let values = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+  for (const [id, to] of [['lift', 6], ['tilt_x', 8], ['tilt_y', -6], ['turn', 8]]) {
+    const moved = drive(mechanism, values, id, to);
+    assert.equal(moved.stuck, null, id);
+    values = moved.values;
+    for (const { groups, at } of mechanism.ties) {
+      const [tube, base] = groups.map((group) => pointAt(mechanism.joints, values, group, at));
+      assert.ok(Math.hypot(...tube.map((v, k) => v - base[k])) < 0.01, `${id}: a leg comes off the base`);
+    }
+  }
+});
+
 // Both turn a crank about Z at the origin and slide along X. R, D, W, G, F, C and L are those of their entry.
 const [R, D, W, G] = [15, 6, 5, 0.5];
 const F = D / 2 + G + W;

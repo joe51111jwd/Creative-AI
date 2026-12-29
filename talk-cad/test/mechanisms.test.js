@@ -61,6 +61,10 @@ test('things with linked pieces are found by the names people say', () => {
     Pantograph: [
       'a pantograph that copies drawings', 'two pantographs', 'a pantograph linkage', 'a drawing copier', 'a copying linkage', 'a copying arm with a pen', 'a pen on a pantograph', 'a tracing arm',
     ],
+    'Stewart platform': [
+      'a stewart platform', 'two Stewart platforms', 'a Stuart platform', 'a Gough-Stewart platform', 'a hexapod platform', 'a hexapod motion platform with six legs', 'a motion platform', 'a motion platform for a flight simulator',
+      'a six-axis platform', 'a 6 axis platform', 'a 6-DOF platform', 'a platform on six legs', 'a platform with 6 legs', 'a hexapod, I mean a stewart platform',
+    ],
     'Walking leg': ['a walking robot with four legs', 'a hexapod', 'a walking mechanism', 'one robot leg', 'a Strandbeest', 'the Klann linkage', "Jansen's linkage", 'a Jansen linkage', 'a quadruped robot', 'two walking robots',
       'make a four legged robot', 'a 6 legged robot', 'a two-legged robot', 'an 8-legged robot', 'a six leg robot', 'a robot with four legs', 'robots with 8 legs', 'a robot on two legs', 'a robot with legs',
       'a robot dog', 'a robotic dog', 'two robot dogs', 'a spider robot', 'a robot spider', 'a crawler robot with legs', 'a crawler robot with six legs', 'a humanoid robot', 'the legs of a humanoid robot', 'biped robot legs', 'a bipedal robot'],
@@ -175,6 +179,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a bird house', 'a bird feeder', 'an action figure', 'a stand for an action figure', 'a figure', 'a wing nut', 'a box with a flap', 'a toy',
     'an umbrella stand', 'umbrella holders', 'a stand for my umbrella', 'a base for a big parasol', 'a parasol base', 'a hook for umbrellas', 'an antenna', 'a clothes dryer', 'ribs under the shelf',
     'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
+    'a platform', 'a platform with four legs', 'a table on six legs', 'platform shoes', 'a train platform', 'the motion of the platform', 'a hexagon platform',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -399,6 +404,36 @@ test('the stated disc of a butterfly valve turns in its pipe, and the spindle of
 });
 
 const CLUTCH = 'Clutch or brake';
+
+test('a hexapod that walks keeps its own notes, also with a motion platform on it', () => {
+  for (const said of ['a hexapod', 'a hexapod robot', 'a hexapod that walks', 'a hexapod with six legs']) assert.deepEqual(findAll('', said), ['Walking leg'], said);
+  assert.deepEqual(findAll('', 'a hexapod motion platform with six legs'), ['Stewart platform']);
+  assert.deepEqual(findAll('', 'a hexapod that walks with a motion platform on its back'), ['Walking leg', 'Stewart platform']);
+  assert.deepEqual(findAll('', 'a rotating platform'), ['Pan and tilt mount or turntable']);
+});
+
+// The telescoping kind is built and moved in test/machine-check.test.js.
+test('the stated horns and rods of a servo platform lift, turn and tilt it, and each rod stays on both its ends', () => {
+  says('Stewart platform', '12 to 48, 108 to 72, 132 to 168, 228 to 192, 252 to 288 and 348 to 312', '0.7 * B', '1.1 * B', 'h = 0.25 * B', 'on the side away from the other leg of the pair', 'lift 0.1 * B, turn 15 degrees and tilts 12 degrees, each way', 'from -0.17 * c to 0.17 * c', '-60 to 60', 'groups rod_1 and horn_1, or tube_1 and base');
+  const [B, h] = [100, 25];
+  const on = (r, deg, z) => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180), z];
+  const top = [0, 0, 1.1 * B];
+  const ways = [['lift', UP, 10], ['turn', UP, 15, top], ['tilt_x', AHEAD, 12, top], ['tilt_y', [0, 1, 0], 12, top]];
+  const joints = ways.map(([id, dir, far, at], i) => ({ id, group: id, on: ways[i - 1]?.[0], type: at ? 'hinge' : 'slide', dir, at, min: -far, max: far }));
+  const ties = [[12, 48], [108, 72], [132, 168], [228, 192], [252, 288], [348, 312]].map(([a, b], i) => {
+    const [low, high, out] = [on(B, a, 0), on(0.7 * B, b, top[2]), on(1, a, 0)];
+    const away = i % 2 ? -1 : 1;
+    const shaft = [low[0] - away * h * out[1], low[1] + away * h * out[0], 0];
+    joints.push(turns(`horn_${i}`, out, shaft, { min: -60, max: 60 }), turns(`swing_${i}`, AHEAD, high, { on: 'tilt_y' }), turns(`rod_${i}`, [0, 1, 0], high, { on: `swing_${i}` }));
+    return { id: `pin_${i}`, groups: [`rod_${i}`, `horn_${i}`], at: low };
+  });
+  for (const [id, , far] of ways) for (const to of [-far, far]) {
+    const { values, stuck } = drive({ joints, ties }, Object.fromEntries(joints.map((j) => [j.id, 0])), id, to);
+    assert.equal(stuck, null, `${id} to ${to}`);
+    near(values[id], to);
+    for (const { groups, at } of ties) near(Math.hypot(...pointAt(joints, values, groups[0], at).map((v, k) => v - pointAt(joints, values, groups[1], at)[k])), 0);
+  }
+});
 
 test('a brake or clutch on a thing with its own entry leaves that entry first', () => {
   assert.deepEqual(findAll('', 'a winch with a brake'), ['Winch, hoist or crane']);

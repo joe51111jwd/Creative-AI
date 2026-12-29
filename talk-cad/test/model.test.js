@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -5119,6 +5119,35 @@ test('a question about one known size or count finds it by name', () => {
   assert.equal(two('what is the hole diameter'), 'd');
   assert.equal(two('how wide is the large hole'), 'l');
   assert.equal(two('how many left ribs are there'), 'a');
+});
+
+test('a question about the guesses is told from other sentences', () => {
+  const asks = (words) => guessesAsked(plainWords(words));
+  for (const words of [
+    'Which sizes are guesses?', 'which sizes are still guesses', 'What is still a guess?', 'what’s still a guess', 'What did you guess?', 'which sizes did you guess', 'what have you guessed',
+    'Okay, what are you not sure about?', 'which sizes are you still unsure of', 'which ones are guessed', 'what are your guesses',
+  ]) assert.equal(asks(words), 'guesses', words);
+  for (const words of ['What do you still need to know?', 'what do you need to know', 'what else do you need to know']) assert.equal(asks(words), 'needed', words);
+  for (const words of [
+    'guess the sizes', 'did you guess', 'what did you guess for the wall', 'the wall is still a guess', 'is the wall a guess', 'which sizes are right', 'what did you change',
+    'what are you doing', 'what do you need to know about the hole', 'what did you guess and make it 4 mm', '',
+  ]) assert.equal(asks(words), null, words);
+});
+
+test('the guesses are told with their values, five at most', () => {
+  const told = (count, unit, invented) => {
+    const p = withParams(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`p${i}`, { label: `Size ${'ABCDEFGH'[i]}`, value: 25.4 * (i + 1), unit: 'mm', source: i < count ? 'guess' : 'said' }])));
+    p.params.stray = { label: 'Stray size', value: 1, unit: 'mm', source: 'guess' };
+    p.features = Array.from({ length: 8 }, (_, i) => ({ id: `f${i}`, type: 'cylinder', d: `p${i}`, h: 2 }));
+    return guessesSaid(p, unit, invented);
+  };
+  assert.equal(told(0), 'No size is a guess any more.');
+  assert.equal(told(1), 'Still a guess: size a 25.4 mm. Say the right size, or that it is right.');
+  assert.equal(told(2, 'in'), 'Still guesses: size a 1 in and size b 2 in. Say the right size, or that it is right.');
+  assert.match(told(5, 'in'), /: size a 1 in, size b 2 in, size c 3 in, size d 4 in and size e 5 in\./);
+  assert.match(told(8, 'in'), /size e 5 in and 3 more\./);
+  assert.equal(told(2, 'mm', true), 'I chose these sizes myself: size a 25.4 mm and size b 50.8 mm.');
+  assert.equal(told(1, 'mm', true), 'I chose this size myself: size a 25.4 mm.');
 });
 
 test('a question about a distance finds the spacing, or the distance from an edge', () => {

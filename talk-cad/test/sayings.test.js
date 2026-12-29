@@ -78,6 +78,7 @@ const STATES = [
   { part: partWith([body, { ...lid, group: 'top_lid' }]), pieces: 2, out: ['top_lid'] },
   { part: { ...partWith([body]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said', conflict: { value: 3, unit: 'mm', source: 'ruler' } } } }, pieces: 1 },
   { part: partWith([body, { ...body, id: 'tray', group: 'drawer' }, { ...lid, group: 'top_lid' }], [{ ...joint, group: 'top_lid', type: 'hinge' }, { ...joint, id: 'drawer_joint', type: 'slide', group: 'drawer' }]), pieces: 3 },
+  { part: { ...partWith([{ ...body, depth: 'wall' }]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'guess' } } }, pieces: 1 },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
@@ -116,11 +117,11 @@ const having = (words) => STATES.flatMap((state, i) => (appWith(state).listed.so
 test('the light, the units, a sliding piece and "never mind" are listed only when they do something', () => {
   assert.deepEqual(having('light on'), [1, 4]);
   assert.deepEqual(having('light off'), [3]);
-  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(having('show it in inches'), [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   assert.deepEqual(having('use millimetres'), [2]);
   assert.deepEqual(having('pull it out 10 mm'), [4, 12]);
   assert.deepEqual(having('never mind'), [4]);
-  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]);
 });
 
 test('several pieces are moved by one command, and that is listed only when two can move', () => {
@@ -151,6 +152,15 @@ test('closing the cut, putting back and playing are listed only when they do som
   assert.deepEqual(having('put it back'), [10]);
   assert.equal(commandsWith(STATES[10])('put it back'), 'putPiecesBack');
   assert.ok(!appWith({ ...STATES[3], round: null }).listed.some(({ examples }) => examples.includes('show me how it works')));
+});
+
+test('asking for the guesses is listed only while a size is one, and what Claude still needs goes to Claude after a question', () => {
+  assert.deepEqual(having('which sizes are still guesses'), [13]);
+  const state = STATES[13];
+  for (const words of ['which sizes are still guesses', 'what do you still need to know']) for (const now of [state, STATES[5], { ...state, example: true }]) assert.equal(commandsWith(now)(words), 'sayGuesses', words);
+  const asked = commandsWith({ ...state, asks: 'How wide is the slot?' });
+  assert.equal(asked('what do you still need to know'), false);
+  assert.equal(asked('what did you guess'), 'sayGuesses');
 });
 
 const listedIn = (state) => appWith(state).listed.flatMap(({ examples }) => examples);

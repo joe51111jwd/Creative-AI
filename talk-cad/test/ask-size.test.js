@@ -43,6 +43,29 @@ test('a size of a part made from words alone was chosen', async () => {
   await idle();
   await type('what is the wall thickness');
   await said('The wall thickness is 4 mm, chosen for you.');
+  await type('what did you guess');
+  await said('I chose this size myself: wall thickness 4 mm.');
+});
+
+test('the guesses are named with their values and no request, until they are confirmed', async () => {
+  await type('new part');
+  await type('which sizes are guesses');
+  await said('There is no model yet. Say what you want made, or show a part.');
+  const param = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const params = { wall: param('Wall thickness', 3), hole: param('Hole diameter', 6) };
+  const part = { name: 'Plate', named: true, params, features: [block, { id: 'hole', type: 'cylinder', op: 'cut', d: 'hole', h: 20, at: [0, 0, -5] }], joints: [], notes: [] };
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await size('Hole diameter').waitFor();
+  const before = bench.asked.length + bench.quick.length;
+  await type('Which sizes are still guesses?');
+  await said('Still guesses: wall thickness 3 mm and hole diameter 6 mm. Say the right size, or that it is right.');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length + bench.quick.length, before);
+  for (const label of ['Wall thickness', 'Hole diameter']) await bench.page.getByLabel(`That's right: ${label}`, { exact: true }).click();
+  await type('what did you guess');
+  await said('No size is a guess any more.');
+  await wait(2700);
+  assert.equal(bench.asked.length + bench.quick.length, before);
 });
 
 test('the size of the whole model is answered with no request, also right after a change', async () => {

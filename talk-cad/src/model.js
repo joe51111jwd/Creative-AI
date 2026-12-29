@@ -4057,6 +4057,39 @@ export function sizeAsked(plain, part) {
   return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
 }
 
+const SIZES = '(?:sizes?|measurements?|dimensions?|ones?|numbers?)';
+const ASKS_GUESSES = [
+  new RegExp(`^(?:what|which)(?: of the)?(?: ${SIZES})?(?:'s|'re| is| are) (?:still )?(?:(?:a |the |your )?guess(?:es)?|guessed)$`),
+  new RegExp(`^(?:what|which)(?: ${SIZES})? (?:did you guess|have you guessed)$`),
+  new RegExp(`^(?:what|which)(?: ${SIZES})? are you (?:still )?(?:not (?:so )?sure|unsure) (?:about|of)$`),
+];
+const ASKS_NEEDED = /^what (?:else )?do you (?:still )?need to know$/;
+
+// Whether a whole sentence in plain words asks which sizes are guesses: 'guesses' for "what did you guess", and 'needed' for
+// "what do you still need to know", which may also be about something Claude has just asked. Null for anything else.
+export function guessesAsked(plain) {
+  if (ASKS_NEEDED.test(plain)) return 'needed';
+  return ASKS_GUESSES.some((pattern) => pattern.test(plain)) ? 'guesses' : null;
+}
+
+const GUESSES_NAMED = 5; // more than this is too much to listen to
+
+// The answer to guessesAsked(): "Still guesses: wall thickness 3 mm and hole diameter 6 mm.", in the unit they picked, if any.
+// In a part made from words alone a guess was `invented`.
+export function guessesSaid(part, unit, invented = false) {
+  const all = openGuesses(part).map(([, p]) => {
+    const { value, unit: shown } = shownSize(p, unit);
+    return `${p.label.toLowerCase().replace(/^the /, '')} ${formatSize(value, shown)}`;
+  });
+  if (!all.length) return 'No size is a guess any more.';
+  const named = all.slice(0, GUESSES_NAMED);
+  if (all.length > named.length) named.push(`${all.length - named.length} more`);
+  const last = named.pop();
+  const list = named.length ? `${named.join(', ')} and ${last}` : last;
+  if (invented) return `I chose ${all.length > 1 ? 'these sizes' : 'this size'} myself: ${list}.`;
+  return `Still ${all.length > 1 ? 'guesses' : 'a guess'}: ${list}. Say the right size, or that it is right.`;
+}
+
 const HOW_BIG_WHOLE = [
   /^how (?<word>big|large|long|wide|tall|high|deep) (?:is|are) (?<piece>.+)$/,
   /^what size (?:is|are) (?<piece>.+)$/,

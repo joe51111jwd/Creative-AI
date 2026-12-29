@@ -672,7 +672,7 @@ test('Claude judges two models by outline, features and proportions, without the
 
 test('something made from words alone is designed, and nothing is asked of a camera', () => {
   const made = (task) => buildPrompt({ part: emptyPart(), talk: [{ who: 'person', text: 'a hook for a rail', fresh: true }], task, real: false });
-  for (const task of ['rough', 'words', 'fill', 'look']) {
+  for (const task of ['rough', 'words', 'fill', 'look', 'check']) {
     const [guide, now] = [made(task), made(task).split('---- NOW ----')[1]];
     assert.ok(guide.startsWith(GUIDE), 'the guide stays the same, so that it is only read once');
     assert.match(guide, /There is no real part, no camera and no ruler/);
@@ -680,4 +680,17 @@ test('something made from words alone is designed, and nothing is asked of a cam
     assert.doesNotMatch(now, /photo|camera is|\{"seen"\}|\{"empty"\}|showing/, task);
   }
   assert.doesNotMatch(buildPrompt({ part: emptyPart(), task: 'words' }), /MADE FROM WORDS ALONE/);
+});
+
+test('a check of something made from words alone holds it against what they asked for', () => {
+  const now = (real) => buildPrompt({ part: emptyPart(), task: 'check', real }).split('---- NOW ----')[1];
+  const made = now(false);
+  assert.match(made, /against everything they have asked for/);
+  assert.match(made, /each size they gave is in the model with its value/);
+  assert.match(made, /do not run into each other, going by the kernel report/);
+  assert.match(made, /Fix only what is clearly wrong/);
+  assert.match(made, /Keep every size that is "said", "tap" or "typed" with its value, and leave what the person hid or removed by hand/);
+  assert.match(made, /or say that it does what they asked for/);
+  assert.doesNotMatch(made, /photo|"seen"|"empty"|real part/);
+  assert.equal(now(true), `\n\n${TASKS.check}\n\nReply with JSON lines only.`, 'a real part is still compared with its photos');
 });

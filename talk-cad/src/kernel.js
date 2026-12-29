@@ -6072,6 +6072,12 @@ export function createKernel(r) {
     }
   };
 
+  // What the shell at this place in a chain took out.
+  function shelled(chain, i) {
+    const [before, after] = [chain[i - 1], chain[i]].map((e) => e && bodyOf(e.made.held));
+    return before && after !== before ? [before.cut(after)] : [];
+  }
+
   // The steps of a body without what makes it hollow. A cut that opens into the space inside goes
   // too, or a pin would stand in the pocket where it was. Gives { steps, spaces, opened }, with `opened` for
   // whether there was such a cut, or null when nothing is hollow.
@@ -6082,8 +6088,7 @@ export function createKernel(r) {
     chain.forEach((entry, i) => {
       const { f, tools: list, solid: made } = entry;
       if (f.type === 'shell') {
-        const [before, after] = [chain[i - 1], entry].map((e) => e && bodyOf(e.made.held));
-        if (before && after !== before) spaces.push(before.cut(after));
+        spaces.push(...(list ?? shelled(chain, i)));
       } else if (made?.op === 'add' && made.bodies) {
         const bodies = made.bodies();
         spaces.push(...bodies.map(({ space }) => space()));
@@ -6142,6 +6147,37 @@ export function createKernel(r) {
     if (full) yield full;
   }
 
+  // Plain cylinders as wide and long as each ridge of a thread. One around a hollow neck starts at the foot of
+  // the ridge, so that it leaves the inside open.
+  function plainThread(f, num, body) {
+    const { d, h, foot } = ridgeOf(f, num);
+    const { dir } = axisOf(f.axis);
+    const round = (rad) => place(points(f.at, num).map((at) => r.makeCylinder(rad, h, at, dir)), f, num);
+    const inner = round(foot);
+    return round(d / 2).map((outer, i) => {
+      const middle = r.makeVertex(between(...looseBox(inner[i])));
+      return body.solids.some((solid) => r.measureDistanceBetween(middle, solid) < TOL) ? outer : outer.cut(inner[i]);
+    });
+  }
+
+  // A piece with its threads made plain, as { body, chain }: moving out the winding faces of a ridge takes minutes,
+  // and the piece has to drop into its pocket anyway. A groove takes nothing from the outside, so it is left out.
+  function withoutThreads(body, chain, num) {
+    if (!chain.some(({ f, solid }) => f.type === 'thread' && solid)) return { body, chain };
+    const steps = [];
+    const plain = [];
+    chain.forEach((entry, i) => {
+      const { f, solid } = entry;
+      if (f.type === 'shell') steps.push({ ...entry, tools: shelled(chain, i), solid: { op: 'cut' } });
+      else if (f.type !== 'thread') steps.push(entry);
+      else if (solid && !isGroove(f)) plain.push({ after: steps.length, entry: { ...entry, tools: plainThread(f, num, body) } });
+    });
+    // They come after the last rounding, which would find the rims of the cylinders too.
+    const last = steps.findLastIndex(({ f }) => f.type === 'fillet' || f.type === 'chamfer') + 1;
+    for (const { after, entry } of plain.toReversed()) steps.splice(Math.max(after, last), 0, entry);
+    return { body: madeAgain(steps, true, num), chain: steps };
+  }
+
   // The solids of a finished body, larger all round by the gap. Only the outside of each is
   // grown, so that a closed space inside the piece is not left standing in the pocket.
   function grown(source, f, num) {
@@ -6149,7 +6185,8 @@ export function createKernel(r) {
     if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    for (const { body, chain } of pocketShapes(source.made.body, source.chain, num)) {
+    const piece = withoutThreads(source.made.body, source.chain, num);
+    for (const { body, chain } of pocketShapes(piece.body, piece.chain, num)) {
       const whole = [];
       for (const solid of body.solids) {
         const out = offsetSolid(solid, gap);

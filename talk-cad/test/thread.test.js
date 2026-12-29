@@ -1,6 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { getOC, importSTEP, measureDistanceBetween, measureVolume } from 'replicad';
+import { getOC, importSTEP, makeLine, makeVertex, measureDistanceBetween, measureVolume } from 'replicad';
 import { GUIDE } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -263,6 +263,68 @@ test('a groove that cannot be made is refused in plain words', () => {
   assert.match(told({ gap: -1 }, lid, inside), /^error: "gap" must not be less than 0/);
   assert.match(told({}, lid, { ...inside, d: 66 }), /^error: it removes nothing/);
   assert.deepEqual(texts(build(neck, { ...ridge, gap: 0.3 })), ['warning: "gap" was left out: it only works on a thread with "op":"cut"']);
+});
+
+// A block with a pocket for a bolt, which has a ridge 18 mm wide.
+const holder = { id: 'holder', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 60, h: 60, r: 8 } };
+const shank = { id: 'shank', group: 'g', type: 'cylinder', at: [0, 0, 10], d: 16, h: 30 };
+const turn = { id: 'turn', group: 'g', type: 'thread', at: [0, 0, 12], d: 18, pitch: 2.5, h: 26, depth: 1 };
+const nest = { id: 'nest', type: 'pocket', for: 'g', gap: 0.3 };
+
+function bodiesOf(...features) {
+  const out = build(...features);
+  assert.deepEqual(out.problems.filter(({ text }) => !text.includes('separate pieces')), []);
+  return ['', 'g'].map((name) => kernel.bodies().find(({ group }) => group === name).body);
+}
+
+// The holder is a smooth hole 18.6 mm wide around this line, and stays clear of the bolt.
+function fitsAround([block, bolt], from, to) {
+  near(measureDistanceBetween(makeLine(from, to), block), 9.3, 1e-3);
+  near(measureDistanceBetween(block, bolt), 0.3, 1e-3);
+  assert.ok(shared(block, bolt) < 1e-6);
+}
+
+// The better of two, as the first also warms up the engine. Each is another length, or it would be kept from before.
+function quickNest(from, to, ...bolt) {
+  const times = [25.8, turn.h].map((h) => {
+    const start = process.cpuUsage();
+    const made = bodiesOf(holder, ...bolt.map((f) => (f.type === 'thread' ? { ...f, h } : f)), nest);
+    const { user, system } = process.cpuUsage(start);
+    fitsAround(made, from, to);
+    return (user + system) / 1e6;
+  });
+  assert.ok(Math.min(...times) < 3, `took ${times} s`);
+}
+
+test('a pocket for a bolt with a thread is a smooth hole around it, in under three seconds', () => {
+  quickNest([0, 0, 20], [0, 0, 29], shank, turn);
+});
+
+test('a pocket for a bolt that lies along X is as quick', () => {
+  quickNest([-5, 0, 15], [5, 0, 15], { ...shank, axis: '+X', at: [-15, 0, 15] }, { ...turn, axis: '+X', at: [-13, 0, 15] });
+});
+
+test('a pocket for tilted bolts with a thread fits each of them', () => {
+  const lean = { rot: { axis: 'X', deg: 20, about: [0, 0, 10] }, repeat: { linear: { count: 2, step: [25, 0, 0], centered: true } } };
+  const made = bodiesOf(holder, { ...shank, ...lean }, { ...turn, ...lean }, nest);
+  const [y, z] = [-Math.sin(Math.PI / 9), Math.cos(Math.PI / 9)];
+  for (const x of [-12.5, 12.5]) fitsAround(made, [x, 10 * y, 10 + 10 * z], [x, 13 * y, 10 + 13 * z]);
+});
+
+test('a pocket for a threaded piece that is open at the bottom leaves what reaches up into it', () => {
+  const [block, piece] = bodiesOf(holder, { ...shank, hollow: { t: 2, open: '-Z' } }, turn, nest);
+  assert.ok(measureDistanceBetween(makeVertex([0, 0, 20]), block.solids[0]) < 1e-6);
+  assert.ok(measureDistanceBetween(makeVertex([9.2, 0, 20]), block.solids[0]) > 0.05);
+  assert.ok(shared(block, piece) < 1e-6);
+});
+
+test('a pocket for a nut follows its outside and not the groove in it', () => {
+  const nut = { ...shank, d: 30, h: 15 };
+  const bore = { id: 'bore', group: 'g', type: 'hole', axis: '-Z', at: [0, 0, 25], d: 16.6, depth: 'through' };
+  const cut = { ...turn, op: 'cut', gap: 0.3, at: [0, 0, 10], h: 15 };
+  const [block] = bodiesOf(holder, nut, bore, cut, nest);
+  const [plain] = bodiesOf(holder, nut, bore, nest);
+  near(measureVolume(block), measureVolume(plain), 1e-3);
 });
 
 test('the guide tells a thread that shows from one that is only named', () => {

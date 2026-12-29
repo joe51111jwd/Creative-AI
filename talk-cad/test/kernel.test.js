@@ -367,17 +367,17 @@ test('a slanted underside can be opened, as on a stapler arm', () => {
 
 // Arms lying along X, 36 mm deep along Y, that open downwards. `corners` are the
 // centres of the rounded lower ones, with the way out from there in degrees.
-const arm = (shape, more = {}) => ({ id: 'arm', type: 'extrude', axis: '+Y', depth: 36, shape, ...more });
+const armOf = (shape, more = {}) => ({ id: 'arm', type: 'extrude', axis: '+Y', depth: 36, shape, ...more });
 const outline = (start, ...to) => ({ kind: 'path', start, to });
 const mainArm = outline([-85, 28], [-83, 52], [83, 40], [86, 28, 4]);
 const right = { at: [85 - Math.sqrt(153) / 3, 18, 32], deg: 45 };
 const left = { at: [-85 + (8 + 4 * Math.sqrt(580)) / 24, 18, 32], deg: 135 };
 const roundedArms = {
-  'one lower corner': { f: arm(mainArm), r: 4, corners: [right] },
-  'a curved top': { f: arm(outline([-85, 28], [-83, 45], { arc: [83, 40], via: [0, 60] }, [86, 28, 4])), r: 4, corners: [right] },
-  'both lower corners': { f: arm(outline([-85, 28, 4], [-83, 52], [83, 40], [86, 28, 4])), r: 4, corners: [left, right] },
-  'rounded edges as well': { f: arm(mainArm, { round: 1 }), r: 4, corners: [right] },
-  'a rounded rectangle': { f: arm({ kind: 'rect', w: 60, h: 30, r: 5 }), r: 5, corners: [{ at: [25, 18, -10], deg: 45 }, { at: [-25, 18, -10], deg: 135 }] },
+  'one lower corner': { f: armOf(mainArm), r: 4, corners: [right] },
+  'a curved top': { f: armOf(outline([-85, 28], [-83, 45], { arc: [83, 40], via: [0, 60] }, [86, 28, 4])), r: 4, corners: [right] },
+  'both lower corners': { f: armOf(outline([-85, 28, 4], [-83, 52], [83, 40], [86, 28, 4])), r: 4, corners: [left, right] },
+  'rounded edges as well': { f: armOf(mainArm, { round: 1 }), r: 4, corners: [right] },
+  'a rounded rectangle': { f: armOf({ kind: 'rect', w: 60, h: 30, r: 5 }), r: 5, corners: [{ at: [25, 18, -10], deg: 45 }, { at: [-25, 18, -10], deg: 135 }] },
 };
 
 for (const [name, { f, r, corners }] of Object.entries(roundedArms)) {
@@ -412,9 +412,9 @@ for (const [name, { f, r, corners }] of Object.entries(roundedArms)) {
 test('a rounded corner on the open side does not let through a wall that is too thick', () => {
   const nearlyHalfRound = { kind: 'rect', w: 30, h: 60, r: 15 };
   for (const [shape, t] of [[mainArm, 13], [mainArm, 20], [mainArm, 40], [roundedArms['a rounded rectangle'].f.shape, 18], [nearlyHalfRound, 2]]) {
-    const out = kernel.build(part([arm(shape, { hollow: { t, open: ['-Z'] } })]));
+    const out = kernel.build(part([armOf(shape, { hollow: { t, open: ['-Z'] } })]));
     assert.deepEqual(out.problems.map((p) => p.text), [`it was left solid: a wall of ${t} mm does not fit`]);
-    near(out.volume, kernel.build(part([arm(shape)])).volume);
+    near(out.volume, kernel.build(part([armOf(shape)])).volume);
   }
 });
 

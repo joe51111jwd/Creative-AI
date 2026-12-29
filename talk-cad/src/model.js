@@ -1986,6 +1986,7 @@ const ordersOf = (items, n) => (n ? items.flatMap((x) => ordersOf(items.filter((
 const TIMES_SIGN = /×|\bx\b|x(?=\s*\.?\d)/gi; // "160 x 40" and "160x40"
 const SPOKEN_ORDER = ['length', 'width', 'height'];
 const SAME_SHAPE = 1.6; // how far apart the changes of the sizes may be for the part to keep about its proportions
+const CLOSE = 0.25; // how much of its present value a size may change by to be a close match
 
 // Whether the words before a size are only filler, or name the whole part: "it is", "make the whole thing".
 function aboutWhole(before, part) {
@@ -1996,6 +1997,7 @@ function aboutWhole(before, part) {
 
 // "It is 160 by 40 by 30" as the lines for the overall length, width and height, or "160 by 40" for two of them.
 // Another order than the spoken one counts only when it is the only one that suits the present proportions.
+// Two sizes are the length and width, unless they are a close match to another pair the part has now.
 // Null when that is not clear, or when the sentence is about anything but the whole part.
 function overallSizes(spoken, part, fallbackUnit, asked) {
   if (spoken.includes('?')) return null;
@@ -2018,11 +2020,12 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
   const read = sizes.map(({ unit }, i) => readSizes([...said[i], ...(unit ? [] : units)].join(' ')));
   if (read.some((r) => r.sizes.length !== 1)) return null; // "one sixty by 40 inches"
 
+  const change = (l) => toBase(l.value, l.unit) / toBase(part.params[l.param].value, part.params[l.param].unit);
   const suits = ordersOf(fits.flat().map(([name]) => name), sizes.length)
     .map((names) => names.map((name, i) => saidLine(name, read[i].sizes[0], read[i].words, part, fallbackUnit)))
     .filter((lines) => {
       if (!lines.every(Boolean)) return false;
-      const ratios = lines.map((l) => toBase(l.value, l.unit) / toBase(part.params[l.param].value, part.params[l.param].unit));
+      const ratios = lines.map(change);
       return Math.max(...ratios) <= Math.min(...ratios) * SAME_SHAPE * (1 + 1e-9);
     });
   if (!suits.length) return null;
@@ -2031,6 +2034,9 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
   // "30 by 50 by 50" gives the same sizes whichever 50 is the length.
   const result = (all) => all.map((l) => `${l.param} ${toBase(l.value, l.unit)}`).sort().join();
   if (!inOrder && suits.some((other) => result(other) !== result(lines))) return null;
+  const [height] = fits[2][0] ?? [];
+  const withHeight = lines.some((l) => l.param === height);
+  if (sizes.length === 2 && withHeight && lines.some((l) => Math.abs(change(l) - 1) > CLOSE + 1e-9)) return null;
   return !asked.length || lines.some((l) => asked.includes(l.param)) ? lines : null;
 }
 

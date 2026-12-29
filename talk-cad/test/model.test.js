@@ -1944,6 +1944,11 @@ test('"160 by 40 by 30" sets the overall sizes, in the order that suits the part
   assert.deepEqual(edits('it is 160 by 40', p), mm({ l: 160, w: 40 }));
   assert.deepEqual(edits('it is 160 by 40', withParams({ l: size('Length', 150), w: size('Width', 45) })), mm({ l: 160, w: 40 }), 'a height is not needed');
   assert.deepEqual(edits('160 by 30', block(150, 90, 28)), mm({ l: 160, h: 30 }), 'the front');
+  assert.deepEqual(edits('125 by 50', block(100, 500, 40)), mm({ l: 125, h: 50 }), 'a quarter more is still close');
+  assert.deepEqual(edits('100 by 50', block(160, 80, 30)), mm({ l: 100, w: 50 }), 'the length and width may change more');
+  assert.deepEqual(edits('25 by 100', block(160, 40, 80)), mm({ w: 25, l: 100 }), 'also the other way round');
+  for (const said of ['make it 100 by 50', 'it is 100 by 50', '100 by 50', 'make it 10 by 5 cm']) assert.equal(quickEdits(said, block(160, 40, 30)), null, `${said}: not the width and height`);
+  assert.equal(quickEdits('126 by 50', block(100, 500, 40)), null, 'more than a quarter');
 
   const inches = [['l', 6, 'in'], ['w', 1.5, 'in'], ['h', 1, 'in']];
   for (const said of ['6 by 1.5 by 1 inches', '6 inches by one and a half by 1', '6" x 1 1/2" x 1"']) assert.deepEqual(edits(said, p), inches, said);

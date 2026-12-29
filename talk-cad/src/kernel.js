@@ -930,9 +930,8 @@ export function createKernel(r) {
   // The points of a sweep's path, without repeats.
   const sweepPath = (f, num) => (f.path ?? []).map((p) => p.map(num)).filter((p, i, all) => !i || dist(p, all[i - 1]) > 1e-6);
 
-  // A solid along one smooth curve, with sections square to it that change on the way.
-  // Its sections can be made smaller first, by `inset` on each side.
-  function sweepSolid(f, num, inset = 0) {
+  // Where a sweep has its sections, square to one smooth curve: each place with its outline `d`, drawn at `at` along `u` and `v`.
+  function sweepLayout(f, num) {
     const pts = sweepPath(f, num);
     if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
     const given = f.sections ?? [];
@@ -948,16 +947,20 @@ export function createKernel(r) {
     const curve = smoothCurve(pts);
     const { spots, sign } = spotsAlong(curve, unit(add(pts[1], pts[0], -1)), pts.length - 1);
     const chosen = sectionSpots(spots, secs.map((s) => s.t));
-    const sections = chosen.map((i) => {
+    const places = chosen.map((i) => {
       const { at, way, u, t } = spots[i];
       const given = secs.find((s) => Math.abs(s.t - t) < 0.5 / spots.length);
       const n = way.map((v) => v * sign);
-      const full = drawShape(given?.shape ?? shapeAt(t), num);
-      const drawing = inset ? inwards(full, inset) : full;
-      if (!drawing) throw tooThick(inset);
-      const sketch = drawing.sketchOnPlane(new r.Plane(at, u, n));
+      return { at, way, u, n, v: cross(n, u), d: drawShape(given?.shape ?? shapeAt(t), num) };
+    });
+    return { curve, spots, sign, chosen, places };
+  }
+
+  // A solid along one smooth curve, with sections that change on the way: those of the layout, or `drawings` in their place.
+  function sweepSolid({ curve, spots, sign, chosen, places }, drawings = places.map(({ d }) => d)) {
+    const sections = places.map(({ at, u, n, v }, i) => {
+      const sketch = drawings[i].sketchOnPlane(new r.Plane(at, u, n));
       if (!sketch.wire) throw new Error('each section of a sweep must be one outline without holes');
-      const v = cross(n, u);
       const outline = sketch.wire.edges.flatMap((e) => Array.from({ length: 24 }, (_, j) => add(e.pointAt(j / 24).toTuple(), at, -1))).map((p) => [dot(p, u), dot(p, v)]);
       const face = sketch.face();
       const { area, centerOfMass } = r.measureShapeSurfaceProperties(face);
@@ -1054,7 +1057,7 @@ export function createKernel(r) {
       return f.at === undefined ? [solid] : spots.map((at) => solid.clone().translate(at));
     }
     if (f.type === 'sweep') {
-      const solid = sweepSolid(f, num);
+      const solid = sweepSolid(sweepLayout(f, num));
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     if (f.type === 'spring' && isGiven(f.angle) && !isGiven(f.legs)) warn('"angle" was left out: it only works on a spring with "legs"');
@@ -1635,7 +1638,7 @@ export function createKernel(r) {
         const isOpen = (solid) => {
           if ((edges ?? 'all') !== 'all') return () => false;
           if (f.op === 'cut') return mouth(f, points(f.at, num)[i], num);
-          return f.hollow ? opening(solid, f.hollow.open) : () => false;
+          return f.hollow ? openingOf(solid, f, points(f.at, num)[i], num) : () => false;
         };
         const skip = (solid) => {
           const rim = solid.faces.filter(isOpen(solid)).flatMap((face) => face.edges);
@@ -1672,6 +1675,11 @@ export function createKernel(r) {
     const key = [sides ?? '+Z'].flat().join();
     if (!known.has(key)) known.set(key, findOpening(body, sides));
     return known.get(key);
+  }
+
+  function keepOpening(body, sides, faces) {
+    opening(body, sides);
+    openings.get(body).set([sides ?? '+Z'].flat().join(), (face) => faces.some((x) => x.isSame(face)));
   }
 
   function findOpening(body, sides) {
@@ -2282,13 +2290,108 @@ export function createKernel(r) {
     return out;
   }
 
-  // Sweeps the space inside through sections moved inwards, for where OpenCascade's shell fails.
-  function carveSweep(body, step, at, t, num) {
+  // The flat side of an outline that faces most nearly along `way`: which of its curves are on it, its own
+  // way out and how far out it lies. Null where the outline has none, or reaches past it.
+  function flatSide(curves, way) {
+    const along = (p, m) => p[0] * m[0] + p[1] * m[1];
+    const spots = curves.flatMap((curve) => alongCurve(curve, 16));
+    const flat = curves.filter((curve) => curve.geomType === 'LINE');
+    const [best] = flat.flatMap((curve) => {
+      const [x, y] = unit([...curve.tangentAt(0), 0]);
+      return [[y, -x], [-y, x]].map((out) => ({ out, level: along(curve.firstPoint, out) }));
+    }).filter(({ out, level }) => along(out, way) > 0.7 && spots.every((p) => along(p, out) < level + TOL))
+      .sort((a, b) => along(b.out, way) - along(a.out, way));
+    if (!best) return null;
+    const onOpen = curves.map((curve) => flat.includes(curve) && [curve.firstPoint, curve.lastPoint].every((p) => along(p, best.out) > best.level - TOL));
+    return { ...best, onOpen };
+  }
+
+  // The flat sides of a sweep that face the named ways at the start of its path, followed from section to
+  // section as they turn: for each place a list with one flatSide for each name.
+  function longSides(places, sides) {
+    const outlines = places.map(({ d }) => loops(d)[0]?.curves ?? []);
+    if (places.some(({ d }) => isRound(d))) throw new Error('a round section has no side of its own to open; open an end, or cut the body open with a later step');
+    const [{ u, v }] = places;
+    const found = sides.map((side) => {
+      const start = [dot(u, side.dir), dot(v, side.dir)];
+      const long = Math.hypot(...start);
+      if (long < 0.5) throw new Error(`${nameOf(side)} lies along the start of its path, and no flat end faces that side: name a side as it faces at the start of the path`);
+      let way = start.map((x) => x / long);
+      return outlines.map((curves) => {
+        const flat = flatSide(curves, way);
+        if (!flat) throw new Error(`a sweep only opens at its flat ends or along a flat side, and its sections are not flat all along on ${nameOf(side)}`);
+        way = flat.out;
+        return flat;
+      });
+    });
+    const [a, ...others] = found.map(([first]) => first.out);
+    if (others.some((b) => a[0] * b[0] + a[1] * b[1] > -0.7 && a[0] * b[0] + a[1] * b[1] < 0.999)) throw new Error('a sweep opens along two sides only when they lie opposite each other');
+    return places.map((_, i) => found.map((list) => list[i]));
+  }
+
+  // What of a sweep's own solid is open: `faces`, and in `runs` the open long sides at each place, if there are any.
+  function sweepOpening(body, step, at, num, layout) {
+    const ends = sweepEnds(body, step, at, num);
+    const isEnd = (face) => ends.some((end) => end.isSame(face));
+    const faces = [];
+    const long = [];
+    for (const side of new Set([step.hollow.open ?? '+Z'].flat().map((o) => nameOf(axisOf(o))))) {
+      const own = body.faces.filter(opening(body, side));
+      if (own.length && own.every(isEnd)) faces.push(...own);
+      else long.push(axisOf(side));
+    }
+    if (!long.length) return { faces, runs: null };
+    const { places } = layout();
+    const runs = longSides(places, long);
+    const lines = long.map((_, k) => places.map(({ at: o, u, v, d }, i) => {
+      const curve = loops(d)[0].curves[runs[i][k].onOpen.indexOf(true)];
+      const [x, y] = curve.value((curve.firstParameter + curve.lastParameter) / 2);
+      return add(at, add(add(o, u, x), v, y));
+    }));
+    // The ends may be rounded off, and a straight sweep has no other sections: so also between them.
+    const spots = lines.flatMap((line) => line.flatMap((p, i) => (i ? [between(line[i - 1], p), p] : [p]))).map((p) => r.makeVertex(p));
+    faces.push(...body.faces.filter((face) => !isEnd(face) && spots.some((p) => r.measureDistanceBetween(p, face) < TOL)));
+    return { faces, runs };
+  }
+
+  // opening() for a step's own solid, sharp or rounded. The long side of a sweep may turn away from the way
+  // it is named after, so it is looked up along the path, and kept for whoever asks opening() later.
+  function openingOf(body, step, at, num) {
+    const { open } = step.hollow;
+    if (step.type !== 'sweep') return opening(body, open);
+    try {
+      const { faces, runs } = sweepOpening(body, step, at, num, () => sweepLayout(step, num));
+      if (runs) keepOpening(body, open, faces);
+    } catch {
+      // carve() tells why it cannot be opened
+    }
+    return opening(body, open);
+  }
+
+  // Sweeps the space inside through sections moved inwards, for where OpenCascade's shell fails
+  // and for `runs`, the long sides it runs out through.
+  function carveSweep(body, step, at, t, num, layout, runs) {
     const isOpen = opening(body, step.hollow.open);
+    const { places } = layout;
+    const outer = (by) => places.map(({ d }, i) => (runs ? withHoles(runs[i].reduce((curves, { out, level }) => (
+      runOut(curves, flatSide(curves, out).onOpen, out, level + 2 * by)), loops(d)[0].curves), []) : d));
+    const spaceFor = (by) => sweepSolid(layout, outer(by).map((d, i) => {
+      const inner = inwards(d, by);
+      if (!inner) throw tooThick(t);
+      const spots = runs ? loops(inner).flatMap(({ curves }) => curves.flatMap((curve) => alongCurve(curve, 1))) : [];
+      if (runs?.[i].some(({ out, level }) => loops(inner).length !== 1 || !spots.some((p) => p[0] * out[0] + p[1] * out[1] > level + TOL))) {
+        throw new Error(`its flat side is too narrow to open with a wall of ${+t.toFixed(2)} mm`);
+      }
+      return inner;
+    })).translate(at);
     // Reaching past the end on both sides, so that no two faces lie in one plane.
-    const lids = sweepEnds(body, step, at, num).filter((face) => !isOpen(face)).map((face) => {
-      const n = unit(face.normalAt().toTuple());
-      return r.basicFaceExtrusion(face.clone().translate(n.map((v) => v * t)), new r.Vector(n.map((v) => v * -2 * t)));
+    const openEnds = sweepEnds(body, step, at, num).filter(isOpen);
+    const lidsFor = (by) => [0, places.length - 1].flatMap((i) => {
+      const { at: o, way, u, n, v, d } = places[i];
+      const [x, y] = loops(d)[0].curves[0].firstPoint;
+      const p = r.makeVertex(add(at, add(add(o, u, x), v, y)));
+      if (openEnds.some((face) => r.measureDistanceBetween(p, face) < TOL)) return [];
+      return [outer(by)[i].sketchOnPlane(new r.Plane(add(add(at, o), way, -t), u, n)).extrude(2 * t * Math.sign(dot(way, n)))];
     });
     const closed = body.faces.filter((face) => !isOpen(face));
     const open = body.faces.filter(isOpen);
@@ -2296,7 +2399,7 @@ export function createKernel(r) {
     const gauge = wallGauge(closed, t - TOL);
     let by = t;
     for (let i = 0; i < 5; i++) {
-      const space = lids.reduce((acc, lid) => acc.cut(lid), sweepSolid(step, num, by).translate(at));
+      const space = lidsFor(by).reduce((acc, lid) => acc.cut(lid), spaceFor(by));
       const parts = insideOf(body, space, open);
       const gap = gauge.gap(parts.inner, true);
       if (!(gap > TOL)) break;
@@ -2487,15 +2590,18 @@ export function createKernel(r) {
       return made;
     }
     if (step.type === 'sweep') {
-      const ends = sweepEnds(body, step, at, num);
-      const open = body.faces.filter(opening(body, f.open));
-      if (!open.length || !open.every((face) => ends.some((end) => end.isSame(face)))) throw new Error('a sweep only opens at its flat ends, and none faces that side');
-      try {
-        return carveShell(body, f, t, num);
-      } catch {
-        // the space inside is swept instead
+      const layout = once(() => sweepLayout(step, num));
+      const { faces, runs } = sweepOpening(body, step, at, num, layout);
+      if (!faces.length) throw new Error('a sweep needs a side to open: a flat end, or a flat side along its length');
+      if (runs) keepOpening(body, f.open, faces);
+      else {
+        try {
+          return carveShell(body, f, t, num);
+        } catch {
+          // the space inside is swept instead
+        }
       }
-      const made = carveSweep(body, step, at, t, num);
+      const made = carveSweep(body, step, at, t, num, layout(), runs);
       if (!made) throw tooThick(t);
       return made;
     }
@@ -2728,7 +2834,7 @@ export function createKernel(r) {
   // For a wall thinner than the rounding, where OpenCascade's shell fails: rounds
   // the space inside the unrounded solid along with it, or else rounds the solid
   // by no more than its wall.
-  function thinRounded(body, sharp, plain, used, f, num) {
+  function thinRounded(body, sharp, at, plain, used, f, num) {
     const t = num(f.hollow.t);
     const space = plain.space();
     const sides = f.hollow.open;
@@ -2736,7 +2842,7 @@ export function createKernel(r) {
     // the rounding goes on around the opening: measure from one wall further in.
     const lip = roundedCorners(sharp, opening(sharp, sides), t).length ? rim(sharp, f.hollow, num) : null;
     const cutOut = (whole, inner) => {
-      const isOpen = opening(whole, sides);
+      const isOpen = openingOf(whole, f, at, num);
       const openings = whole.faces.filter(isOpen);
       const parts = insideOf(whole, inner, openings);
       const volume = volumeOf(inner);
@@ -2790,21 +2896,21 @@ export function createKernel(r) {
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
     if (t >= used) {
-      const made = without(s, plain, opening(s, f.hollow.open));
+      const made = without(s, plain, openingOf(s, f, at, num));
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
       return { whole: s, made };
     }
     try {
       // A shell that fails can damage the solid it is given, so it gets a copy.
       const copy = s.clone().translate([0, 0, 0]);
-      const open = s.faces.map(opening(s, f.hollow.open)); // the copy has its faces in the same order
+      const open = s.faces.map(openingOf(s, f, at, num)); // the copy has its faces in the same order
       const isOpen = (face) => copy.faces.some((x, i) => open[i] && x.isSame(face));
       const made = hollow(copy, f.hollow, num, isOpen);
       if (fits(made)) return { whole: s, made };
     } catch {
       // the space inside is rounded instead
     }
-    const rounded = thinRounded(s, sharp, plain, used, f, num);
+    const rounded = thinRounded(s, sharp, at, plain, used, f, num);
     if (rounded.used === used) return rounded;
     return { ...rounded, less: `rounded by ${+rounded.used.toFixed(3)} mm, because ${+used.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm` };
   }

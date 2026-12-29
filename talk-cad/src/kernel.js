@@ -2822,8 +2822,9 @@ export function createKernel(r) {
 
   // Fillets or chamfers these edges in one go. `made` is what comes of it, or null, and `long` how long all of
   // it is. For each edge, `lines` tells which of the smooth lines it is on, as those go in as one, and whether
-  // that is where it went `wrong`. OpenCascade tells that only of fillets, and not always.
-  function blendOnce(body, how, rad, edges) {
+  // that is where it went `wrong`. OpenCascade tells that only of fillets, and not always. `hopeless` is told how
+  // long the line of each edge is, and nothing is made when it says so.
+  function blendOnce(body, how, rad, edges, hopeless = () => false) {
     const oc = r.getOC();
     const maker = how === 'fillet'
       ? new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational)
@@ -2834,8 +2835,9 @@ export function createKernel(r) {
       try {
         for (const e of edges) maker.Add(rad, e.wrapped);
         for (let i = 1; i <= maker.NbContours(); i++) long += maker.Length(i);
-        maker.Build();
-        if (maker.IsDone()) made = r.cast(maker.Shape());
+        const quit = hopeless(edges.map((e) => maker.Contour(e.wrapped)).map((at) => (at ? maker.Length(at) : 0)));
+        if (!quit) maker.Build();
+        if (!quit && maker.IsDone()) made = r.cast(maker.Shape());
       } catch {
         // `made` stays null
       }
@@ -2850,6 +2852,60 @@ export function createKernel(r) {
     } finally {
       maker.delete();
     }
+  }
+
+  // Describes edges so that two with the same words take a rounding of `rad` alike: the edge, how its faces stand
+  // on it, and what else of those faces is near enough to be in the way. Where on the body it is and which way it
+  // is turned make no difference. `near` gives the edges that are in the way.
+  function edgeKinds(rad) {
+    const around = new Map(); // face -> its edges with their boxes
+    const known = new Map(); // edge as listed -> its words
+    const bordersOf = (face) => {
+      if (!around.has(face)) around.set(face, face.edges.map((edge) => ({ edge, room: looseBox(edge) })));
+      return around.get(face);
+    };
+    const short = (v) => Math.round(v * 1e4) || 0;
+    const read = (e) => {
+      const faces = e.faces.toSorted((a, b) => (a.geomType < b.geomType ? -1 : a.geomType > b.geomType ? 1 : 0));
+      const own = bordersOf(faces[0]).find(({ edge }) => edge.isSame(e.edge)).edge;
+      // Along the edge with the first face on the left, so that a rim and the foot of a pin differ.
+      const back = own.orientation === 'backward';
+      const pts = back ? e.pts.toReversed() : e.pts;
+      const along = unit(e.edge.tangentAt(back ? 1 : 0).toTuple()).map((v) => (back ? -v : v));
+      const normals = faces.map((face) => pts.map((p) => unit(face.normalAt(p).toTuple())));
+      const out = normals[0][0];
+      const seen = (v) => [along, out, cross(out, along)].map((way) => short(dot(v, way)));
+      // On faces at a sharp angle a rounding reaches further.
+      const flattest = Math.min(...pts.map((_, i) => dot(normals[0][i], normals[1][i])));
+      const reach = 2 * rad * Math.max(1, Math.sqrt((1 - flattest) / Math.max(1 + flattest, 1e-4)));
+      // Measured from points, as between two circles it takes hundreds of times as long. The edge is nowhere further
+      // than an eighth of its length from one.
+      const spots = pts.map((p) => r.makeVertex(p));
+      const wide = reach + e.edge.length / 8;
+      const room = looseBox(e.edge).map((p, i) => p.map((v) => v + (i ? wide : -wide)));
+      const near = faces.map((face) => bordersOf(face)
+        .filter((x) => !x.edge.isSame(e.edge) && overlap(room, x.room))
+        .map(({ edge }) => ({ edge, away: spots.map((p) => r.measureDistanceBetween(p, edge)) }))
+        .filter(({ away }) => Math.min(...away) < wide));
+      const words = [
+        e.type, pts.map((p) => seen(add(p, pts[0], -1))), normals.map((list) => list.map(seen)),
+        faces.map((face) => [face.geomType, face.geomType === 'PLANE' ? 0 : short(r.measureArea(face))]),
+        near.map((list) => list.map(({ edge, away }) => [edge.geomType, away.map(short)].join()).sort()),
+      ];
+      return { words: JSON.stringify(words), near: near.flat().map(({ edge }) => edge) };
+    };
+    return (e) => {
+      if (!known.has(e)) {
+        let made;
+        try {
+          made = read(e);
+        } catch {
+          made = { words: `unlike any other ${known.size}`, near: [] };
+        }
+        known.set(e, made);
+      }
+      return known.get(e);
+    };
   }
 
   // Which of these edges of a body have no room for a blend of a given size: on a flat face, the strip that
@@ -2984,10 +3040,10 @@ export function createKernel(r) {
         last = { body: out, faces };
       }
       const same = listed.find((x) => dist(x.mid, e.mid) < 1e-4);
-      if (same) return same.edge;
+      if (same) return same;
       const room = looseBox(e.edge);
       return listed.find((x) => x.type === e.type && overlap(room, [x.mid, x.mid])
-        && r.measureDistanceBetween(r.makeVertex(x.mid), e.edge) < 1e-4)?.edge ?? null;
+        && r.measureDistanceBetween(r.makeVertex(x.mid), e.edge) < 1e-4) ?? null;
     };
     // OpenCascade can also lose a piece of the part without a word. The most that goes at an edge, or is
     // added there, is this much even where its faces meet at only 12 degrees.
@@ -2995,29 +3051,78 @@ export function createKernel(r) {
     const keeps = (made, long, by = rad) => Math.abs(volumeOf(made) - volumeOf(out)) < 10 * by * by * long
       && made.solids.length === out.solids.length;
     const failedOn = new Map(); // edge -> the body on which its line did not go by itself
-    // Does these edges in one go. When that fails, those that OpenCascade names as wrong go apart from the rest,
-    // so one try often settles many edges. Each smooth line is tried by itself last. A damaged
+    const kindOf = edgeKinds(rad);
+    const refused = new Set(); // the kinds of edges, alone or meeting, that OpenCascade could not do on any body so far
+    // Edges of one kind that are not in each other's way, for each kind with more than a few, and the rest.
+    const alike = (meeting) => {
+      const kinds = [];
+      for (const some of meeting) {
+        const words = some.map((x) => kindOf(x.is).words).sort().join();
+        const inWay = sameIn(some.flatMap((x) => kindOf(x.is).near));
+        let kind = kinds.find((x) => x.words === words && !x.all.flat().some(({ is }) => inWay(is.edge)));
+        if (!kind) kinds.push(kind = { words, all: [] });
+        kind.all.push(some);
+      }
+      const many = kinds.filter(({ all }) => all.length > FEW).map(({ all }) => all);
+      return { many, rest: meeting.filter((some) => !many.some((all) => all.includes(some))) };
+    };
+    // Does these edges in one go. When that fails, one of each kind that is there often goes first and the others
+    // like it follow at once, or are left when it did not go. Of the rest those that OpenCascade names as wrong go
+    // apart, so one try often settles many edges. Each smooth line is tried by itself last. A damaged
     // body is not taken: a later step can lose most of it.
     const take = (list) => {
-      const there = list.map((e) => ({ e, edge: now(e) })).filter(({ edge }) => edge);
+      const there = list.map((e) => ({ e, is: now(e) })).filter(({ is }) => is);
       if (!there.length) return;
-      const { made, lines, long } = blendOnce(out, how, rad, there.map(({ edge }) => edge));
-      const parts = Map.groupBy(there, (_, i) => lines[i].at);
-      if (made && ok(made) && (list === edges || (keeps(made, long) && (sound(made) || !wasSound())))) {
+      const edgesOf = (some) => some.map(({ e }) => e);
+      const meeting = once(() => {
+        const byEdge = new Map(there.map((x) => [x.e, x]));
+        return linesOf(edgesOf(there)).map((some) => some.map((e) => byEdge.get(e)));
+      });
+      let long = null; // of the line that each edge is on
+      const words = (some) => some.map((x) => `${kindOf(x.is).words} ${long.get(x).toFixed(3)}`).sort().join();
+      let lost = [];
+      const tried = blendOnce(out, how, rad, there.map(({ is }) => is.edge), (lengths) => {
+        long = new Map(there.map((x, i) => [x, lengths[i]]));
+        if (refused.size) lost = meeting().filter((some) => refused.has(words(some)));
+        return lost.length > 0;
+      });
+      const { made, lines } = tried;
+      const linesIn = (some) => [...Map.groupBy(some, (x) => lines[there.indexOf(x)].at).values()];
+      if (lost.length) {
+        const rest = meeting().filter((some) => !lost.includes(some)).flat();
+        for (const some of lost) {
+          const apart = linesIn(some);
+          if (apart.length < 2) some.forEach(({ e }) => failedOn.set(e, out));
+          else apart.forEach((line) => take(edgesOf(line)));
+        }
+        if (rest.length) take(edgesOf(rest));
+        return;
+      }
+      if (made && ok(made) && (list === edges || (keeps(made, tried.long) && (sound(made) || !wasSound())))) {
         out = made;
         return;
       }
-      if (parts.size < 2) {
+      if (!made && long && meeting().length < 2) refused.add(words(there));
+      const groups = linesIn(there);
+      if (groups.length < 2) {
         there.forEach(({ e }) => failedOn.set(e, out));
         return;
       }
-      const groups = [...parts.values()].map((some) => some.map(({ e }) => e));
-      const wrong = new Set(there.filter((_, i) => lines[i].wrong).map(({ e }) => e));
-      const [bad, good] = [true, false].map((is) => groups.filter((some) => some.some((e) => wrong.has(e)) === is));
+      const { many, rest } = meeting().length > FEW ? alike(meeting()) : { many: [], rest: [] };
+      if (many.length) {
+        for (const all of many) {
+          take(edgesOf(all[0]));
+          const half = all.length === meeting().length ? Math.ceil(all.length / 2) : all.length;
+          for (const some of [all.slice(1, half), all.slice(half)]) if (some.length) take(edgesOf(some.flat()));
+        }
+        if (rest.length) take(edgesOf(rest.flat()));
+        return;
+      }
+      const wrong = new Set(there.filter((_, i) => lines[i].wrong));
+      const [bad, good] = [true, false].map((is) => groups.filter((some) => some.some((x) => wrong.has(x)) === is));
       // With only a few named, OpenCascade most likely stopped there and more would follow. Edges that meet stay
       // together then: at a corner where two of three are round, the third often no longer fits.
-      const meeting = linesOf(there.map(({ e }) => e));
-      const bundles = meeting.reduce((all, some) => {
+      const bundles = meeting().reduce((all, some) => {
         if (all.length && all.at(-1).length < FEW) all.at(-1).push(...some);
         else all.push([...some]);
         return all;
@@ -3026,9 +3131,9 @@ export function createKernel(r) {
       if (how === 'fillet' && good.length) {
         if (bad.length * 4 >= groups.length) next = [good.flat(), bad.flat()];
         else if (bundles.length > 1) next = bundles;
-        else if (meeting.length > 1) next = meeting;
+        else if (meeting().length > 1) next = meeting();
       }
-      next.forEach((some) => take(some));
+      next.forEach((some) => take(edgesOf(some)));
     };
     // A size that would leave many rims patchy goes on smaller, but all round. Rule: more than a third of the picked
     // edges have no room beside other edges. Edges that meet no other don't count, as each is whole by itself.

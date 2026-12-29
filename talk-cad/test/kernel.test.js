@@ -820,6 +820,65 @@ test('a fillet that fits on some edges takes all of those in a few tries, also a
   }
 });
 
+// Points in rows around the middle, `step` apart.
+const rows = (nx, ny, step, z) => Array.from({ length: nx * ny }, (_, i) => [(i % nx - (nx - 1) / 2) * step, (Math.floor(i / nx) - (ny - 1) / 2) * step, z]);
+const grille = [
+  block(120, 80, 20, { shape: { kind: 'rect', w: 120, h: 80, r: 8 }, hollow: { t: 2, open: ['-Z'] } }),
+  { id: 'holes', type: 'hole', at: rows(8, 5, 10, 20), d: 3, depth: 5 },
+];
+const slits = (shape) => ({ id: 'vents', type: 'extrude', op: 'cut', axis: '-Z', depth: 3, shape, at: rows(3, 4, 12, 2) });
+const lens = { kind: 'path', start: [-4, 0], to: [{ arc: [4, 0], via: [0, -2.5] }, { arc: [-4, 0], via: [0, 2.5] }] };
+
+// The walls have room for the radius on one side only. The counts and volumes are those of taking the edges one after another, or better.
+for (const [name, features, type, done, all, volume, most] of [
+  ['40 holes in a hollow box', grille, 'fillet', 64, 112, 32026.8, 3],
+  ['40 holes in a hollow box', grille, 'chamfer', 64, 112, 31775.2, 3],
+  ['12 vents with curved walls', [block(80, 60, 2), slits(lens)], 'fillet', 42, 84, 8815.7, 12],
+  ['a ring of 16 holes in a disc', [
+    { id: 'disc', type: 'cylinder', d: 80, h: 2 },
+    { id: 'holes', type: 'hole', at: [30, 0, 2], d: 5, repeat: { circle: { count: 16, axis: 'Z' } } },
+  ], 'fillet', 17, 34, 9312.4, 0.8],
+]) {
+  test(`a ${type} of all edges of ${name} tries edges that are alike only once`, async (t) => {
+    const own = await loadKernel();
+    clean(own.build(part(features), { later: true }));
+    const start = now();
+    const out = own.build(part([...features, { id: 'f', type, r: 1, edges: 'all' }]), { later: true });
+    const took = minus(now(), start).processor / 1000;
+    t.diagnostic(`${took.toFixed(2)} s`);
+    const [, some, of] = out.problems[0].text.match(new RegExp(`^only (\\d+) of (\\d+) edges could take the ${type}`));
+    assert.equal(+of, all);
+    assert.ok(+some >= done, `${some} edges`);
+    near(out.volume, volume, 1.5e-3);
+    const check = new (r.getOC().BRepCheck_Analyzer)(own.body().wrapped, true);
+    assert.ok(check.IsValid(), 'the body is sound');
+    check.delete();
+    assert.ok(took < most, `${took.toFixed(2)} s`);
+  });
+}
+
+test('12 square vents in a thin plate are rounded on every edge, by a size that fits', (t) => {
+  const features = [block(80, 60, 2), slits({ kind: 'rect', w: 8, h: 3 })];
+  clean(kernel.build(part(features)));
+  const sharp = kernel.body().edges.map((e) => e.pointAt(0.5).toTuple());
+  const start = now();
+  const out = kernel.build(part([...features, { id: 'f', type: 'fillet', r: 1, edges: 'all' }]), { later: true });
+  const took = minus(now(), start).processor / 1000;
+  t.diagnostic(`${took.toFixed(2)} s`);
+  assert.deepEqual(out.problems.map((p) => p.text), ['rounded by 0.5 mm, because 1 mm does not fit']);
+  assert.ok(sound(kernel.body()), 'the body is sound');
+  const { edges } = kernel.body();
+  assert.ok(sharp.every((p) => edges.every((e) => measureDistanceBetween(makeVertex(p), e) > 0.05)), 'no edge is still sharp');
+  assert.ok(took < 7, `${took.toFixed(2)} s`);
+});
+
+// Between the first two there is 1 mm, so only one of them has room for the radius.
+test('two holes that crowd each other do not keep a fillet from the ones like them further off', () => {
+  const holes = { id: 'holes', type: 'hole', at: [[-34, -3.5, 10], [-34, 3.5, 10], ...rows(5, 3, 12, 10)], d: 6 };
+  const out = kernel.build(part([block(80, 60, 10), holes, { id: 'f', type: 'fillet', r: 2, edges: { kind: 'circle', z: 10 } }]));
+  assert.match(out.problems[0].text, /^only 16 of 17 edges could take the fillet;/);
+});
+
 test('edges that run on smoothly into each other are rounded and counted together', () => {
   const slot = { id: 'slot', type: 'extrude', at: [0, 0, 10], depth: 6, shape: { kind: 'slot', len: 20, w: 10 } }; // its 4 edges on top make one line
   const thin = { id: 'thin', type: 'extrude', at: [25, 0, 10], depth: 6, shape: { kind: 'rect', w: 1, h: 10 } };

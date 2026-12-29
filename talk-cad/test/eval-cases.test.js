@@ -1,10 +1,11 @@
 // The cases of the accuracy check: what they model, and which side of the part each shot looks at and in which pose.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CASES, posed, sideOf, standing, wordTurns } from '../scripts/eval-cases.mjs';
+import { CASES, framesOf, posed, sideOf, standing, wordTurns } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
 import { clone } from '../src/model.js';
 import { piecesOf } from '../src/pieces.js';
+import { movementShown } from '../src/sides.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -179,4 +180,37 @@ test('the pebble case is shown closed, open, emptied, dark and slanted, and no s
 test('a shot that names an unknown joint or group is refused', () => {
   assert.throws(() => standing(pebble.truth, { pose: { door: 90 } }), /door/);
   assert.throws(() => standing(pebble.truth, { hide: ['middle'] }), /middle/);
+});
+
+test('three things are shown while they move, step by step, and nothing said tells how', () => {
+  const moving = CASES.filter((c) => c.turns.some((t) => t.movement));
+  const types = moving.map((c) => {
+    const turn = c.turns.find((t) => t.movement);
+    const joint = c.truth.joints.find((j) => j.id === turn.movement.joint);
+    const frames = framesOf(turn.movement);
+    assert.equal(frames.length, 6);
+    assert.equal(frames[0].at, 0);
+    assert.equal(frames.at(-1).at, turn.movement.seconds * 1000);
+    const places = frames.map(({ shot }) => standing(c.truth, shot)).map((part) => {
+      assert.deepEqual(kernel.build(part).problems, [], c.name);
+      return part.joints.find((j) => j.id === joint.id).now;
+    });
+    assert.deepEqual([places[0], places.at(-1)], [joint.min, joint.max], `${c.name}: the limits can be seen`);
+    places.slice(1).forEach((p, i) => assert.ok(p > places[i], `${c.name}: ${places}`));
+    assert.ok(movementShown(turn.say), 'the app would send it');
+    assert.equal(turn.shots[0].pose[joint.id], places.at(-1), 'the camera sees where it stopped');
+    assert.equal(c.told, undefined);
+    for (const { say = '' } of c.turns) assert.doesNotMatch(say, /\d|hing|slid|pivot|turn|rotat|swing|axis|degree|pull|straight|pin\b/i, c.name);
+    return joint.type ?? 'hinge';
+  });
+  assert.deepEqual(types.toSorted(), ['hinge', 'hinge', 'slide']);
+});
+
+test('a movement beyond what the joint can do is refused', () => {
+  const last = framesOf({ joint: 'lid_hinge', from: 0, to: 200, seconds: 1, eye: [1, 1, 1] }).at(-1);
+  assert.throws(() => standing(box, last.shot), /from 0 to 110/);
+});
+
+test('no name of a case begins with that of another, so asking for one runs only that one', () => {
+  for (const a of CASES) assert.deepEqual(CASES.filter((b) => b.name.startsWith(a.name)), [a]);
 });

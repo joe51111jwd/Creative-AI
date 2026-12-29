@@ -1,7 +1,7 @@
 // The score of each piece and of the way it moves, on parts built here instead of by Claude.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pieceScore, shapeScore } from '../scripts/shape-score.mjs';
+import { limitsText, pieceScore, shapeScore } from '../scripts/shape-score.mjs';
 import { applyLine, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -44,6 +44,14 @@ const ALL = { pieces: { fixed: 100, lid: 100 }, moves: { lid: 100 } };
 test('a box with a lid is the same as itself, also turned, scaled and with other names', () => {
   assert.deepEqual(scores(truth, truth), ALL);
   assert.deepEqual(scores(truth, turnedAndScaled([{ id: 'lip', type: 'extrude', group: 'top', at: [34.5, 0, 30], depth: 6, shape: rect(9, 24) }])), ALL);
+});
+
+test('the limits of a joint stand beside those of the piece that was taken for it', () => {
+  const model = turnedAndScaled([{ id: 'lip', type: 'extrude', group: 'top', at: [34.5, 0, 30], depth: 6, shape: rect(9, 24) }]);
+  const { moves } = pieceScore(truth, model);
+  const joints = [{ group: 'top', type: 'slide', min: 0, max: 30 }];
+  assert.equal(limitsText({ joints: [hinge] }, { joints }, moves), 'lid: hinge 0 to 110, Claude slide 0 to 30');
+  assert.equal(limitsText({ joints: [hinge] }, { joints: [] }, pieceScore(truth, { bodies: [] }).moves), 'lid: hinge 0 to 110, Claude none');
 });
 
 test('a lid that is not there gets nothing, and neither does an empty model', () => {

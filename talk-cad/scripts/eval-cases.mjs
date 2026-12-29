@@ -1,3 +1,5 @@
+import { MOST } from '../src/movement.js';
+
 const CLEAR = 1.5; // how many times more a side must face the camera than the next one
 
 // The side of the part a shot looks at, or null when it shows two about equally.
@@ -21,6 +23,8 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
 //   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
 //   hide   groups that are left out, such as pieces lifted out, with '' for the steps without a group
 //   light  1 is a bright room, as when left out, and about 0.15 a dark one
+// A turn may have a `movement`: its `joint` goes from `from` to `to`, in degrees or mm, in so many `seconds`,
+// seen by one shot, whose `eye`, `look` and the rest stand beside them. It goes along with what is said.
 // A case may also have `told`: a few plain sentences that describe the closed thing with its sizes, enough to model it
 // without a picture (--no-pictures). They are one text, said in one go, or a list with one text for each turn.
 // A case may have a `look`, what it is made of: `color`, `metalness` and `roughness`, the last two
@@ -45,6 +49,12 @@ export function standing(truth, { pose, hide = [] }) {
   const part = posed(truth, pose);
   return { ...part, features: part.features.filter((f) => !hide.includes(f.group ?? '')) };
 }
+
+/** The frames that show a movement, evenly spread: `at`, the time in ms, and the shot. */
+export const framesOf = ({ joint, from, to, seconds, ...shot }) => Array.from({ length: MOST }, (_, i) => {
+  const done = i / (MOST - 1);
+  return { at: done * seconds * 1000, shot: { ...shot, pose: { ...shot.pose, [joint]: from + (to - from) * done } } };
+});
 
 /** The turns of a run without pictures: what the case has in `told`, or else the words of its turns. */
 export function wordTurns({ told, turns }) {
@@ -391,3 +401,16 @@ export const CASES = [
     ],
   },
 ];
+
+// The same thing once more, but in turn `at` its joint is moved before the camera, from one end to the
+// other, instead of shown in still pictures. The camera then sees where it stopped, as in the app.
+// The names do not begin like the old ones, or asking for an old case would run both.
+function moving(name, old, at, movement) {
+  const { told, ...rest } = CASES.find((c) => c.name === old);
+  return { ...rest, name, turns: rest.turns.with(at, { say: 'it goes like this', movement, shots: [framesOf(movement).at(-1).shot] }) };
+}
+CASES.push(
+  moving('moving-pebble-case', 'shape-pebble-case', 2, { joint: 'lid_hinge', from: 0, to: 110, seconds: 2, eye: [150, -190, 110], look: [0, 8, 32] }),
+  moving('moving-bottle', 'shape-bottle', 1, { joint: 'cap_slide', from: 0, to: 40, seconds: 2, eye: [130, -250, 150], look: [0, 0, 62] }),
+  moving('moving-clip', 'shape-clip', 1, { joint: 'arm_hinge', from: 0, to: 40, seconds: 1.5, eye: [90, -180, 60], look: [30, 0, 22] }),
+);

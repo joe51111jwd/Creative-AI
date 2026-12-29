@@ -28,6 +28,18 @@ export const cutPicture = (page, data, box) => page.evaluate(async ([data, box])
   return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 }, [data, box]);
 
+// Drawn photos of a movement as the one picture the app makes of its frames. Each has its `data`, a JPEG
+// in base64, and `at`, its time in ms. Gives the JPEG in base64.
+export const movementPicture = (page, photos) => page.evaluate(async (photos) => {
+  const { drawMovement, smallFrame } = await import('/src/camera.js');
+  const frames = await Promise.all(photos.map(async ({ data, at }) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
+    return { at, canvas: smallFrame(image, image.width, image.height) };
+  }));
+  const bytes = new Uint8Array(await (await drawMovement(frames)).arrayBuffer());
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
+}, photos);
+
 // Where the part is in a drawn photo, as the app's camera finds it: by what changes in the picture. Here that
 // is the difference with the same scene without the part. Null when it does not stand out, as in the app.
 export const findPart = (page, data, without) => page.evaluate(async (pictures) => {

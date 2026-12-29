@@ -215,7 +215,8 @@ function moveScore(truth, model, body, long) {
 function piecesAt(truth, model, pose) {
   const { turn, k, shift, from, onto } = pose;
   const m = matrix(turn);
-  const laid = model.bodies.map(({ body, joint }) => ({
+  const laid = model.bodies.map(({ group, body, joint }) => ({
+    group,
     body: lay(body, from, pose, onto),
     joint: joint && {
       ...joint,
@@ -234,7 +235,7 @@ function piecesAt(truth, model, pose) {
   const long = Math.max(...onto.size);
   return {
     pieces: truth.bodies.map((t) => ({ group: t.group, score: match.get(t)?.score ?? 0 })),
-    moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, score: moveScore(t.joint, match.get(t)?.l.joint, t.body, long) })),
+    moves: truth.bodies.filter((t) => t.joint).map((t) => ({ group: t.group, score: moveScore(t.joint, match.get(t)?.l.joint, t.body, long), as: match.get(t)?.l.group })),
   };
 }
 
@@ -242,6 +243,7 @@ function piecesAt(truth, model, pose) {
 // that one moves. Both parts also have `bodies` from the kernel. The whole model is laid
 // on the truth once, as for `shape`, and no piece is moved on its own. Where the whole
 // looks the same from several sides, the pieces tell which it is, and then the joints.
+// `as` is the group of the model that was taken for a moving piece.
 export function pieceScore(truth, model, poses) {
   if (!model.bodies.length) {
     const none = ({ group }) => ({ group, score: 0 });
@@ -251,6 +253,14 @@ export function pieceScore(truth, model, poses) {
   const mean = (list) => list.reduce((sum, x) => sum + x.score, 0) / (list.length || 1);
   const most = Math.max(...tries.map((t) => mean(t.pieces)));
   return tries.filter((t) => mean(t.pieces) > most - 0.005).sort((x, y) => mean(y.moves) - mean(x.moves))[0];
+}
+
+// How far each moving piece goes in the true part and in Claude's: degrees, or mm at the size of its own
+// part. `moves` are those of pieceScore().
+export function limitsText(truth, part, moves) {
+  const limits = (joint) => (joint ? `${joint.type ?? 'hinge'} ${joint.min} to ${joint.max}` : 'none');
+  const of = ({ joints = [] }, group) => limits(joints.find((j) => j.group === group));
+  return moves.map(({ group, as }) => `${group}: ${of(truth, group)}, Claude ${of(part, as)}`).join('; ') || '-';
 }
 
 // Openings that go right through, from the mesh alone (its genus).

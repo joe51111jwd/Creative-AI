@@ -303,8 +303,20 @@ export async function cutPart(shot) {
   return box && cutOut(shot, box, partScale);
 }
 
+function paint(source, sw, sh, longest) {
+  const k = Math.min(1, longest / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * k);
+  c.height = Math.round(sh * k);
+  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+  return c;
+}
+
+// A frame as small as those a movement is shown with.
+export const smallFrame = (source, width, height) => paint(source, width, height, FRAME);
+
 // The frames of a movement as one JPEG, each under its number and time.
-function drawMovement(shown) {
+export function drawMovement(shown) {
   const width = Math.max(...shown.map((f) => f.canvas.width));
   const height = Math.max(...shown.map((f) => f.canvas.height)) + CAPTION;
   const places = inRows(shown.length);
@@ -385,15 +397,6 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
 
   // Neither shows a detail that the other lacks, so the sharper one can stand for both.
   const sameDetail = (a, b) => same(a, b) && same(b, a);
-
-  function paint(source, sw, sh, longest) {
-    const k = Math.min(1, longest / Math.max(sw, sh));
-    const c = document.createElement('canvas');
-    c.width = Math.round(sw * k);
-    c.height = Math.round(sh * k);
-    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
-    return c;
-  }
 
   function draw(source, sw, sh, at = closeWindow()) {
     const canvas = paint(source, sw, sh, 2400);
@@ -545,7 +548,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       for (let i = 0; i < change.length; i++) change[i] = change[i] * FADE + Math.abs(now[i] - previous[i]);
     }
     previous = now;
-    frames = [...lately(), { canvas: paint(video, video.videoWidth, video.videoHeight, FRAME), sig: now, at: Date.now() }];
+    frames = [...lately(), { canvas: smallFrame(video, video.videoWidth, video.videoHeight), sig: now, at: Date.now() }];
     const cut = closeWindow(change);
     const at = partWindow(change, cut);
     // The movement fades once the part is still, so its box stays as it was until the picture changes.

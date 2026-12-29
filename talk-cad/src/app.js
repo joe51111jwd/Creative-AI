@@ -17,6 +17,7 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
+import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { arrived, moveInTurn, moveTied, poseOf } from './linkage.js';
@@ -816,7 +817,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
 function addMovement(quote) {
   const shown = {
     movement: camera.movement().catch(() => null),
-    text: `A MOVEMENT picture, for "${quote}": the frames of one movement in order, from left to right and then the row below, each under its number and its time from the first one.`,
+    text: movementText(quote),
   };
   shots.push(shown);
   shown.movement.then((blob) => blob || (shots = shots.filter((p) => p !== shown)));

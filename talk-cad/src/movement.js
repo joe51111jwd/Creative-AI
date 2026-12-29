@@ -1,7 +1,7 @@
 // Which of the last frames of the camera show a movement, and how they are laid out in one picture.
 // Plain logic with no DOM. A frame holds `at`, its time in ms, and `sig`, its signature from the camera.
 
-const MOST = 6;
+export const MOST = 6;
 const DIFFERENT = 12; // average change of the quarter of the cells that changed most; a part held steady stays below, as with DETAIL in camera.js
 
 // How different two frames look. A small lid changes only a few cells, so the quiet rest does not count.
@@ -66,3 +66,6 @@ export function inRows(count) {
 
 // What stands above each picture: its number and its time from the first one.
 export const captions = (frames) => frames.map((f, i) => `${i + 1}  ${((f.at - frames[0].at) / 1000).toFixed(1)} s`);
+
+// What Claude is told about the picture. `quote` is what was said with the movement.
+export const movementText = (quote) => `A MOVEMENT picture, for "${quote}": the frames of one movement in order, from left to right and then the row below, each under its number and its time from the first one.`;

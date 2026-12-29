@@ -17,6 +17,9 @@
 // brighter when it is dark. What was sent is kept beside the photo, as <case>-<run>-<turn>-<photo>-<task>.jpg.
 // --whole sends the photos uncut and as drawn, also those of one piece, to compare before and after.
 // Its files have "whole" in their names, and its results are in rows-whole.json.
+// A movement goes out as the app sends it, too: six frames in one picture, <case>-<run>-<turn>-movement.jpg, with
+// the words said with it, or after a rough sketch with the request that follows. "limits" gives how far each
+// joint goes, the true one first and then Claude's.
 // --shots only renders the pictures, and those a look would send, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
 // "fill", the later ones as "look". Its files are named <case>-silent-<run>.
@@ -45,13 +48,14 @@ import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { KEPT, afterCheck } from './take-back.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
-import { findPart, plainMesh, readyPicture } from './sheet.mjs';
+import { findPart, movementPicture, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
-import { pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
+import { limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
+import { movementText } from '../src/movement.js';
 import { applyLine, clone, emptyPart, lineReader, modelText } from '../src/model.js';
-import { CASES, sideOf, standing, wordTurns } from './eval-cases.mjs';
+import { CASES, framesOf, sideOf, standing, wordTurns } from './eval-cases.mjs';
 
 const { values: opt, positionals: only } = parseArgs({
   allowPositionals: true,
@@ -153,7 +157,17 @@ async function runCase(c, run) {
         photos.push({ data, file, side: sideOf(shot), box: asDrawn ? null : await findPart(page, data, without) });
       }
       if (opt.shots) await ready('look', photos);
-      turns.push({ say: opt.silent ? undefined : turn.say, photos });
+      let movement = null;
+      if (turn.movement && !opt.silent) { // the words are what makes the app send it
+        const frames = [];
+        for (const { at, shot } of framesOf(turn.movement)) {
+          await show(standing(c.truth, shot));
+          frames.push({ at, data: await page.evaluate((s) => window.shoot(s), shot) });
+        }
+        movement = { data: await movementPicture(page, frames), file: `${base}-${i}-movement`, text: movementText(turn.say.slice(0, 60)) };
+        writeFileSync(`${movement.file}.jpg`, Buffer.from(movement.data, 'base64'));
+      }
+      turns.push({ say: opt.silent ? undefined : turn.say, photos, movement });
     }
     if (opt.shots) return;
 
@@ -182,10 +196,16 @@ async function runCase(c, run) {
     let report = null;
     let sends = 0;
     const began = Date.now();
+    let moved = []; // movements that no request has taken along yet
     let aside = 0; // milliseconds that only this check spends, not the app
     const checkModel = opt['check-model'] || opt.model;
     const send = async (task, pictures, photos, effort) => {
       const model = task === 'check' ? checkModel : opt.model;
+      if (!['rough', 'repair'].includes(task)) { // a rough sketch has no joints
+        photos = photos.toSpliced(1, 0, ...moved);
+        pictures = pictures.toSpliced(1, 0, ...moved.map((m) => m.text));
+        moved = [];
+      }
       const sent = await ready(task, photos);
       let images = sent.map((p) => p.data);
       pictures = pictures.map((text, k) => (sent[k]?.region ? `${text} Cut close around the part.` : text));
@@ -282,12 +302,13 @@ async function runCase(c, run) {
 
     let pieceColumns = {};
     for (const turn of turns) {
+      if (turn.movement) moved.push(turn.movement);
       if (turn.say) talk.push({ who: 'person', text: turn.say, fresh: true });
       const names = turn.photos.map((_, k) => (k ? 'Another view from the last few seconds.' : turn.say ? 'The camera as they spoke.' : 'The camera now.'));
       // As in the app: words are acted on at once with one picture, and what
       // the pictures show is worked in straight after.
       if (turn.say) await send(part.features.length ? 'words' : 'rough', names.slice(0, 1), turn.photos.slice(0, 1), opt.effort);
-      if (!turn.say || turn.photos.length > 1 || turn === turns[0]) await send(turn === turns[0] ? 'fill' : 'look', names, turn.photos, opt.effort);
+      if (!turn.say || turn.photos.length > 1 || turn === turns[0] || moved.length) await send(turn === turns[0] ? 'fill' : 'look', names, turn.photos, opt.effort);
       if (opt.pieces && turn === turns[0]) pieceColumns = await byPiece(turn.photos);
       turn.shape = pct(shape().shape);
     }
@@ -332,7 +353,7 @@ async function runCase(c, run) {
     if (c.truth.features.some((f) => f.group)) {
       const { pieces, moves } = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
       const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
-      Object.assign(row, { pieces: list(pieces), moves: list(moves) });
+      Object.assign(row, { pieces: list(pieces), moves: list(moves), limits: limitsText(c.truth, part, moves) });
     }
     Object.assign(row, {
       'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,

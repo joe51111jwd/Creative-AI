@@ -8,8 +8,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { chromium } from 'playwright';
 import { checkPictures } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
+import { movementText } from '../src/movement.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-eval-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -126,7 +128,7 @@ test('with --check-model only the check goes to the other model, and what it mad
   assert.deepEqual(tasks.map((task, i) => `${task} ${requests[i].model}`), ['fill sonnet', 'look sonnet', 'look sonnet', 'check opus', 'repair sonnet', 'judge sonnet']);
   assert.equal(requests.length, tasks.length);
   for (const [i, r] of requests.slice(0, -1).entries()) assert.ok(r.waited > 500, `the process for ${tasks[i]} was started ahead`);
-  const [now, ...others] = requests[3].pictures.filter((p) => !isModel(p));
+  const [now, ...others] = requests[3].pictures.filter((p) => !isModel(p)).map((p) => p.replace(' Cut close around the part.', '')); // said of each that was cut
   assert.equal(now, 'The camera right now.');
   assert.ok(others.length && others.every((p) => p === 'Another side of the part, seen a little earlier.'), others.join());
   assert.equal(result['sides sent'], [now, ...others].map(() => 'not named').join(', '));
@@ -140,4 +142,46 @@ test('with --check-model only the check goes to the other model, and what it mad
   assert.equal(result['shape checked'], result.shape);
   const left = JSON.parse(readFileSync(path.join(out, `${name}-silent-1.json`), 'utf8'));
   assert.deepEqual(left.features.map((f) => f.id), ['a']);
+});
+
+test('a movement goes along once, with the words said with it, in the words of the app', async () => {
+  const { requests } = await run('moving-bottle');
+  const has = (r) => r.pictures.findIndex((p) => p === movementText('it goes like this'));
+  assert.deepEqual(requests.map((r) => has(r)), requests.map((r) => (r.words === 'it goes like this' ? 1 : -1)));
+  assert.ok(requests.every((r) => r.images === r.pictures.length));
+  assert.equal(row('rows.json').limits, 'cap: slide 0 to 40, Claude none');
+});
+
+test('with --shots a movement is one picture of six frames, each a step further than the last', async () => {
+  const requests = path.join(dir, 'requests-shots');
+  const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, REQUESTS: requests };
+  const shots = path.join(dir, 'shots');
+  await promisify(execFile)(process.execPath, [script, 'moving-', '--shots', '--out', shots], { env });
+  assert.ok(!existsSync(requests), 'Claude is not asked');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    for (const c of CASES.filter((o) => o.name.startsWith('moving-'))) {
+      const at = c.turns.findIndex((t) => t.movement);
+      const got = await page.evaluate(async (data) => {
+        const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
+        await image.decode();
+        const g = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+        g.drawImage(image, 0, 0);
+        const cells = [0, 1, 2, 3, 4, 5].map((i) => [(i % 3) * 480, Math.floor(i / 3) * 392]);
+        const frames = cells.map(([x, y]) => g.getImageData(x, y + 32, 480, 360).data);
+        const apart = (a, b) => a.filter((v, i) => i % 4 === 0 && Math.abs(v - b[i]) > 25).length;
+        return {
+          size: [image.width, image.height],
+          captions: cells.map(([x, y]) => g.getImageData(x, y, 480, 32).data.filter((v, i) => i % 4 === 0 && v < 100).length),
+          steps: frames.slice(1).map((f, i) => apart(f, frames[i])),
+        };
+      }, readFileSync(path.join(shots, `${c.name}-1-${at}-movement.jpg`), 'base64'));
+      assert.deepEqual(got.size, [1440, 784], c.name);
+      assert.ok(got.captions.every((n) => n > 20), `${c.name}: captions ${got.captions}`);
+      assert.ok(got.steps.every((n) => n > 500), `${c.name}: steps ${got.steps}`);
+    }
+  } finally {
+    await browser.close();
+  }
 });

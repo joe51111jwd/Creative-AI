@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, RANK, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, buyAsked, changedByOthers, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, faultsShown, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gearingAsked, gearingSaid, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isBought, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, movedByTie, movedName, movesTogether, movingAsked, movingSaid, nameGiven, nameSize, nameToSave, onlyBought, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, partsSaid, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reallyMoves, reachLine, redesigned, rejectsLast, remade, removalNamed, removalOf, resetAsked, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, tiedAs, toBase, turnedPartly, turnedRound, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, weightAsked, weightSaid, wholeSizeSaid, withLater, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
@@ -1001,6 +1001,13 @@ function typeSize(name, value, unit) {
   return true;
 }
 
+// Makes a plain number of a step follow the size `p`, also in the answers that do not know of it yet. Returns the name it got.
+function namePlain(at, p) {
+  const name = nameSize(s.part, at, p);
+  for (const r of inFlight()) r.typed.set(name, at);
+  return name;
+}
+
 // The same for a plain number of the step they clicked on, which becomes a size of its own.
 function typePlain({ label, unit: shownIn, at }, value, unit) {
   if (!unitFits({ label, unit: shownIn }, unit)) return false;
@@ -1008,8 +1015,7 @@ function typePlain({ label, unit: shownIn, at }, value, unit) {
   if (!step() || !plainSizes(step()).some(({ path }) => String(path) === String(at.path))) return false; // Claude changed it while they were typing
   const marked = picked?.id === at.id && picked.by === stepsAndSizes();
   edit(() => {
-    const name = nameSize(s.part, at, { label, value, unit: unit ?? shownIn, source: 'typed' });
-    for (const r of inFlight()) r.typed.set(name, at);
+    namePlain(at, { label, value, unit: unit ?? shownIn, source: 'typed' });
     if (!marked) return;
     markSizes(picked, step()); // its other numbers can still be typed over
     picked.by = stepsAndSizes();
@@ -2219,7 +2225,7 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text) || sizeBefore(text, s.part, past) || stepsCounted(text, s.part, s.ask.text));
+  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text) || sizeBefore(text, s.part, past) || stepsCounted(text, s.part, s.ask.text) || plainEdit(text, s.part, bareUnit(), s.ask.text));
 }
 
 // The line for "no, 4 mm" or "a bit more" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -2376,8 +2382,9 @@ function changeNow(text, last, clicked, previous) {
   const lines = sized ?? guessesConfirmed(text, s.part);
   if (!lines) {
     const counted = stepsCounted(text, s.part, s.ask.text);
-    if (counted) countSteps(text, counted);
-    return Boolean(counted);
+    if (!counted) return changePlain(text);
+    countSteps(text, counted);
+    return true;
   }
   const step = sized?.length === 1 && stepMade(text, sized[0], s.part.params[sized[0].param], last);
   const next = sized && correctable(text, sized, (corrected && last.unit) || bareUnit()); // null after "1 mm thicker", which "a bit more" can still go on with
@@ -2392,6 +2399,30 @@ function changeNow(text, last, clicked, previous) {
   const answered = lines.find((l) => l.source !== 'guess' && s.ask.params.includes(l.param)); // a guess made longer is still to be measured
   if (answered) settleAsk(answered.param);
   if (dropped) afterRepair();
+  if (step || next) resized = { ...step, ...next, at: Date.now(), step: past.at(-1), model: modelNow() };
+  checkIfWanted();
+  save();
+  return true;
+}
+
+// The same for a plain number of a step, as in "make the feet 10 mm tall", which becomes a size of its own.
+function changePlain(text) {
+  const found = plainEdit(text, s.part, bareUnit(), s.ask.text);
+  if (!found) return false;
+  const { id, path, value, unit } = found;
+  const label = capital(found.label);
+  const was = plainSizes(s.part.features.find((f) => f.id === id)).find((size) => String(size.path) === String(path));
+  const dropped = turn?.repairing;
+  makeWay();
+  why = trace('edit', { line: { id, path, value, unit, source: 'said', label } }, why);
+  let name;
+  edit(() => (name = namePlain({ id, path }, { label, value, unit, source: 'said' })), [id], SIZED);
+  s.talk.push({ who: 'person', text, event: why, size: [name] });
+  const line = { param: name, value, unit, label };
+  say(sizesSaid([line]));
+  if (dropped) afterRepair();
+  const step = stepMade(text, line, { value: was.value, unit: 'mm' });
+  const next = correctable(text, [line], bareUnit());
   if (step || next) resized = { ...step, ...next, at: Date.now(), step: past.at(-1), model: modelNow() };
   checkIfWanted();
   save();

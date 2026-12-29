@@ -197,6 +197,63 @@ export function nameSize(part, { id, path }, p, name = null) {
   return free;
 }
 
+// What people call the plain sizes of a step, by the way it stands, as [{ path, kind, value }]. The two directions of a
+// shape that lies flat go by which is longer, and what may be either is left out: a cone has two diameters.
+function spokenSizes(f) {
+  const { shape, type } = f;
+  const stands = !/[XY]/.test(f.axis) && !f.rot;
+  const kindOf = ({ path, label }) => {
+    const key = path.at(-1);
+    if (type === 'cylinder' && ['h', 'depth'].includes(key)) return stands ? 'height' : 'length';
+    if (type === 'extrude' && path[0] === 'depth' && stands && f.op !== 'cut') return 'height';
+    if (key === 'd' && f.d2 !== undefined) return null;
+    if (path[0] === 'shape' && ['w', 'h'].includes(key) && label !== 'height' && Number.isFinite(shape.h) && !(shape.h > shape.w)) return null;
+    return label;
+  };
+  return plainSizes(f).filter((size) => size.unit === undefined).map((size) => ({ path: size.path, kind: kindOf(size), value: size.value })).filter(({ kind }) => kind);
+}
+
+// The one step that a sentence names after "the", as { name, step }, or null when it names none, several or one of several alike.
+function plainStepNamed(w, part) {
+  const found = new Map();
+  w.forEach((word, i) => {
+    if (word !== 'the') return;
+    for (let end = Math.min(i + 5, w.length); end > i + 1; end--) {
+      const name = w.slice(i + 1, end);
+      const steps = stepsNamed(name.join(' '), part);
+      if (steps.length) return steps.forEach((step) => found.set(step.id, { name, step }));
+    }
+  });
+  if (found.size !== 1) return null;
+  const [{ name, step }] = found.values();
+  const isHole = name.length === 1 && sameButPlural(name[0], 'hole');
+  const isAlike = (f) => f !== step && (nameEndsIn(f, name) || (isHole && f.type === 'hole'));
+  return step.off || part.features.some(isAlike) ? null : { name, step };
+}
+
+// "Make the feet 10 mm tall" or "make the table holes 6 mm" when that is a plain number of the step, as { id, path, value, unit, label },
+// for nameSize(). Read by quickEdits() as if each plain number had a name already, such as "feet height".
+// Null when that is not clear: several steps or sizes fit, a named size does, or, but for a hole, no kind of size is said.
+export function plainEdit(said, part, fallbackUnit = 'mm', question = '') {
+  const w = words(said);
+  if (said.includes('?') && !REQUEST.test(bareSentence(w))) return null;
+  const { name, step } = plainStepNamed(w, part) ?? {};
+  if (!step) return null;
+  const rest = w.join(' ').replace(name.join(' '), '').split(' ');
+  const saysKind = rest.some((t) => SIZE_KINDS.has(t) || Object.hasOwn(DESCRIBES, t) || KIND_TABLES.some((table) => Object.hasOwn(table, t) && table[t].length));
+  if (step.type !== 'hole' && !saysKind) return null;
+
+  const known = clone(part);
+  const plain = new Map(spokenSizes(step).map(({ path, kind, value }) => [nameSize(known, { id: step.id, path }, { label: `${name.join(' ')} ${kind}`, value, unit: 'mm', source: 'guess' }), { path, kind }]));
+  const lines = quickEdits(said, known, fallbackUnit, [], question);
+  const found = lines?.length === 1 && plain.get(lines[0].param);
+  if (!found) return null;
+  const has = (label, t) => label.some((other) => sameButPlural(other, t));
+  if (labelled(part).some(([, , label]) => [...name, ...found.kind.split(' ')].every((t) => has(label, t)))) return null;
+  const { value, unit, label } = lines[0];
+  return { id: step.id, path: found.path, value, unit, label };
+}
+
 // The step as an answer sends it, with the sizes in `typed`, by name, still in the fields where they were typed.
 export function withTyped(step, typed, part) {
   return [...typed].filter(([name, { id }]) => id === step.id && Object.hasOwn(part.params, name)).reduce((f, [name, { path }]) => withField(f, path, name), step);
@@ -3285,7 +3342,7 @@ function editOfOutside(spoken, part, fallbackUnit, asked) {
   const text = name ? spoken.replace(new RegExp(`\\b(?:the|this)\\s+${name}(?![\\p{L}\\p{N}'’-])`, 'giu'), 'the part') : spoken;
   if (!SAYS_WHOLE.test(words(text).join(' '))) return null;
   const outside = withOutside(part, first);
-  const line = outside && quickEdit(text, outside, fallbackUnit, asked);
+  const line = outside && editInWords(text, outside, fallbackUnit, asked); // quickEdit() could call it by its piece again, without end
   if (!line || outside.params[line.param] === part.params[line.param]) return null;
   return { ...line, label: withoutScrew(part.params[line.param].label) };
 }
@@ -4945,14 +5002,16 @@ function leavesRest(steps, part) {
   return [...new Set(steps.map((f) => f.group ?? ''))].map(inGroup).some((all) => steps.includes(all.find(isBody)) && !all.every((f) => steps.includes(f)));
 }
 
+// The names of a step as lists of words, without numbers, and whether one of them ends in these words.
+const namesOf = (f) => [f.group, f.label, f.id].map((n) => plain((n ?? '').replace(/\d+/g, ' ')).split(' '));
+const nameEndsIn = (f, said) => namesOf(f).some((own) => own.length >= said.length && said.every((t, i) => sameButPlural(own.at(i - said.length), t)));
+
 // The steps that "all the holes" means: each one whose own name or group ends in these words, as "Screw hole" and "hole_2" do.
 // Null when there is none, or when one more has to do with them, such as a "Hole for the pin" or a hole that is called "Drain".
 function everyStepMeant(name, part) {
   const said = plain(name).split(' ');
   const has = (list, t) => list.some((other) => sameButPlural(other, t));
-  const namesOf = (f) => [f.group, f.label, f.id].map((n) => plain((n ?? '').replace(/\d+/g, ' ')).split(' '));
-  const endsSo = (own) => own.length >= said.length && said.every((t, i) => sameButPlural(own.at(i - said.length), t));
-  const steps = part.features.filter((f) => namesOf(f).some(endsSo));
+  const steps = part.features.filter((f) => nameEndsIn(f, said));
   const unsure = part.features.some((f) => !steps.includes(f) && said.every((t) => has([...namesOf(f).flat(), f.type], t)));
   return steps.length && !unsure ? steps : null;
 }

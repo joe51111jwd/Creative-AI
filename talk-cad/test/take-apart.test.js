@@ -115,7 +115,6 @@ test('the button and each sentence take it apart and put it together, and nothin
 test('it stays apart through a rebuild, and "put it back" is still redo', async () => {
   await bench.page.click('#apart');
   await isApart('fixed', 'lid', 'ball');
-  bench.answers = [[{ say: 'A bigger ball.' }, { feature: { ...CASE[3], d: 24 } }]];
   await speak('The ball is twenty four across.');
   const wide = async () => {
     const { box } = (await isApart('fixed', 'lid', 'ball')).find((p) => p.name === 'ball');

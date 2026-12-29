@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxAfter, drive, jointsOf, mechanismOf, pointAt } from '../src/linkage.js';
-import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
+import { aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, copiesAsked, correctable, correctedSize, countedSaid, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointsStraightened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, movedByTie, lineReader, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesAsked, piecesBrought, piecesListed, piecesSaid, pivotsApartAsked, pivotsApartSaid, placedJoints, plainEdit, plainSizes, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, reachLine, readSizes, redesigned, rejectsLast, remade, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsCounted, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, stoppedShort, takenBackSaid, takeOut, turnedRound, turnedPartly, turnedTo, turnedUpOrDown, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, weightAsked, weightSaid, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withLater, withoutChange, withoutStart, withTyped, workingJoints, wrongKind, withThe } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -648,6 +648,89 @@ test('nameSize turns a plain number of a step into a size of its own', () => {
   p.features.push({ id: long, type: 'extrude', depth: 5, shape: { kind: 'polygon', d: 8 } });
   const { length } = nameSize(p, { id: long, path: ['shape', 'd'] }, typed(9));
   assert.ok(length <= 40, 'short enough for a size');
+});
+
+test('plainEdit reads a sentence about a plain number of one step', () => {
+  const rect = (w, h) => ({ kind: 'rect', w, h });
+  const arm = { ...withParams({ base_d: { label: 'Base diameter', value: 100, unit: 'mm', source: 'guess' } }), features: [
+    { id: 'base', type: 'cylinder', d: 'base_d', h: 50 },
+    { id: 'feet', type: 'cylinder', at: [58, 0, 0], d: 18, h: 5, repeat: { circle: { count: 4 } } },
+    { id: 'elbow_pin', type: 'cylinder', axis: '-Y', d: 7.6, h: 7 },
+    { id: 'table_holes', type: 'hole', axis: '-Z', at: [58, 0, 5], d: 4.5, depth: 'through' },
+    { id: 'horn_holes', type: 'hole', axis: '-Z', at: [0, 0, 50], d: 2.5, depth: 4 },
+  ] };
+  const shelf = { ...emptyPart(), features: [
+    { id: 'board', type: 'extrude', depth: 12, shape: rect(80, 200) },
+    { id: 'tray', type: 'extrude', depth: 6, shape: rect(90, 40) },
+    { id: 'back_panel', type: 'extrude', axis: '+Y', depth: 3, shape: rect(80, 60) },
+    { id: 'pocket', type: 'extrude', op: 'cut', axis: '-Z', depth: 4, shape: rect(20, 30) },
+    { id: 's1', label: 'Drain', type: 'hole', d: 9, depth: 12 },
+    { id: 'knob', type: 'cylinder', d: 20, d2: 14, h: 15 },
+    { id: 'left_hook', type: 'cylinder', group: 'hook', d: 6, h: 20 },
+    { id: 'right_hook', type: 'cylinder', group: 'hook', d: 6, h: 20 },
+  ] };
+  const cases = [
+    [arm, 'make the feet 10 mm tall', 'feet', ['h'], 10],
+    [arm, 'can you make the feet 1 cm tall?', 'feet', ['h'], 1, 'cm'],
+    [arm, 'the feet should be 20 mm across', 'feet', ['d'], 20],
+    [arm, 'the radius of the feet is 10 mm', 'feet', ['d'], 20],
+    [arm, 'make the feet 2 mm taller', 'feet', ['h'], 7],
+    [arm, 'make the table holes 6 mm', 'table_holes', ['d'], 6],
+    [arm, 'make the table holes 1 mm bigger', 'table_holes', ['d'], 5.5],
+    [arm, 'make the horn holes 6 mm deep', 'horn_holes', ['depth'], 6],
+    [arm, 'make the elbow pin 9 mm long', 'elbow_pin', ['h'], 9],
+    [shelf, 'make the board 18 mm high', 'board', ['depth'], 18],
+    [shelf, 'make the board 90 mm wide', 'board', ['shape', 'w'], 90],
+    [shelf, 'make the back panel 70 mm tall', 'back_panel', ['shape', 'h'], 70],
+    [shelf, 'make the pocket 5 mm deep', 'pocket', ['depth'], 5],
+    [shelf, 'the drain is 11 mm', 's1', ['d'], 11],
+  ];
+  for (const [part, said, id, path, value, unit = 'mm'] of cases) {
+    assert.equal(quickEdits(said, part), null, said);
+    const { label, ...found } = plainEdit(said, part) ?? {};
+    assert.deepEqual(found, { id, path, value, unit }, said);
+    const before = clone(part);
+    const now = clone(part);
+    const undo = clone(now);
+    const name = nameSize(now, found, { label, value, unit, source: 'said' });
+    assert.deepEqual(now.params, { ...before.params, [name]: { label, value, unit, source: 'said' } }, said);
+    const field = path.reduce((v, key) => v[key], now.features.find((f) => f.id === id));
+    assert.equal(field, name);
+    assert.deepEqual(now.features.filter((f) => f.id !== id), before.features.filter((f) => f.id !== id), `${said}: nothing else changes`);
+    assert.deepEqual([undo, part], [before, before], `${said}: the part from before is left alone, for Undo`);
+  }
+  assert.equal(plainEdit('make the table holes 0.25', arm, 'in')?.unit, 'in');
+
+  const toClaude = [
+    [arm, 'make the holes 6 mm', 'two steps are holes'],
+    [arm, 'make the feet 10 mm', 'tall or across'],
+    [arm, 'make the feet 2 mm bigger', 'tall or across'],
+    [arm, 'make the feet 30 degrees tall', 'no length'],
+    [arm, 'make the table holes 6 mm deep', 'they go right through'],
+    [arm, 'make the elbow pin 9 mm tall', 'it lies down'],
+    [arm, 'are the feet 10 mm tall?', 'a question'],
+    [arm, "don't make the feet 10 mm tall", 'a denial'],
+    [arm, 'make the front feet 10 mm tall', 'only some of them'],
+    [arm, 'make the feet 10 mm from the edge', 'a place'],
+    [arm, 'add feet 10 mm tall', 'new ones'],
+    [arm, 'make the feet on the base 10 mm tall', 'two names'],
+    [shelf, 'make the hook 30 mm tall', 'two steps'],
+    [shelf, 'make the knob 18 mm across', 'a cone has two diameters'],
+    [shelf, 'make the tray 100 mm long', 'its width is the longer side'],
+    [shelf, 'make it 10 mm tall', 'no name'],
+  ];
+  for (const [part, said, reason] of toClaude) assert.equal(plainEdit(said, part), null, `${said}: ${reason}`);
+  const named = { ...arm, params: { ...arm.params, foot_h: { label: 'Rear foot height', value: 5, unit: 'mm', source: 'guess' } } };
+  assert.equal(plainEdit('make the feet 10 mm tall', named), null, 'a named size fits as well');
+});
+
+test('a remark about a piece ahead of a size of "it" is read to an end', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const said = 'The top edge feels too low. New part. It is a round lid 40 mm wide.';
+  const top = { id: 'top', type: 'cylinder', d: 20, h: 10 };
+  const named = { ...withParams({ top_d: size('Top diameter', 20), top_h: size('Top height', 10) }), features: [{ ...top, d: 'top_d', h: 'top_h' }] };
+  assert.equal(quickEdits(said, named), null);
+  assert.equal(plainEdit(said, { ...emptyPart(), features: [top] }), null);
 });
 
 test('withTyped keeps typed sizes in a step that an answer sends with the old numbers', () => {

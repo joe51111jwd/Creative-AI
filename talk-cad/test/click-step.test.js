@@ -202,6 +202,27 @@ test('one Undo brings the plain number back and takes the size away', async () =
   assert.equal(await bench.page.getByLabel('Pin diameter', { exact: true }).inputValue(), '40 mm');
 });
 
+test('a plain number of a step that they name changes at once, and one Undo brings it back', async () => {
+  await bench.page.click('#new');
+  const pin = { feature: { id: 'pin', label: 'Pin', type: 'cylinder', at: [0, 0, 10], d: 40, h: 12 } };
+  bench.answers = [[{ say: 'A plate.' }, SIZES[0], block('plate', 10), pin]];
+  await speak('It is a plate with a pin.');
+  await dimsAre('60 mm', '60 mm', '22 mm');
+  await idle();
+  await wait(600);
+  const before = worded().length;
+  await speak('Make the pin 20 mm tall.');
+  await dimsAre('60 mm', '60 mm', '30 mm');
+  assert.equal(await said(), 'Pin height is 20 mm.');
+  await speak('No, 25 mm.');
+  await dimsAre('60 mm', '60 mm', '35 mm');
+  await bench.page.click('#undo');
+  await dimsAre('60 mm', '60 mm', '30 mm');
+  await bench.page.click('#undo');
+  await dimsAre('60 mm', '60 mm', '22 mm');
+  assert.equal(worded().length, before, 'Claude was not asked');
+});
+
 test('pressing a step in the Steps list says its sizes, which can be typed over, and "remove this" means that step', async () => {
   await bench.page.click('#new');
   const pin = { feature: { id: 'pin', label: 'Pin', type: 'cylinder', at: [0, 0, 10], d: 40, h: 12 } };

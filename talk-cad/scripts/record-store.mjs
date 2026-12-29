@@ -59,7 +59,13 @@ export async function record(req, res, url) {
     res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data ?? {}));
   };
-  const [, , id, action, ...rest] = url.pathname.split('/').map(decodeURIComponent);
+  let parts;
+  try {
+    parts = url.pathname.split('/').map(decodeURIComponent);
+  } catch {
+    return send(400);
+  }
+  const [, , id, action, ...rest] = parts;
   await mkdir(HOME, { recursive: true });
   try {
     if (id === 'info') return send(200, { home: HOME, free: await free(), updates: true, ...version, ...latest() });

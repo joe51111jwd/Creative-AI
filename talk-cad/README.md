@@ -73,10 +73,13 @@ The published page is a Claude artifact instead: it uses the viewer's own Claude
 
 ```
 npm run test:quick # kernel and logic, in a few seconds; the software factory runs this on every card
+npm run test:server # one bad request or stray line cannot end the server; a few seconds, no browser
 npx playwright install chromium   # once: the browser the page tests run in
 npm test           # kernel, logic, and the whole page in Chromium
 npm run eval       # accuracy check against rendered parts; makes real Claude calls
 ```
+
+To see for yourself that a bad request cannot end the server, start Talk CAD and press Start. In a second tab open `http://localhost:4747/%`, which says "bad address", and `http://localhost:4747/rec/%`, which shows `{}`. Go back to the first tab: it is still recording, and Stop and save works.
 
 ## Limits
 

@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 export function serve(port = 4747, answer = ask, update = null) {
-  const server = createServer(async (req, res) => {
+  const handle = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     // Only this page may use it: not another website, nor a name pointed at this machine.
     const own = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '');
@@ -55,7 +55,13 @@ export function serve(port = 4747, answer = ask, update = null) {
       }
       return;
     }
-    const file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+    let name;
+    try {
+      name = decodeURIComponent(url.pathname);
+    } catch {
+      return res.writeHead(400).end('bad address');
+    }
+    const file = path.join(root, name === '/' ? 'index.html' : name);
     if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
     if (update && path.extname(file) === '.html' && await update.due()) {
       if (!update.busy()) {
@@ -74,7 +80,13 @@ export function serve(port = 4747, answer = ask, update = null) {
     } catch {
       res.writeHead(404).end('not found');
     }
-  });
+  };
+  // A mistake in one request must not end the server: a recording may be running.
+  const server = createServer((req, res) => handle(req, res).catch((err) => {
+    console.error(err.message);
+    if (res.headersSent) res.destroy();
+    else res.writeHead(500).end();
+  }));
   // Loopback only: /ask spends this machine's Claude sign-in.
   return new Promise((ok, no) => server.once('error', no).listen(port, '127.0.0.1', () => ok(server)));
 }

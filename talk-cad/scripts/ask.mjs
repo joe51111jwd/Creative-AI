@@ -120,7 +120,16 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
       buf = lines.pop();
       for (const line of lines) {
         if (!line.trim()) continue;
-        const msg = JSON.parse(line);
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          /* a warning, say */
+        }
+        if (!msg) {
+          child.log += `${line}\n`; // it may explain a failure
+          continue;
+        }
         const delta = msg.type === 'stream_event' && msg.event?.delta;
         if (delta?.type === 'text_delta') {
           text += delta.text;

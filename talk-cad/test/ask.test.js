@@ -23,6 +23,8 @@ process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   if (!sent) return;
   if (!signedIn) return console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate. API Error: 401' }));
   fs.writeFileSync(${JSON.stringify(dir)} + '/' + process.pid + '.json', JSON.stringify({ args: process.argv.slice(2), sent: JSON.parse(sent) }));
+  if (sent.includes('Warn first.')) console.log('warning: something');
+  if (sent.includes('Then fail.')) return;
   if (sent.includes('Hang.')) return process.on('SIGTERM', () => {}) && setInterval(() => {}, 1000);
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
   const answer = () => {
@@ -106,4 +108,12 @@ test('one that prints a line now and then is not cut off', async () => {
   const began = Date.now();
   await sentBy({ prompt: 'Think.', silence: 1500 });
   assert.ok(Date.now() - began > 2500, 'it took longer than the limit');
+});
+
+test('a line that is not JSON is passed over', async () => {
+  assert.equal(await ask({ prompt: 'Warn first.' }), 'done');
+});
+
+test('a line that is not JSON explains a failure', async () => {
+  await assert.rejects(ask({ prompt: 'Warn first. Then fail.' }), { message: 'warning: something' });
 });

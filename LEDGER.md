@@ -771,3 +771,41 @@ The bottle and the clip have a part that moves. The true one is scored shut, and
 - Evidence files: pictures, answers, models and the truth file are in `/tmp/t027m`, which macOS clears after a while
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: have `eval.mjs` send the captions of src/turned.js for silent cases, so that the caption is judged on other objects too. Then look at an opened inside that is called the top
+
+### Entry 027
+- Date: 2026-12-29 02:20 PST
+- Agent: Claude Code
+- Goal: settle again on four blind things whether Opus does the last comparison better than Sonnet, T-034 (card #1033). Follows entry 010, whose scores could not settle it
+- What changed: nothing in the code, the prompts or the test things. `CHECK_MODEL` in talk-cad/src/claude.js stays `USUAL` (Sonnet). This entry only
+- Evidence: `npm run eval -- shape-bottle shape-white-cover shape-clip shape-open-case --runs 3 --check low --check-model sonnet,opus --at-once 4`, once, at commit 67998920. 12 comparisons for each model, none missing and none failed. In each run both models checked the very same model, so the scores before are the same
+
+Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after the check. "Spread" is the highest minus the lowest score after the check.
+
+| Thing | Check by | Shape before | Shape after | Mean after | Spread after | Form before | Form after | Mean after | Spread after | Check (s) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| shape-bottle | sonnet | 81.3, 77.6, 76.4 | 81.5, 77.6, 76.7 | 78.6 | 4.8 | 83.9, 85.6, 76.4 | 89.5, 85.6, 76.7 | 83.9 | 12.8 | 26.3, 13.2, 24.7 |
+| shape-bottle | opus | 81.3, 77.6, 76.4 | 79.6, 79.5, 87.4 | 82.2 | 7.9 | 83.9, 85.6, 76.4 | 92.5, 87.4, 89.4 | 89.8 | 5.1 | 29.9, 32.5, 28.7 |
+| shape-white-cover | sonnet | 41.5, 65.8, 54 | 42.8, 65.7, 56.2 | 54.9 | 22.9 | 49.9, 74.3, 69.7 | 51.4, 73.6, 73.1 | 66.0 | 22.2 | 20.9, 25.8, 17.2 |
+| shape-white-cover | opus | 41.5, 65.8, 54 | 65.5, 75, 68 | 69.5 | 9.5 | 49.9, 74.3, 69.7 | 89.6, 89.3, 90.7 | 89.9 | 1.4 | 41.8, 36.7, 33.7 |
+| shape-clip | sonnet | 90.4, 90.3, 88.4 | 90.4, 90.3, 88.4 | 89.7 | 2.0 | 98.9, 98.9, 97.9 | 98.9, 98.9, 97.9 | 98.6 | 1.0 | 15.2, 14.6, 20.6 |
+| shape-clip | opus | 90.4, 90.3, 88.4 | 90.5, 90.5, 89.2 | 90.1 | 1.3 | 98.9, 98.9, 97.9 | 99, 99.2, 99.1 | 99.1 | 0.2 | 24.4, 23.9, 42.8 |
+| shape-open-case | sonnet | 83.2, 82.9, 78.1 | 83.2, 83.1, 79.3 | 81.9 | 3.9 | 93.7, 92.3, 88.6 | 93.7, 92.5, 89.8 | 92.0 | 3.9 | 34, 28.1, 38.4 |
+| shape-open-case | opus | 83.2, 82.9, 78.1 | 83.6, 82.9, 81.6 | 82.7 | 2.0 | 93.7, 92.3, 88.6 | 94.7, 92.3, 92.1 | 93.0 | 2.6 | 23.4, 13.2, 28.7 |
+
+| Mean of the four things | Before | After, Sonnet | After, Opus | Opus leads by | The runs differ by |
+|---|---|---|---|---|---|
+| shape | 75.8 | 76.3 | 81.1 | 4.8 | 9.2 |
+| form | 84.2 | 85.1 | 92.9 | 7.8 | 10.0 |
+
+**No: Opus leads by 4.8 points in shape, less than the 9.2 by which the runs differ, so the check stays with Sonnet.** The other half of the rule holds: no thing has a lower mean with Opus than with Sonnet.
+
+- Decisions (and why):
+  - "the runs differ by" is worked out as `judge()` in talk-cad/scripts/verdict.mjs does it for every other change: the larger of the two spreads of each thing, averaged over the things. The card does not say how
+  - **it is a close no, and the definition decides it.** Taking the mean of the four things run by run instead, Sonnet has 74.5, 79.2, 75.2 and Opus 79.8, 82.0, 81.6. Opus then leads by 4.84 against a spread of 4.70 (form 7.8 against 4.3), which would be a bare yes. The definition the repo already had was used, not one picked after the scores were known
+  - most of the lead is one thing: 14.6 of the 19.4 points summed over the four come from the white cover. On the clip and the open case the two are within 1 point
+  - time to answer: mean 30.0 s for Opus and 23.2 s for Sonnet, on a very busy Mac (load 140 to 260)
+- Problems:
+  - `--at-once 4` was added to the command of the card because of that load. It only sets how many runs go side by side
+  - all shape scores of the clip were read off the meshes, for the exact comparison still fails there, so they may be a few points off. It is the same for both models
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: do not run this again as it is. A new reason would be more runs of each thing, which shrinks what chance can do, or a definition of "the runs differ" for two models that start from the same model, agreed before measuring

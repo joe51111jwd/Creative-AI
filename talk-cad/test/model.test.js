@@ -1522,6 +1522,47 @@ test('a polite or corrective sentence changes a size at once', () => {
   for (const said of ['the arm length needs to be 55 mm', 'change the arm length from 50 to 55 mm', 'make the arm length longer by 5 mm']) assert.equal(quickEdit(said, two), null, 'two sizes fit');
 });
 
+test('a size is changed at once with "give it", "I want", "use" or "with" ahead of it', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ t: size('Wall thickness', 3), d: size('Hole diameter', 6), c: size('Corner radius', 2), l: size('Overall length', 160), a: size('Tilt angle', 40, 'deg'), r: size('Rib thickness', 3), n: size('Rib count', 4, ''), s: size('Slot depth', 6), h: size('Handle length', 22), m: size('Screw diameter', 3.5) });
+  const edits = (said, part = p) => quickEdits(said, part)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  const cases = [
+    ['give it 2 mm walls', ['t', 2, 'mm']],
+    ['give it a 2 mm wall', ['t', 2, 'mm']],
+    ['I want 2 mm walls', ['t', 2, 'mm']],
+    ['use a 2 mm wall', ['t', 2, 'mm']],
+    ['give it a wall thickness of 2 mm', ['t', 2, 'mm']],
+    ['I’d like 2 mm walls', ['t', 2, 'mm']],
+    ['with 2 mm walls', ['t', 2, 'mm']],
+    ['Okay, can you give it two millimeter walls please', ['t', 2, 'mm']],
+    ['no, use walls of about 2 mm', ['t', 2, 'mm']],
+    ['give it walls 2 mm thick', ['t', 2, 'mm']],
+    ['use a wall thickness of 2', ['t', 2, 'mm']],
+    ['give it a 5 mm corner radius', ['c', 5, 'mm']],
+    ['I want a hole diameter of 5 mm', ['d', 5, 'mm']],
+    ['use a hole radius of 4 mm', ['d', 8, 'mm']],
+    ['give it a length of 170 mm', ['l', 170, 'mm']],
+    ['give it a total length of 170 mm', ['l', 170, 'mm']],
+    ['use a tilt angle of 45 degrees', ['a', 45, 'deg']],
+    ['give it a rib thickness of 2 mm', ['r', 2, 'mm']],
+    ['I want 2 mm walls and 5 ribs', ['t', 2, 'mm'], ['n', 5, '']],
+    ['use a rib count of 5', ['n', 5, '']],
+    ['give it 2 mm walls and a 5 mm corner radius', ['t', 2, 'mm'], ['c', 5, 'mm']],
+  ];
+  for (const [said, ...wanted] of cases) assert.deepEqual(edits(said), wanted, said);
+
+  const toClaude = [
+    'add a 3 mm wall', 'give it a 5 mm hole', 'I want a 5 mm hole here', 'use 3 mm screws for the lid', 'use a 3 mm screw', 'give it a 20 mm handle', // may be new
+    'give it 5 mm holes', 'give it a hole of 5 mm', 'give it a hole 5 mm in diameter', 'give it a 5 mm diameter hole', 'give it a slot 8 mm deep', 'give it a 3 mm rib', 'give it 2 mm ribs', 'give it another 2 mm wall',
+    'give it 2 mm walls and a 5 mm hole', 'give it 2 mm walls and a hole of 5 mm',
+    'give it 2 mm walls on the left', 'use a 2 mm wall at the base', 'give it 2 mm walls and round it', 'give it 2 mm thicker walls', 'give it 10 mm more length',
+    'use 2 walls', 'I want two walls', 'should I use 2 mm walls', 'use 2 mm walls?', 'maybe give it 2 mm walls', "don't give it 2 mm walls", 'give it 20 mm walls',
+  ];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  const two = withParams({ a: size('Left wall thickness', 3), b: size('Right wall thickness', 3) });
+  assert.equal(edits('give it 2 mm walls', two), null, 'two walls fit');
+});
+
 test('a size is changed at once when the wrong number is said along with the right one', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
   const p = withParams({ l: size('Overall length', 160), d: size('Hole diameter', 6), t: size('Wall thickness', 3), s: size('Slot width', 0.5, 'in'), b: size('Bolt diameter', 9.525), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });

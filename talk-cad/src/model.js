@@ -1382,7 +1382,7 @@ const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_
 // "maybe make the wall 3 mm", "I think a 5 mm hole". Nor is an amount clear with these: "I think it's 10 mm too long".
 const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
 const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
-const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|give|let's|can|could|would) )`);
+const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|give|with|let's|can|could|would) )`);
 const CHOOSES = /\b(?:go with|use|try|(?:want|would like|['’]d like)\b.* for)\b/i;
 function withoutDoubt(text) {
   if (text.includes('?')) return text;
@@ -1425,6 +1425,31 @@ function asPlainSize(text) {
     if (!kindSaid(w, to) && !w.slice(to).every((t) => FILLER.has(t))) return null;
   }
   return { text: start, bareChoice: false };
+}
+
+// The usual words ahead of a size and its name, which is all that may follow: "give it 2 mm walls", "use a wall thickness of 2 mm".
+const GIVES = new RegExp(`^(?:(?:no|okay|ok|so|um|uh|and|now|actually|just|please) )*(?:(?:(?:can|could) you |let's )?(?:(?:just|please|now) )*(?:give (?:it|the (?:part|model|whole (?:thing|part|model)))|use)|(?:i|we)(?: (?:(?:just|now|actually) )*want|(?:'d| would) like)|with) `);
+const GIVEN = /^(?:an? )?(?:(?:about |exactly )?# (?<behind>.+)|(?<ahead>.+?)(?: of)? (?:about |exactly )?#(?: thick| in thickness)?)$/;
+
+// The line for such a sentence, read without those words, or null when it may ask for something new. "A 5 mm hole" and
+// "a slot 8 mm deep" may, so the name must end in a kind of size, or be of a thing that has a thickness, as walls do.
+// Of things that are counted, "a 3 mm rib" or "6 mm ribs" may be more of them.
+function editAsGiven(spoken, part, fallbackUnit, asked) {
+  const heard = words(spoken).join(' ');
+  const lead = GIVES.exec(heard)?.[0];
+  if (!lead || spoken.includes('?')) return null;
+  const said = bareSentence(words(heard.slice(lead.length)));
+  const { words: w, sizes } = readSizes(said);
+  if (sizes.length !== 1) return null;
+  const [{ unit, from, to }] = sizes;
+  const { behind, ahead } = GIVEN.exec([...w.slice(0, from), '#', ...w.slice(to)].join(' '))?.groups ?? {};
+  const name = (behind ?? ahead)?.split(' ');
+  if (!name || name.some((t) => FILLER.has(t))) return null;
+  const saysKind = NAMES_SIZE.has(name.at(-1));
+  if (!unit && !saysKind) return null; // "use 2 walls"
+  const line = editAsStated(said, said, part, fallbackUnit, asked);
+  if (!line || saysKind) return line;
+  return words(part.params[line.param].label).includes('thickness') && !countsOf(name.join(' '), part) ? line : null;
 }
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
@@ -1502,6 +1527,7 @@ const WHOLE_PART = new Set(['it', 'the part', 'the model', 'the whole thing', 't
 // "The hole 1 mm bigger" names no kind of size, so the hole must have only one.
 const ANY_KIND = new Set(['bigger', 'larger', 'smaller', 'big', 'large']);
 const SIZE_KINDS = new Set([...Object.values(DESCRIBES), 'radius', 'size']);
+const NAMES_SIZE = new Set([...SIZE_KINDS, 'angle', 'count', 'spacing', 'distance', 'pitch']);
 // A bigger hole is not a deeper one, and 1 mm more across is only half of that in the radius.
 const NOT_BIGGER = new Set(['depth', 'radius']);
 
@@ -1832,6 +1858,7 @@ function hasOthers(name, part) {
 // worked out too, and the other way round, see inOtherWord().
 // "The tilt is 45 degrees" is about the "Tilt angle", see angleMeant().
 // "The total length" and "the length of the part" are about the overall length, see editOfWhole().
+// "Give it 2 mm walls" is read as "2 mm walls", see editAsGiven().
 // "All the holes" are read as "the holes", see EVERY.
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -1895,6 +1922,8 @@ function inOtherWord(part, word) {
 
 // The line for a sentence that says the kind of size as its label does, or null.
 function editAsNamed(spoken, part, fallbackUnit, asked) {
+  const given = editAsGiven(spoken, part, fallbackUnit, asked);
+  if (given) return given;
   const plain = asPlainSize(asStatement(spoken));
   if (!plain) return null;
   const line = editAsStated(spoken, plain.text, part, fallbackUnit, asked);
@@ -1991,6 +2020,8 @@ function splitSizes(text) {
     const follows = start.length > 0 && lead.every((t) => FILLER.has(t)) && !QUESTION.test(lead.join(' '));
     const before = follows ? [...start, ...loose] : [...loose, ...lead];
     if (!follows && CHANGES.has(verb) && !STARTS.has(firstVerb(before))) before.unshift(verb);
+    // In "give it 2 mm walls and a hole of 5 mm" the hole may be new as well.
+    if (!follows && /^an?$/.test(lead[0])) before.unshift(...words(GIVES.exec(`${start.join(' ')} `)?.[0] ?? ''));
     pieces.push({ text: [...before, ...w.slice(from)].join(' '), units: w.slice(from, to).map((t) => UNIT_WORDS[t]).filter((u) => u && u !== 'deg'), bare: !sizes[0].unit });
     start = before;
     loose = [];

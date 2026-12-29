@@ -200,10 +200,26 @@ test('cylinder, revolve and loft can be rounded too', () => {
   }
 });
 
-test('a round that does not fit leaves the solid sharp, with one warning', () => {
-  for (const r of [5, 6, 8, 14, 80, -1, 'nope']) {
+test('a round that does not fit is made smaller, with one warning', () => {
+  const thinPlate = kernel.build(part([{ ...block(40, 20, 1.5), round: 1 }]));
+  assert.deepEqual(thinPlate.problems, [{ id: 'base', level: 'warning', text: 'rounded by 0.5 mm, because 1 mm does not fit' }]);
+  near(thinPlate.volume, softBlock(40, 20, 1.5, 0.5));
+  clean(kernel.build(part([block(40, 20, 1.5, { round: 0.5 })])));
+  for (const [r, used] of [[5, 2.5], [6, 3], [8, 4], [14, 3.5], [32, 4]]) {
+    const p = part([block(40, 30, 10, { round: 'soft', at: [[0, 0, 0], [50, 0, 0]] })], { soft: { value: r, unit: 'mm' } });
+    const out = kernel.build(p);
+    const text = `rounded by ${used} mm, because ${r} mm does not fit`;
+    assert.deepEqual(out.problems.filter((x) => x.id), [{ id: 'base', level: 'warning', text }]);
+    near(out.volume, 2 * softBlock(40, 30, 10, used));
+    assert.equal(p.params.soft.value, r);
+  }
+});
+
+test('a round that fits at no size leaves the solid sharp, with one warning', () => {
+  for (const r of [80, -1, 'nope']) {
     const out = kernel.build(part([block(40, 30, 10, { round: r, at: [[0, 0, 0], [40, 0, 0]] })]));
     assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['base', 'warning']], `round ${r}`);
+    assert.match(out.problems[0].text, /left sharp/);
     near(out.volume, 24000);
   }
   const sharp = kernel.build(part([block(40, 30, 10, { round: 0 })]));
@@ -295,6 +311,20 @@ test('a rounded body can be hollow, with walls thinner or thicker than its radiu
     const space = (40 - 2 * t) * (30 - 2 * t) * (20 - t);
     if (t >= 3) near(out.volume, solid - space);
     else assert.ok(out.volume > solid - space && out.volume < solid - space * 0.95, `wall ${t}: ${out.volume}`);
+  }
+});
+
+test('a wall is measured against the radius that was really used', () => {
+  // 16 mm does not fit and becomes 8 mm, 40 mm becomes 10 mm.
+  for (const [round, used] of [[16, 8], [40, 10]]) {
+    const solid = kernel.build(part([block(40, 30, 20, { round: { r: used, edges: [{ dir: 'Z' }, { face: '+Z' }] } })])).volume;
+    for (const t of [2, 8]) {
+      const make = (r) => kernel.build(part([block(40, 30, 20, { round: r, hollow: { t, open: ['-Z'] } })]));
+      const out = make(round);
+      assert.deepEqual(out.problems.map((p) => p.text), [`rounded by ${used} mm, because ${round} mm does not fit`]);
+      near(out.volume, make(used).volume);
+      assert.ok(out.volume < solid - 1, `round ${round}, wall ${t}: ${out.volume} of ${solid}`);
+    }
   }
 });
 

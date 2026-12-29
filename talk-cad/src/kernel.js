@@ -487,23 +487,37 @@ export function createKernel(r) {
   }
 
   // Rounds a step's own solids before they are placed and joined, while their
-  // edges are still simple. One that cannot take it stays sharp.
+  // edges are still simple. One that cannot take the radius gets a half, a quarter
+  // or an eighth of it, or else stays sharp. Gives each solid with the radius used.
   function soften(list, f, num, warn) {
-    if (!takes(f, 'round', warn)) return list;
+    if (!takes(f, 'round', warn)) return list.map((solid) => ({ solid, used: 0 }));
     const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
     let failed = null;
+    let less = null;
     const out = list.map((s) => {
       try {
+        const asked = num(rad);
+        if (asked === 0) return { solid: s, used: 0 };
         // A rounded rim cannot be opened, so rounding every edge spares it.
         const rim = f.hollow && (edges ?? 'all') === 'all' ? s.faces.filter(opening(s, f.hollow.open, true)).flatMap((face) => face.edges) : [];
         const skip = (e) => rim.some((x) => x.isSame(e));
-        return num(rad) === 0 ? s : blend(s, { type: 'fillet', r: rad, edges, skip }, num, warn, true);
+        let first = null;
+        for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
+          try {
+            const solid = blend(s, { type: 'fillet', r: used, edges, skip }, num, warn, true);
+            if (used < asked) less = `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit`;
+            return { solid, used };
+          } catch (err) {
+            first ??= err;
+          }
+        }
+        throw first;
       } catch (err) {
-        failed = reason(err);
-        return s;
+        failed = `its edges were left sharp: ${reason(err)}`;
+        return { solid: s, used: 0 };
       }
     });
-    if (failed) warn(`its edges were left sharp: ${failed}`);
+    if (failed || less) warn(failed ?? less);
     return out;
   }
 
@@ -542,19 +556,19 @@ export function createKernel(r) {
     return { out, space };
   }
 
-  // Hollows a step's own solids before they are placed and joined. `sharp` has
-  // them unrounded. One that cannot take the wall stays solid.
-  function thin(list, sharp, f, num, warn) {
-    if (!takes(f, 'hollow', warn)) return list;
+  // Hollows a step's own solids before they are placed and joined. `soft` comes
+  // from soften, `sharp` has them unrounded. One that cannot take the wall stays solid.
+  function thin(soft, sharp, f, num, warn) {
+    if (!takes(f, 'hollow', warn)) return soft.map(({ solid }) => solid);
     let failed = null;
-    const out = list.map((s, i) => {
+    const out = soft.map(({ solid: s, used }, i) => {
       try {
         // Whether the wall fits is far quicker to tell without the rounding.
         const plain = carve(sharp[i], f.hollow, num);
         if (s === sharp[i]) return plain.out;
         // Rounded edges cannot shrink by their radius or more, but then the space
         // inside the unrounded solid leaves walls that are thick enough.
-        const made = num(f.hollow.t) < num(f.round.r ?? f.round) ? hollow(s, f.hollow, num, true) : s.cut(plain.space);
+        const made = num(f.hollow.t) < used ? hollow(s, f.hollow, num, true) : s.cut(plain.space);
         if (!sound(made) || !(r.measureVolume(made) < r.measureVolume(s) - 1e-6)) throw new Error('the wall does not fit its rounded edges');
         return made;
       } catch (err) {

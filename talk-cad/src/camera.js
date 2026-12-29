@@ -24,6 +24,8 @@ const FEW = 12; // cells of the 300 in the window; when fewer moved, they do not
 const DARK = 20; // of 255; a black stapler's inside stayed under this for seconds on end, and never once a lamp was held to it
 const AROUND = 0.15; // of a piece's size, left on each side of it in its own picture
 const PIECE_MOST = 1600; // px, the longest side of that picture
+const PART_LONG = 1500; // px, the longest side of a picture cut to the part
+const PART_GROWS = 2.2; // most times it is enlarged for that; beyond it there is only blur
 
 // Which picture to let go of for the newest. Of those Claude has seen, one whose side is shown
 // by another too goes first, then one it did not place, then one that alone names a piece, and
@@ -243,25 +245,58 @@ export const otherSide = (a, b, at) => differ(a, b) > OTHER || (!!at && detailDi
 
 const jpeg = (canvas, q = 0.88) => new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', q));
 
-// The part of a kept picture that shows one piece, as a JPEG. `box` is one of its `seen.boxes`:
-// [x, y, w, h] in fractions. Null without a box, so that the whole picture is sent.
-export async function cutPiece(shot, box) {
-  if (!box) return null;
-  const bitmap = await createImageBitmap(shot.blob);
-  const [x, y, w, h] = box;
+// Where the whole part is in a picture, as [x, y, w, h] in fractions: as the camera saw it, or else
+// around the pieces Claude placed there. Null when it left one out, as a cut could then lose it.
+export function boxToCut({ box, seen }) {
+  if (box) return box;
+  const boxes = Object.entries(seen?.boxes ?? {});
+  const placed = new Set(boxes.map(([name]) => plain(name)));
+  if (!boxes.length || !seen.pieces?.length || !seen.pieces.every((name) => placed.has(plain(name)))) return null;
+  const [x, y] = [0, 1].map((k) => Math.min(...boxes.map(([, b]) => b[k])));
+  const [right, bottom] = [0, 1].map((k) => Math.max(...boxes.map(([, b]) => b[k] + b[k + 2])));
+  return [x, y, right - x, bottom - y];
+}
+
+// The pixels to cut for a box in a picture of this size, with some room around it: [left, top, width, height].
+export function cutAround([x, y, w, h], width, height) {
   const span = (from, size, full) => {
     const start = Math.max(0, Math.round((from - size * AROUND) * full));
     return [start, Math.min(full, Math.round((from + size * (1 + AROUND)) * full)) - start];
   };
-  const [left, width] = span(x, w, bitmap.width);
-  const [top, height] = span(y, h, bitmap.height);
-  const k = Math.min(1, PIECE_MOST / Math.max(width, height));
+  const [left, wide] = span(x, w, width);
+  const [top, high] = span(y, h, height);
+  return [left, top, wide, high];
+}
+
+// How many times larger a cut of the part is drawn.
+export const partScale = (width, height) => Math.min(PART_GROWS, PART_LONG / Math.max(width, height));
+
+// A box in fractions of a cut, in fractions of the whole picture. `region` is where the cut was, in those too.
+export const inWhole = ([x, y, w, h], [left, top, width, height]) => [left + x * width, top + y * height, w * width, h * height];
+
+async function cutOut(shot, box, scale) {
+  const bitmap = await createImageBitmap(shot.blob);
+  const [left, top, width, height] = cutAround(box, bitmap.width, bitmap.height);
+  const region = [left / bitmap.width, top / bitmap.height, width / bitmap.width, height / bitmap.height];
+  const k = scale(width, height);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * k));
   canvas.height = Math.max(1, Math.round(height * k));
   canvas.getContext('2d').drawImage(bitmap, left, top, width, height, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  return jpeg(canvas, 0.9);
+  return { blob: await jpeg(canvas, 0.9), region };
+}
+
+// The part of a kept picture that shows one piece, as a JPEG. `box` is one of its `seen.boxes`:
+// [x, y, w, h] in fractions. Null without a box, so that the whole picture is sent.
+export async function cutPiece(shot, box) {
+  return box ? (await cutOut(shot, box, (w, h) => Math.min(1, PIECE_MOST / Math.max(w, h)))).blob : null;
+}
+
+// The picture cut to the whole part, and the `region` of it that was cut. Null when nobody knows where the part is.
+export async function cutPart(shot) {
+  const box = boxToCut(shot);
+  return box && cutOut(shot, box, partScale);
 }
 
 // iPhones save HEIC, which Chrome cannot read. The local server can turn it into a JPEG.

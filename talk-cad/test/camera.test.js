@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, current, cutPiece, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partWindow, sharpness } from '../src/camera.js';
+import { boxToCut, closeWindow, createCamera, current, cutAround, cutPiece, inWhole, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partScale, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -179,6 +179,29 @@ test('a piece is cut out with a margin, inside the picture, and never enlarged',
   assert.deepEqual(await cut(1000, 800, [0.8, 0.9, 0.2, 0.1]), { from: [770, 708, 230, 92], size: [230, 92] });
   assert.deepEqual(await cut(2400, 1800, [0, 0, 1, 1]), { from: [0, 0, 2400, 1800], size: [1600, 1200] });
   assert.equal(await cutPiece({ blob: {} }), null, 'the whole picture is sent');
+});
+
+const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${got} is not ${want}`));
+
+test('the part is where the camera saw it, or around all its pieces when each has a box', () => {
+  const boxes = { base: [0.2, 0.5, 0.4, 0.2], top_arm: [0.3, 0.1, 0.5, 0.3] };
+  near(boxToCut({ seen: { pieces: ['base', 'Top arm'], boxes } }), [0.2, 0.1, 0.6, 0.6]);
+  assert.deepEqual(boxToCut({ box: [0.1, 0.1, 0.2, 0.2], seen: { pieces: ['base'], boxes } }), [0.1, 0.1, 0.2, 0.2]);
+  for (const shot of [{}, { seen: { pieces: ['base'] } }, { seen: { pieces: [], boxes } }, { seen: { pieces: ['base', 'spring'], boxes } }]) assert.equal(boxToCut(shot), null);
+});
+
+test('a cut of the part is about 1500 px long, and a small part is not enlarged into a blur', () => {
+  assert.equal(partScale(1000, 400) * 1000, 1500);
+  assert.equal(partScale(600, 3000) * 3000, 1500);
+  assert.equal(partScale(100, 200), 2.2);
+});
+
+test('a box in a cut is turned back into the same place in the whole picture', () => {
+  near(inWhole([0.5, 0.25, 0.5, 0.5], [0.2, 0.4, 0.4, 0.2]), [0.4, 0.45, 0.2, 0.1]);
+  const box = [0.8, 0.4, 0.2, 0.3]; // at the edge, where there is less room around it
+  const [left, top, w, h] = cutAround(box, 2000, 1000);
+  assert.deepEqual([left, top, w, h], [1540, 355, 460, 390]);
+  near(inWhole([(1600 - left) / w, (400 - top) / h, 400 / w, 300 / h], [left / 2000, top / 1000, w / 2000, h / 1000]), box);
 });
 
 test('a camera that drops out gives no picture, and what moved before is forgotten', async (t) => {

@@ -5,7 +5,7 @@ import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGues
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { brighten } from './brighten.js';
-import { createCamera, current, cutPiece } from './camera.js';
+import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
@@ -47,6 +47,7 @@ const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
+const CUT_TO_PART = ['look', 'fill', 'check']; // with words the whole picture goes, as a ruler may lie beside the part
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
 const USED_UP = 5 * 60000; // and while the plan's usage limit holds
 const TOGETHER = 4; // most pieces that are worked out at the same time
@@ -805,6 +806,12 @@ async function withPart(taken) {
   return taken.filter((p) => p.main || !p.shot || !useless.has(p.quote) || camera.shows(p.shot)).map((p) => found.get(p) ?? p);
 }
 
+// Pictures go cut to the part where it is known where that is. What is kept stays whole.
+const cutToPart = (pics) => Promise.all(pics.map(async (p) => {
+  const cut = p.shot && (await cutPart(p.shot).catch(() => null));
+  return cut ? { ...p, ...cut, text: `${p.text} Cut close around the part.` } : p;
+}));
+
 async function pictures(task, said, shots) {
   const out = [];
   const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
@@ -826,7 +833,14 @@ async function pictures(task, said, shots) {
   // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting, or to those the model is compared with.
   if (!main && camera.live && !(finishing && (task === 'check' || unseen()))) main = { shot: await camera.grab(), text: 'The camera right now.' };
   const photos = camera.stream ? [] : newPhotos();
-  const cut = main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
+  const goesCut = (shot) => CUT_TO_PART.includes(task) && Boolean(boxToCut(shot)); // it needs no closer cut beside it
+  let cut = null;
+  if (main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && !goesCut(main.shot)) {
+    const near = await cutPart(main.shot).catch(() => null);
+    cut = near
+      ? { blob: near.blob, text: 'A closer cut of that same picture, around the part, for small details.' }
+      : { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
+  }
   if (main?.shot) {
     const side = ['look', 'fill', 'check'].includes(task) && camera.views.find((v) => v.seen && shows(main.shot, v));
     add(main.shot, side ? `${main.text} This side was ${seenAs(side.seen)}.` : main.text, sideOf(main));
@@ -876,14 +890,14 @@ async function pictures(task, said, shots) {
   if (model) out.push({ blob: model, text: modelText(s.part), model: true });
   if (photos.length) {
     for (const [i, { shot }] of [...out].entries()) {
-      if (shot?.close && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
+      if (shot?.close && !goesCut(shot) && (shot === main?.shot || photos.includes(shot))) out.push({ blob: shot.close, text: `A closer cut of picture ${i + 1}, for small details and for reading a ruler.` });
     }
   }
   // The sides this look is for go before the others, so the limit drops them last.
   const newest = (task === 'look' || task === 'fill') && waiting();
   if (newest) {
     for (const v of camera.views.filter((o) => !o.sent).toReversed()) {
-      if (add(v, newSide(v, camera.views)) && v === newest && v.close) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
+      if (add(v, newSide(v, camera.views)) && v === newest && v.close && !goesCut(v)) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
     if (cut && out.length > room && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
@@ -906,7 +920,8 @@ async function pictures(task, said, shots) {
     const left = camera.views.filter((v) => (!v.sent || !camera.live) && !out.some((o) => o.shot && shows(o.shot, v)));
     sidesFirst(left, there).forEach(addSide);
   }
-  return out.slice(0, room);
+  const chosen = out.slice(0, room);
+  return CUT_TO_PART.includes(task) ? cutToPart(chosen) : chosen;
 }
 
 // ---------- asking Claude ----------
@@ -1512,10 +1527,11 @@ async function judge(check) {
   const mine = (judging = { task: 'judge', stop: new AbortController(), held: [], errors: [], turned: new Set(), removed: new Set() });
   try {
     const sheet = await viewer.sheet(hasInside(s.part));
+    const real = await cutToPart(photos.map((shot) => ({ shot, blob: shot.blob, text: `A photo of the real part${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` })));
     if (mine !== judging) return;
     if (sheet) {
       const pics = [
-        ...photos.map((shot) => ({ shot, blob: shot.blob, text: `A photo of the real part${shot.seen ? `, ${seenAs(shot.seen)}` : ''}.` })),
+        ...real,
         { blob: old.blob, text: `BEFORE. ${modelText(before)}`, model: true },
         { blob: sheet, text: `AFTER. ${modelText(s.part)}`, model: true },
       ];
@@ -1595,8 +1611,11 @@ function take(given, mine) {
   }
   if (res.kind === 'seen') {
     for (const { picture, ...seen } of res.pictures) {
-      const shot = current(mine.pics[picture - 1]?.shot);
+      const { shot: sent, region } = mine.pics[picture - 1] ?? {};
+      const shot = current(sent);
       if (!shot || takenOut.has(shot)) continue;
+      // It placed the pieces in the cut it was sent, and the kept picture is whole.
+      if (region && seen.boxes) seen.boxes = Object.fromEntries(Object.entries(seen.boxes).map(([name, box]) => [name, inWhole(box, region)]));
       const kept = camera.views.filter((v) => shows(shot, v));
       const said = saidSide(shot);
       for (const v of new Set([shot, ...kept])) {

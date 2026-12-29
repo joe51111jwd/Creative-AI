@@ -2,6 +2,8 @@
 // large enough for close-ups, and every side has a colour and a dark patch of its own.
 // Every side stays kept, so a test that needs a new one shows a number not used before it.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { bench, idle, openPage, speak, steps, test, until, wait } from './page.js';
 
 openPage(() => {
@@ -172,6 +174,45 @@ test('a sure answer takes the place of an unsure one, and never the other way ro
   assert.deepEqual(before.slice(0, 4), [MAIN, MODEL, 'Another side of the part, seen as the front, closed.', 'Another side of the part, seen as the left, closed, but not sure.'], 'other sides go in place of the closer cut');
   const after = await check([{ say: 'It matches.' }]);
   assert.deepEqual(after.slice(2, 4).sort(), ['Another side of the part, seen as the front, closed.', 'Another side of the part, seen as the right, closed.']);
+});
+
+test('a side whose pieces have a box goes cut to the part, and a box in the answer counts in the whole picture', async () => {
+  const check = async (seen) => {
+    bench.answers = [[{ say: 'It matches.' }, { seen }]];
+    const from = bench.asked.length;
+    await bench.page.click('#compare');
+    await soon(() => bench.asked.length > from, 'the check is sent');
+    await idle();
+    return bench.asked[from];
+  };
+  const FRONT = 'Another side of the part, seen as the front, closed.';
+  const RIGHT = 'Another side of the part, seen as the right, closed.';
+  const CLOSE = ' Cut close around the part.';
+  const place = (a, label, isCut = false) => given(a).findIndex((l) => l.startsWith(label) && l.endsWith(CLOSE) === isCut) + 1;
+  const entry = (picture, box) => ({ picture, side: 'front', open: false, pieces: ['body'], sure: true, boxes: { body: box } });
+  const sizes = (a, n) => bench.page.evaluate(async (data) => {
+    const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
+    await image.decode();
+    return [image.width, image.height];
+  }, a.pictures[n - 1]);
+
+  const whole = await check([]);
+  const at = place(whole, FRONT);
+  assert.ok(at > 0);
+  assert.deepEqual(await sizes(whole, at), [1920, 1440], 'nobody has said where the part is');
+  await check([entry(at, [0.3, 0.3, 0.4, 0.4])]);
+  const cut = await check([entry(at, [0.25, 0.5, 0.5, 0.25])]);
+  assert.equal(place(cut, FRONT, true), at);
+  const [width, height] = await sizes(cut, at);
+  assert.equal(width, 1500);
+  assert.ok(Math.abs(height - 1125) <= 2, `${height} px high`);
+  assert.deepEqual(await sizes(cut, place(cut, RIGHT)), [1920, 1440], 'a side without a box goes whole');
+
+  const home = process.env.TALK_CAD_RECORDINGS;
+  const boxes = () => readFileSync(path.join(home, readdirSync(home).sort().at(-1), 'events.ndjson'), 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)).filter((e) => e.type === 'seen' && e.boxes).map((e) => e.boxes.body);
+  await soon(() => boxes().length === 2, 'both boxes are written down');
+  // The cut runs from 0.24 to 0.76 both ways.
+  boxes()[1].forEach((v, i) => assert.ok(Math.abs(v - [0.37, 0.5, 0.26, 0.13][i]) < 0.002, `${boxes()[1]}`));
 });
 
 test('a side without a close-up is sent once', async () => {

@@ -14,7 +14,7 @@ export const stepName = (f) => f.label ?? f.id.replaceAll('_', ' ');
 export const guesses = (part) => Object.values(part.params).filter((p) => p.source === 'guess');
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
-export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove }) {
+export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemove, onTurn }) {
   let stale = null;
 
   const shown = (p) => {
@@ -67,7 +67,40 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     return row;
   }
 
+  // Kept in place while the same joints are there, so a drag is never cut short.
+  function drawJoints(joints) {
+    const list = $('joints');
+    list.hidden = !joints.length;
+    if (joints.map((j) => j.id).join() !== [...list.children].map((row) => row.dataset.joint).join()) list.replaceChildren(...joints.map(jointRow));
+    joints.forEach((j, i) => {
+      const [, input, out] = list.children[i].children;
+      Object.assign(input, { min: j.min, max: j.max, value: j.now });
+      out.textContent = `${Math.round(j.now)}°`;
+      input.setAttribute('aria-valuetext', `${Math.round(j.now)} degrees`);
+    });
+  }
+
+  function jointRow({ id }) {
+    const input = el('input', { id: `joint-${id}`, type: 'range', step: 1 });
+    // One drag, or one key held down, is one change.
+    let begun = false;
+    input.onpointerdown = input.onfocus = () => {
+      begun = false;
+    };
+    input.onkeydown = (e) => {
+      if (!e.repeat) begun = false;
+    };
+    input.oninput = () => {
+      onTurn(id, input.valueAsNumber, !begun);
+      begun = true;
+    };
+    const row = el('li', {}, el('label', { htmlFor: input.id, textContent: id.replaceAll('_', ' ') }), input, el('output', { htmlFor: input.id }));
+    row.dataset.joint = id;
+    return row;
+  }
+
   function draw({ part, problems = [], asked = [] }) {
+    drawJoints(part.joints ?? []);
     const list = $('sizes');
     // Leave the list alone while someone is typing in it.
     if (list.contains(document.activeElement)) {

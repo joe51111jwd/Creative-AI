@@ -141,7 +141,7 @@ export function createViewer({ canvas, ruler, labels }) {
     return g;
   }
 
-  function show(out) {
+  function show(out, still = false) {
     const had = box;
     body.visible = edges.visible = frame.visible = !out.empty;
     if (out.empty) {
@@ -159,7 +159,7 @@ export function createViewer({ canvas, ruler, labels }) {
     const diag = (b) => Math.hypot(...b[0].map((v, i) => b[1][i] - v));
     // Re-frame only when the size really changed, so it does not fight the person's own view.
     if (!had) look('iso', true);
-    else if (Math.abs(Math.log(diag(box) / diag(had))) > 0.12) look(null);
+    else if (!still && Math.abs(Math.log(diag(box) / diag(had))) > 0.12) look(null);
     draw();
   }
 

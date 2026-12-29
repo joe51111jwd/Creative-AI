@@ -7,6 +7,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Show it:** new sides are noticed and modelled as you turn the part, even if you say nothing. Once a few sides are in, the shape is checked against all of them.
 - **Measure it:** lay a ruler on the part and Claude reads it, or freeze the picture and drag marks for a more careful reading.
 - **Fix it:** say "make the wall three millimetres", or type over any size. "Undo" and "check it" work by voice too.
+- **Open it:** a part with a hinge gets a slider under the 3D view. Drag it, or say "open it" and "close it".
 - **Save it:** STEP for any CAD program, STL for printing, or a project file to open here again.
 
 Sizes Claude has judged by eye are marked as guesses, and it asks for the one that matters most next. A size you said or measured is never replaced by a guess.

@@ -31,7 +31,7 @@ export function createEngine({ onBuilt, onStatus }) {
         const began = performance.now();
         const out = await call({ type: 'build', part: job.part, ghosts: job.ghosts });
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
-        onBuilt(out, job.part);
+        onBuilt(out, job.part, job.still);
       } catch (e) {
         trace('error', { where: 'CAD engine', text: e.message, part: job.part }, job.causes.at(-1));
         onStatus({ type: 'broken', text: e.message });
@@ -41,9 +41,10 @@ export function createEngine({ onBuilt, onStatus }) {
   }
 
   return {
-    // `ghosts` are the steps to light up. Resolves once nothing is left to build.
-    build(part, ghosts = [], cause = null) {
-      next = { part: clone(part), ghosts: [...new Set([...(next?.ghosts ?? []), ...ghosts])], causes: [...(next?.causes ?? []), ...(cause ? [cause] : [])] };
+    // `ghosts` are the steps to light up. `still` is for changes that must not move
+    // the person's view. Resolves once nothing is left to build.
+    build(part, ghosts = [], cause = null, still = false) {
+      next = { part: clone(part), ghosts: [...new Set([...(next?.ghosts ?? []), ...ghosts])], causes: [...(next?.causes ?? []), ...(cause ? [cause] : [])], still: still && (next?.still ?? true) };
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),

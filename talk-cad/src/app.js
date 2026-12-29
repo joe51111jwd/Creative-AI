@@ -74,8 +74,8 @@ let spoken = { words: new Set(), until: 0 };
 const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims') });
 
 const engine = createEngine({
-  onBuilt(out, part) {
-    viewer.show(out);
+  onBuilt(out, part, still) {
+    viewer.show(out, still || Boolean(document.querySelector('#joints input:active')));
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
       viewer.flash(meshes, ['hole', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut');
@@ -151,11 +151,18 @@ const panel = createPanel({
     else f.off = true;
   }),
   onRemove: (id) => edit(() => applyLine(s.part, { remove: id })),
+  onTurn(id, angle, first) {
+    if (first) remember(clone(s.part));
+    s.part.joints.find((j) => j.id === id).now = angle;
+    rebuild([], why, true);
+    draw();
+    save();
+  },
 });
 
 // ---------- the part ----------
 
-const rebuild = (ghosts = [], cause = why) => engine.build(s.part, ghosts, cause);
+const rebuild = (ghosts = [], cause = why, still = false) => engine.build(s.part, ghosts, cause, still);
 
 function remember(before) {
   past.push(before);
@@ -221,8 +228,20 @@ function unshelve() {
   draw();
 }
 
+// Turns every joint as far as it goes: to its `max` to open, its `min` to close.
+function swing(end) {
+  const word = end === 'max' ? 'open' : 'closed';
+  if (s.part.joints.every((j) => j.now === j[end])) return say(`It is already ${word}.`);
+  edit(() => s.part.joints.forEach((j) => (j.now = j[end])));
+  say(`It is ${word}.`);
+  save();
+}
+
 // ---------- hearing ----------
 
+const hinged = () => Boolean(s.part.joints?.length);
+
+// What is said, what it does, and when it counts, if not always.
 const COMMANDS = [
   [/^(undo|undo (that|it)|go back|scratch that|take that back|never ?mind that)$/, undo],
   [/^(redo|redo (that|it)|put (that|it) back)$/, redo],
@@ -233,6 +252,8 @@ const COMMANDS = [
   [/^(use|switch to|change to) (millimet(er|re)s|metric)$/, () => setUnits('mm')],
   [/^show me the (front|top|back)( view)?( of the model)?$/, (m) => viewer.look(m[1])],
   [/^show me the (right )?side( view)?( of the model)?$/, () => viewer.look('right')],
+  [/^open it( up)?$/, () => swing('max'), hinged],
+  [/^close it( up)?$/, () => swing('min'), hinged],
 ];
 
 const REC_COMMANDS = [
@@ -249,9 +270,9 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const pictures = phrase;
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
-  for (const [pattern, run] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
+  for (const [pattern, run, when] of [...COMMANDS, ...(recorder?.on ? REC_COMMANDS : [])]) {
     const m = pattern.exec(plain);
-    if (m) {
+    if (m && (!when || when())) {
       why = trace('command', { text: plain }, why);
       return run(m);
     }
@@ -479,7 +500,7 @@ function overtake() {
   return true;
 }
 
-// What it found goes onto the part it was given. Sizes they have set since are
+// What it found goes onto the part it was given. Sizes and joint angles they have set since are
 // kept, and what they said since is asked for again on top.
 async function land(mine) {
   if (turn) await new Promise((free) => (mine.free = free));
@@ -488,7 +509,7 @@ async function land(mine) {
   turn = mine;
   busy(true);
   trace('landed', { task: mine.task, lines: mine.held.length }, mine.event);
-  if (!mine.held.some((l) => l.param || l.feature || l.remove)) return;
+  if (!mine.held.some((l) => l.param || l.feature || l.joint || l.remove)) return;
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);
@@ -497,6 +518,10 @@ async function land(mine) {
   for (const [name, p] of Object.entries(now.params)) {
     const was = mine.part.params[name];
     if (s.part.params[name] && p.source !== 'guess' && (p.value !== was?.value || p.unit !== was.unit || p.source !== was.source)) s.part.params[name] = p;
+  }
+  for (const { id, now: angle } of now.joints ?? []) {
+    const joint = s.part.joints?.find((j) => j.id === id);
+    if (joint && angle !== mine.part.joints?.find((j) => j.id === id)?.now) joint.now = Math.min(Math.max(angle, joint.min), joint.max);
   }
   for (const t of s.talk) if (t.who === 'person' && !mine.talk.includes(t)) t.fresh = true;
   rebuild([...mine.touched]);
@@ -559,7 +584,7 @@ function take(line, mine) {
   if (!res.changed) return;
   if (res.kind === 'feature') mine.touched.add(res.id);
   const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
-  if (['param', 'feature', 'remove'].includes(res.kind)) rebuild(ghosts);
+  if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) rebuild(ghosts);
   draw();
 }
 
@@ -1057,7 +1082,7 @@ document.addEventListener('keydown', (e) => {
     $('save').open = false;
     if (stage.dataset.mode === 'measure') closeMeasure();
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input')) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input:not([type=range])')) {
     e.preventDefault();
     (e.shiftKey ? redo : undo)();
   }

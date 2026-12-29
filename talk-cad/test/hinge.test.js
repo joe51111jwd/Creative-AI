@@ -1,0 +1,120 @@
+// A part with a hinge opens and closes: by slider, by key and by voice.
+import assert from 'node:assert/strict';
+import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
+
+openPage();
+const block = (id, w, h, depth, more) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w, h }, ...more } });
+const lid = { id: 'top_lid', group: 'arm', axis: '-Y', at: [-20, 0, 5], min: 0, max: 90, now: 0 };
+const slider = () => bench.page.getByLabel('top lid', { exact: true });
+const CLOSED = ['40 mm', '20 mm', '9 mm'];
+const OPEN = ['44 mm', '20 mm', '35 mm'];
+const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
+const undo = () => bench.page.click('#undo');
+
+async function drag(...stops) {
+  const { x, y, width, height } = await slider().boundingBox();
+  // The middle of the handle runs from 8 px inside one end to 8 px inside the other.
+  const at = (k) => [x + 8 + k * (width - 16), y + height / 2];
+  await bench.page.mouse.move(...at((await slider().inputValue()) / 90));
+  await bench.page.mouse.down();
+  for (const k of stops) await bench.page.mouse.move(...at(k));
+}
+
+test('a part without joints has no slider, and "open it" goes to Claude', async () => {
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  assert.equal(await bench.page.locator('#joints').isVisible(), false);
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  bench.answers = [[{ say: 'A base.' }, block('base', 40, 20, 5)]];
+  await speak('It is a flat base.');
+  await dimsAre('40 mm', '20 mm', '5 mm');
+  await idle();
+  assert.equal(await bench.page.locator('#joints').isVisible(), false);
+  const from = wordsSent();
+  bench.answers = [[{ say: 'An arm on a hinge.' }, block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] }), { joint: lid }]];
+  await speak('Open it.');
+  await dimsAre(...CLOSED);
+  assert.equal(wordsSent(), from + 1);
+  await slider().waitFor();
+  await idle();
+});
+
+test('dragging the slider turns the model live, without moving the view, as one undo step', async () => {
+  // Where the depth label sits: the same box is drawn elsewhere once the view is framed again.
+  const place = () => bench.page.evaluate(() => document.querySelectorAll('.dim')[1].style.transform);
+  // Zoomed by hand, and moved in big jumps, so framing it again would show.
+  await bench.page.hover('#view');
+  await bench.page.mouse.wheel(0, 300);
+  await wait(700);
+  const before = await place();
+  await drag(0.5, 1);
+  await dimsAre(...OPEN);
+  assert.equal(await bench.page.locator('#joints output').innerText(), '90°');
+  await bench.page.mouse.up();
+  await wait(700);
+  await drag(0);
+  await dimsAre(...CLOSED);
+  assert.equal(await place(), before, 'the view stayed where it was');
+  await bench.page.mouse.up();
+  await undo();
+  await dimsAre(...OPEN);
+  await undo();
+  await dimsAre(...CLOSED);
+  assert.equal(await slider().inputValue(), '0');
+});
+
+test('the arrow keys turn it too, and undo works from the slider', async () => {
+  await slider().focus();
+  await bench.page.keyboard.press('End');
+  await dimsAre(...OPEN);
+  await bench.page.keyboard.down('ArrowLeft');
+  for (let i = 0; i < 5; i++) await bench.page.keyboard.down('ArrowLeft'); // held down
+  await bench.page.keyboard.up('ArrowLeft');
+  assert.equal(await slider().inputValue(), '84');
+  await bench.page.keyboard.press('Control+z');
+  await dimsAre(...OPEN);
+  assert.equal(await slider().inputValue(), '90');
+});
+
+test('"close it" and "open it up" move it, and undo brings the last angle back', async () => {
+  const from = wordsSent();
+  await speak('Close it.');
+  await dimsAre(...CLOSED);
+  await speak('Open it up');
+  await dimsAre(...OPEN);
+  await speak('Close it up');
+  await dimsAre(...CLOSED);
+  await undo();
+  await dimsAre(...OPEN);
+  assert.equal(await slider().inputValue(), '90');
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
+test('a new part has no slider', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await until(() => document.querySelector('#joints').hidden);
+});
+
+test('an angle set while the pictures are studied is kept', async () => {
+  // The first words make a rough shape, and the pictures are studied right after it.
+  const from = looks();
+  bench.looks = [[{ wait: 5000 }, { joint: { ...lid, max: 80, now: 10 } }, block('base', 40, 24, 5)]];
+  bench.answers = [
+    [{ say: 'A rough one.' }, block('base', 40, 20, 5), block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] }), { joint: lid }],
+    [{ say: 'Longer.' }, block('base', 50, 20, 5)],
+  ];
+  await speak('A base with an arm on a hinge.');
+  await slider().waitFor();
+  for (let i = 0; i < 80 && looks() === from; i++) await wait(50);
+  await speak('Stretch the base out to where my thumb is.');
+  await until(() => document.querySelector('.dim').textContent === '50 mm');
+  await slider().focus();
+  await bench.page.keyboard.press('ArrowRight');
+  await until(() => document.querySelectorAll('.dim')[1].textContent === '24 mm');
+  assert.equal(await slider().inputValue(), '1');
+  assert.equal(await slider().getAttribute('max'), '80');
+});
+
+test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

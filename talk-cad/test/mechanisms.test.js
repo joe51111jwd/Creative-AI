@@ -54,6 +54,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Geneva drive': ['make a geneva drive with six slots', 'a Geneva wheel', 'the Geneva mechanism', 'a Maltese cross', 'two Maltese crosses', 'an indexing table', 'an indexing wheel', 'an intermittent drive'],
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
+    'SCARA robot': ['make me a SCARA robot', 'a scara', 'two SCARA arms', 'a selective-compliance arm', 'a Selective Compliance Assembly Robot Arm', 'a 4-axis SCARA robot', 'a SCARA pick and place robot'],
     'Pan and tilt mount or turntable': [
       'a pan tilt mount for a camera', 'a pan-tilt head', 'a pan and tilt mount', 'a tilt mount', 'a camera gimbal', 'a swivel mount for a camera', 'a turntable', 'two turntables', 'a turn table for a cake',
       'a lazy susan', 'a Lazy Susan with a worm gear', 'a rotating stand', 'a rotating display stand', 'a revolving platform',
@@ -611,6 +612,39 @@ test('a robot arm with a turntable is still a robot arm', () => {
   }
   assert.deepEqual(findAll('Robot arm', 'add a turntable'), ['Robot arm']);
   assert.deepEqual(findAll('Box', 'put it on a lazy susan, add a lazy susan'), ['Pan and tilt mount or turntable']);
+});
+
+test('a SCARA robot wins over a robot arm, which is still found by its own name', () => {
+  for (const said of ['make me a SCARA robot', 'a scara', 'a scara arm', 'a selective compliance arm', 'a robot arm, a robotic arm of the SCARA kind', 'a SCARA robot with a turntable']) {
+    assert.deepEqual(findAll('', said), ['SCARA robot'], said);
+    assert.deepEqual(findAll(said), ['SCARA robot'], said);
+  }
+  assert.deepEqual(findAll('SCARA', 'use a robot arm'), ['SCARA robot']);
+  assert.deepEqual(findAll('', 'a SCARA robot with a gripper'), ['SCARA robot', 'Gripper']);
+  assert.deepEqual(findAll('', 'a robot arm'), ['Robot arm']);
+});
+
+test('the quill of a SCARA robot stays upright and clears column and inner arm at the stated limits', () => {
+  says('SCARA robot', 'Inner arm 0.5 to 0.55', '0.2 to 0.24 across', '0.14 to 0.18 wide', '130 degrees each way', '145 each way', '"on" the inner arm', '"on" the outer arm', 'slides along "-Z", "on" the sleeve',
+    'sqrt(A^2 + B^2 + 2 * A * B * cos(E))', 'B * sin(E)');
+  const up = [0, 0, 1];
+  for (const A of [0.5, 0.55]) {
+    const B = 1 - A;
+    const joints = [
+      turns('inner', up, [0, 0, 0]), turns('outer', up, [A, 0, 0], { on: 'inner' }), turns('sleeve', up, [1, 0, 0], { on: 'outer' }),
+      { id: 'quill', group: 'quill', on: 'sleeve', type: 'slide', dir: [0, 0, -1], min: 0, max: 0.3 },
+    ];
+    for (const E of [-145, -90, 0, 90, 145]) {
+      const values = { inner: 0, outer: E, sleeve: 70, quill: 0.3 };
+      const [top, tip] = [0.6, 0.4].map((z) => pointAt(joints, values, 'quill', [1, 0, z]));
+      const a = (E * Math.PI) / 180;
+      near(Math.hypot(tip[0], tip[1]), Math.sqrt(A ** 2 + B ** 2 + 2 * A * B * Math.cos(a)));
+      near(tip[1], B * Math.sin(a));
+      near(tip[2], 0.1);
+      near(Math.hypot(top[0] - tip[0], top[1] - tip[1]), 0);
+      if (Math.abs(E) === 145) assert.ok(Math.hypot(tip[0], tip[1]) > 0.12 + 0.05 && Math.abs(tip[1]) > 0.09 + 0.05);
+    }
+  }
 });
 
 test('a cradle at the stated height passes over the plate at every angle and goes round with it', () => {

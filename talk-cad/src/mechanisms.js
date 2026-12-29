@@ -412,6 +412,7 @@ Moves: pulling the foot in turns the two bars by equal angles in opposite direct
       'robot arm', 'robotic arm', 'robotics arm', 'robot manipulator', 'robotic manipulator', 'mechanical arm', 'robot', 'industrial robot', 'pick and place arm', 'pick and place robot',
       ...['four', 'five', 'six', '4', '5', '6'].flatMap((n) => [`${n} axis arm`, `${n} axis robot`]),
     ],
+    yields: ['SCARA robot'],
     about: `Bodies: a fixed base, a turning shoulder, an upper arm, a forearm, a wrist of one to three short pieces, and a tool. Model it with the upper arm upright and the forearm level to the front.
 Base: a round or square housing 0.2 to 0.3 across and 0.12 to 0.2 high, with bolt holes in its foot. The shoulder is a drum on top, nearly as wide, with one or two cheeks that carry the next joint, 0.25 to 0.3 high.
 Links: closed or hollow housings with soft edges, never flat plates. Upper arm 0.35 to 0.45 from axis to axis and 0.1 to 0.14 thick, forearm 0.3 to 0.4 and slimmer, both narrowing toward the tool.
@@ -420,12 +421,28 @@ Motors: in the base, in or beside the hubs of shoulder and elbow, where they sho
 Moves: each joint is "on" the group before it, and carries all beyond it. In order: 1 the shoulder turns about the upright axis, 170 degrees each way; 2 the upper arm tips about a level axis across the arm, 60 back to 90 forward; 3 the forearm about the elbow, parallel to 2, 60 up to 90 down. With 4 axes the last is the wrist's tilt, parallel to 2 and 3, 100 each way; with 5 the tool also rolls about its own long axis, 180 each way; with 6 the forearm's front part rolls about the forearm's length before the wrist tilts, and the tool rolls last.`,
   },
   {
+    name: 'SCARA robot',
+    words: ['scara', 'scara robot', 'scara arm', 'selective compliance arm', 'selective compliance assembly robot arm', 'selective compliance articulated robot arm'],
+    about: `Bodies: a fixed base column, an inner arm, an outer arm, a sleeve in the end of the outer arm, and a quill, the upright shaft that slides in the sleeve and has the tool at its lower end. Both arms are always level: nothing tips.
+Sizes: here they are shares of the reach, the distance from the column's axis to the quill's with the arm straight. Model it straight to the front with the quill up, all joints at 0.
+Column: a round or square housing 0.2 to 0.24 across and 0.4 to 0.5 high, on a wider foot with bolt holes. Its flat top carries the inner arm.
+Arms: closed or hollow housings with round ends and soft edges. Inner arm 0.5 to 0.55 from axis to axis, outer arm the rest. Both are 0.1 to 0.12 thick and 0.14 to 0.18 wide.
+Layers: the inner arm lies on top of the column and the outer arm on top of the inner arm's far end, each 0.3 mm clear of what is below it. Nothing stands up from the inner arm, so that the outer arm can fold back over it.
+Hubs: at each of the two hinges the round ends lie one above the other on the same upright axis. A shaft 0.04 to 0.05 across, one body with the upper piece, reaches down into a bore in the lower one, 0.2 mm wider all round and at least 1.5 times as deep as the shaft is wide. The bore ends in a floor at least 0.015 thick, 0.3 mm below the shaft. So nothing hangs in the air, and no arm runs into the one below.
+Quill: 0.03 to 0.05 across. The sleeve is a tube round it with a flange on top of the outer arm, in an upright bore right through that arm's end. Quill in sleeve and sleeve in arm each have 0.2 mm of room all round. The stroke is 0.2 to 0.3. The quill is as long as the stroke, the sleeve and what hangs below the arm when it is up, tool included, at most 0.15, so that its top is still in the sleeve when it is down. The tool then ends at least 0.03 above the ground.
+Motors: the first upright inside the column, its shaft up through the floor of the bore into the inner arm's shaft. The second upright on the outer arm above the elbow, its shaft down through a hole along the middle of that arm's shaft into the floor of the bore in the inner arm. Two small ones on the outer arm beside the quill turn the sleeve and move the quill. All on the outer arm are under one hollow cover, 0.05 to 0.1 higher than the stroke, which also leaves room for the raised quill.
+Joints: three hinges about upright axes, "+Z", and one slide. In order: 1 the inner arm turns on the column, 130 degrees each way; 2 the outer arm turns at the elbow, "on" the inner arm, 145 each way; 3 the sleeve turns about the quill's axis, "on" the outer arm, 180 each way; 4 the quill with its tool slides along "-Z", "on" the sleeve, from 0 to the stroke. The motors and cover on the outer arm are "on" the outer arm.
+Room: folded by E degrees, with arms of A and B, the quill's axis is sqrt(A^2 + B^2 + 2 * A * B * cos(E)) from the column's axis and B * sin(E) from the inner arm's middle line. Half the column and half the inner arm, each plus half the tool, must be less than that, or the limit of the elbow is smaller.
+Ties: none. Each joint has its own motor.
+Moves: the two arms swing level and take the quill to any place around the column. There it goes straight down, and turns to line up the tool.`,
+  },
+  {
     name: 'Pan and tilt mount or turntable',
     words: [
       'pan tilt', 'pan and tilt', 'tilt and pan', 'pan tilt mount', 'pan and tilt mount', 'pan tilt head', 'pan and tilt head', 'tilt mount', 'tilting mount', 'swivel mount', 'camera gimbal', 'gimbal',
       'turntable', 'turn table', 'lazy susan', 'rotary table', ...['rotating', 'revolving', 'spinning'].flatMap((turning) => ['stand', 'base', 'platform', 'display stand', 'tray'].map((kind) => `${turning} ${kind}`)),
     ],
-    yields: ['Robot arm'],
+    yields: ['Robot arm', 'SCARA robot'],
     apart: / on(?:to)? (?:an?|the|this|that|my) (?:\w+ )?(?:turntable|turn table|lazy susan|rotary table) /,
     about: `Bodies: a fixed base, a bearing and a turning plate; that is a whole turntable or lazy susan. A pan and tilt mount also has a yoke on the plate and a cradle that tilts in it, and often two servos or two knobs. Make only the half they ask for.
 Base: a round or square foot, for a turntable 0.6 to 0.9 across and 0.05 to 0.1 high. For a mount it is 0.7 to 0.9 across, so that it does not tip, and hollow and 0.25 to 0.4 high when it houses a servo or stepper, with screw holes in its foot.

@@ -1,5 +1,6 @@
 // The pieces of a part, such as the base, the arm and a spring, and the few
 // pictures that show each one best. Plain logic with no DOM, like model.js.
+import { beltBox } from './belt.js';
 import { boughtPart, boxAround } from './bought.js';
 import { gearAcross } from './gear.js';
 import { layOut } from './letters.js';
@@ -32,6 +33,7 @@ function outline(s, num) {
     case 'polygon': return [num(s.af ?? s.d), num(s.af ?? s.d)];
     case 'gear': return [gearAcross(s), gearAcross(s)].map(num);
     case 'text': return [layOut(s.text, num(s.h), s.case).width, num(s.h)];
+    case 'belt': return [0, 1].map((k) => extent(beltBox(s, num).map((p) => p[k])));
     case 'path': return [0, 1].map((k) => extent(pathPoints(s).map((p) => num(p[k]))));
     default: return [num(s.w), num(s.h)];
   }

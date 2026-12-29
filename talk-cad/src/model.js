@@ -3,6 +3,7 @@
 // Everything here is plain logic with no DOM and no CAD kernel, so the page,
 // the worker and the tests share it.
 
+import { beltBox } from './belt.js';
 import { gearAcross } from './gear.js';
 import { shadesOf } from './shades.js';
 
@@ -123,7 +124,7 @@ export function paramsUsed(feature, part) {
     if (typeof v === 'string') {
       for (const w of v.match(/[A-Za-z_]\w*/g) || []) if (Object.hasOwn(part.params, w)) used.add(w);
     } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'on', 'of', 'for', 'outside', 'text', 'case', 'part'].includes(k) && !(k === 'along' && !Array.isArray(x)) && !namesGroup(k, x)) walk(x);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['id', 'label', 'group', 'groups', 'joints', 'on', 'of', 'for', 'outside', 'side', 'text', 'case', 'part'].includes(k) && !(k === 'along' && !Array.isArray(x)) && !namesGroup(k, x)) walk(x);
   };
   walk(feature);
   return used;
@@ -143,6 +144,7 @@ const OWN_LABELS = {
 const SHAPE_LABELS = { len: 'length', w: 'width', d: 'diameter', module: 'module', r: 'corner radius' };
 const shapeLabel = (f, key) => {
   if (key === 'd' && f.shape.kind === 'polygon') return 'width across corners';
+  if (key === 't') return 'belt thickness';
   if (key !== 'h') return SHAPE_LABELS[key];
   if (f.shape.kind === 'text') return 'letter height';
   return /[XY]/.test(f.axis) && !f.shape.angle && !f.rot ? 'height' : 'length';
@@ -154,7 +156,7 @@ export function plainSizes(feature) {
   const { shape, hollow, type } = feature;
   const ofShape = (key) => [['shape', key], shape && shapeLabel(feature, key), shape?.[key]];
   const ofStep = (key) => [[key], OWN_LABELS[type]?.[key] ?? STEP_LABELS[key], feature[key]];
-  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r')]
+  return [...['len', 'w', 'h', 'd', 'module'].map(ofShape), ...(type === 'gear' ? ['teeth', 'module', 'h', 'bore', 'play'] : ['d', 'h', 'depth', 't', 'r']).map(ofStep), [['hollow', 't'], WALL, hollow?.t], ofShape('r'), ...(shape?.kind === 'belt' ? [ofShape('t')] : [])]
     .filter(([, , value]) => Number.isFinite(value) && value > 0)
     .map(([path, label, value]) => ({ path, label, value, ...(path[0] === 'teeth' ? { unit: '' } : {}) }));
 }
@@ -859,7 +861,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'text', 'case', 'part'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'side', 'text', 'case', 'part'];
 const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint and the slot of a tie may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(['axis', 'along'].includes(key) && Array.isArray(value));
@@ -1076,7 +1078,7 @@ export function standsAt(f, scope) {
   if (f.path) offset.forEach((_, i) => (offset[i] = mid(pointsIn(f.path), i)));
   else {
     const shape = f.shape ?? f.sections?.[0]?.shape;
-    const drawn = shape?.kind === 'path' ? pointsIn([shape.start, shape.to]) : [];
+    const drawn = shape?.kind === 'path' ? pointsIn([shape.start, shape.to]) : shape?.kind === 'belt' ? beltBox(shape, num) : [];
     [0, 1, 2].filter((i) => i !== k).forEach((i, n) => (offset[i] = num(shape?.c?.[n] ?? 0) + mid(drawn, n)));
     const length = f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h;
     const along = f.profile ? mid(pointsIn(f.profile), 1) : f.sections ? midway(f.sections.map((x) => num(x.h))) : f.both || length === 'through' ? 0 : num(length ?? 0) / 2;
@@ -4766,7 +4768,7 @@ const shapesOf = (f) => (f.sections ? f.sections.map((x) => x.shape) : f.shape ?
 
 // How far the middle of an outline is from where it is drawn, along its direction `n`.
 function shapeMiddle(shape, n, num) {
-  if (shape.also?.length || shape.band) unread();
+  if (shape.also?.length || shape.band || shape.kind === 'belt') unread();
   const c = shape.c?.[n] ?? 0;
   if (shape.kind !== 'path') return c;
   if (shape.angle) unread();
@@ -4820,6 +4822,7 @@ function reachOf(f, k, num) {
   if (f.profile) return Math.max(...cornersOf(f.profile).map((p) => num(p[0])));
   const n = [0, 1, 2].filter((i) => i !== own).indexOf(k);
   const across = (shape) => {
+    if (shape.kind === 'belt') unread();
     if (shape.kind === 'text') return 0; // its width is not known here
     if (shape.kind === 'gear') return num(gearAcross(shape)) / 2;
     if (shape.kind === 'path') {

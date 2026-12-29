@@ -1,6 +1,7 @@
 // Turns the part data into a real B-rep solid with replicad / OpenCascade.
 // Runs in the worker (and in Node for the tests); `r` is the replicad module.
 
+import { beltLengths, beltOutline } from './belt.js';
 import { keepsAway } from './clear.js';
 import { boughtPart, openingFor } from './bought.js';
 import { handOf, putTurned, shortestCoil, stretchCoil, timesRows, turnedCoil, turnsOf, turnsWithLegs } from './coil.js';
@@ -1172,6 +1173,19 @@ export function createKernel(r) {
         if (sides < 3) throw new Error('a polygon needs at least 3 sides');
         const rad = s.af !== undefined ? pos(s.af, 'across flats') / 2 / Math.cos(Math.PI / sides) : pos(s.d, 'across corners') / 2;
         d = r.drawPolysides(rad, sides);
+        break;
+      }
+      case 'belt': {
+        const { outer, inner } = beltOutline(s, num);
+        const [around, inside] = [outer, inner].map(({ start, sides }) => {
+          const pen = r.draw(start);
+          for (const { to, via } of sides) {
+            if (via) pen.threePointsArcTo(to, via);
+            else pen.lineTo(to);
+          }
+          return pen.close().innerShape;
+        });
+        d = withHoles(around.curves, [inside]);
         break;
       }
       case 'gear':
@@ -11771,6 +11785,7 @@ export function createKernel(r) {
       const made = groups.get(group);
       return full.some(([name]) => name === group) ? boxAround([restBoxes(made, tolerance * 3)]) : null;
     };
+    const belts = beltLengths(steps.filter((f) => !problems.some((p) => p.id === f.id && p.level === 'error')), num);
     const ghostMeshes = {};
     for (const id of ghosts) {
       if (!toolShapes[id]) continue;
@@ -11791,6 +11806,7 @@ export function createKernel(r) {
       box,
       volume: full.reduce((sum, [, made]) => sum + made.volume, 0),
       ...(!later && { pieces: full.reduce((sum, [, made]) => sum + made.pieces, 0) }),
+      ...(belts.length && { belts }),
       bodies: full.filter(([, made]) => made.solid).length, // groups with more than springs
       problems,
       ghosts: ghostMeshes,

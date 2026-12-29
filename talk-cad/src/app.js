@@ -268,7 +268,7 @@ const engine = createEngine({
     if (closer) viewer.closeUp(part.features.filter((f) => closer.includes(f.id)).map((f) => ({ meshes: out.ghosts?.[f.id], piece: f.group })));
     closer = null;
     const before = report?.problems ?? [];
-    report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, problems: out.problems, faults: report?.faults ?? [] };
+    report = { empty: out.empty, box: out.box, volume: out.volume, bodies: out.bodies, belts: out.belts, problems: out.problems, faults: report?.faults ?? [] };
     for (const f of part.features) if (!f.off && !out.problems.some((p) => isError(p) && p.id === f.id)) good.set(f.id, clone(f));
     const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
     $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'

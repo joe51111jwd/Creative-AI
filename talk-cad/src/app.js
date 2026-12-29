@@ -7,6 +7,7 @@ import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
 import { createEngine } from './engine.js';
+import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { createMeasure } from './measure.js';
 import { createPanel, stepName, stepsUsing } from './panel.js';
@@ -1889,6 +1890,7 @@ function draw() {
   panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params });
   const open = openGuesses(s.part);
   $('save-note').hidden = !open.length;
+  document.querySelector('[data-save=film]').hidden = !placedJoints(s.part).some((j) => j.max > j.min);
   if (open.length) $('save-note').textContent = `Still guesses: ${open.map(([, p]) => p.label.toLowerCase()).join(', ')}.`;
 }
 
@@ -2513,7 +2515,7 @@ async function loadPictures(part) {
 }
 globalThis.claude?.hot?.snapshot?.(snapshot);
 
-// What a STEP, STL or GLB file made now will lack, as the end of the sentence that says it is saved.
+// What a STEP, STL or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
 function lacking() {
   const failed = s.part.features.filter((f) => !f.off && report?.problems.some((p) => isError(p) && p.id === f.id));
   if (!failed.length) return '';
@@ -2523,14 +2525,39 @@ function lacking() {
   return ` without ${names.length ? `${names.join(', ')} and ` : ''}${last}, which could not be built`;
 }
 
+// Films one full round of everything that moves in the part, seen from where the 3D view looks now.
+async function filmPart(part, onProgress) {
+  const { pieces, mechanism, moments } = await engine.export(part, 'moving');
+  const seconds = moments.at(-1).t;
+  if (!seconds) throw new Error('no piece of it can move');
+  const movie = viewer.movie(pieces, mechanism, moments, { width: 1280, height: 720 });
+  try {
+    return await filmOf(movie.canvas, movie.drawAt, seconds, { fps: 30, onProgress });
+  } finally {
+    movie.dispose();
+  }
+}
+
 async function saveFile(format) {
   const note = $('save-result');
   const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
+  const part = clone(s.part);
+  const button = document.querySelector(`[data-save=${format}]`);
+  let told = 'Preparing the file';
   note.hidden = false;
-  note.textContent = 'Preparing the file';
+  note.textContent = told;
+  // Another file may be saved while a film is made, and what is said about that one stays.
+  const progress = (share) => {
+    if (note.textContent === told) note.textContent = told = `Making the film: ${Math.floor(share * 100)}%`;
+  };
+  if (format === 'film') button.disabled = true;
   try {
-    const data = format === 'json' ? new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }) : await engine.export(s.part, format);
-    const filename = fileName(s.part, format);
+    let data;
+    let extension = format;
+    if (format === 'json') data = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
+    else if (format === 'film') ({ blob: data, extension } = await filmPart(part, progress));
+    else data = await engine.export(part, format);
+    const filename = fileName(part, extension);
     if (globalThis.claude?.use) {
       const downloads = await globalThis.claude.use('downloads');
       if (!downloads) throw new Error('files cannot be saved from this view');
@@ -2540,9 +2567,12 @@ async function saveFile(format) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
-    note.textContent = `Saved ${filename}${without}.`;
+    const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
+    note.textContent = `Saved ${filename}${without}.${other}`;
   } catch (e) {
     note.textContent = e.code === 'declined' ? 'Not saved.' : `Could not save: ${e.message || e.code}.`;
+  } finally {
+    button.disabled = false;
   }
 }
 function openProject(data) {

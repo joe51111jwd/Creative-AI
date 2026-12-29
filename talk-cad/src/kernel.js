@@ -3184,21 +3184,25 @@ export function createKernel(r) {
 
   const stl = () => writeSTL(fileMeshes(shown()));
 
-  // The 3D file in which the pieces move, of the part as it was last built. Each piece is
-  // meshed as modelled, with every joint at 0.
-  function glb(part) {
+  // What a file that shows the movement is made from, of the part as it was last built. Each piece
+  // is meshed as modelled, with every joint at 0.
+  function moving(part) {
     const { rest, placed } = shown();
     // A joint that could not be placed stands still, as in the other files.
     const joints = part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, at: [0, 0, 0], min: 0, max: 0 }));
     const mechanism = mechanismOf({ ...part, joints });
     const shades = shadesOf(part);
-    const list = rest.map(({ group, made }) => ({
+    const pieces = rest.map(({ group, made }) => ({
       name: group,
       color: shades.get(group).color,
       mesh: joinMeshes([{ name: group, list: fileMeshes(made).map((m) => [{ ...m, lines: [] }]) }]),
     }));
-    const moments = roundOf(mechanism, list.map(({ name }) => name));
-    return new Blob([writeGLB(list, mechanism, moments)], { type: 'model/gltf-binary' });
+    return { pieces, mechanism, moments: roundOf(mechanism, pieces.map(({ name }) => name)) };
+  }
+
+  function glb(part) {
+    const { pieces, mechanism, moments } = moving(part);
+    return new Blob([writeGLB(pieces, mechanism, moments)], { type: 'model/gltf-binary' });
   }
 
   // ---------- parts that stick out ----------
@@ -3780,6 +3784,7 @@ export function createKernel(r) {
     step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     glb,
+    moving,
     body: last,
     bodies,
   };

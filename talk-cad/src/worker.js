@@ -85,7 +85,7 @@ onmessage = async ({ data }) => {
     } else if (type === 'export') {
       kernel.build(data.part, { forFile: true });
       if (!kernel.body()) throw new Error('there is nothing to export yet');
-      const write = { step: () => kernel.step(data.part.name), stl: () => kernel.stl(), glb: () => kernel.glb(data.part) }[data.format];
+      const write = { step: () => kernel.step(data.part.name), stl: () => kernel.stl(), glb: () => kernel.glb(data.part), moving: () => kernel.moving(data.part) }[data.format];
       postMessage({ type: 'reply', id, out: write() });
     }
   } catch (err) {

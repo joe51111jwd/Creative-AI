@@ -1993,6 +1993,30 @@ test.slow('turning a hinge meshes nothing again and gives what a fresh kernel gi
   }
 });
 
+test('the mesh says which triangles and edge lines are of which group', () => {
+  const p = part([
+    block(60, 40, 20, { hollow: { t: 2, open: '+Z' } }),
+    block(60, 40, 4, { id: 'lid', group: 'lid', at: [0, 0, 20] }),
+    { ...coil, h: 15, turns: 3, at: [0, 0, 2] },
+  ]);
+  p.joints = [{ id: 'hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 60 }];
+  const out = kernel.build(p);
+  assert.deepEqual(out.problems.filter((x) => x.level === 'error'), []);
+  assert.deepEqual(out.groups.map((g) => g.name), ['', 'lid']);
+  let [triangle, line] = [0, 0];
+  for (const { name, triangles, lines } of out.groups) {
+    assert.deepEqual([triangles[0], lines[0]], [triangle, line], 'each range begins where the last one ends');
+    assert.ok(triangles[1] > 0 && lines[1] > 0);
+    triangle += triangles[1];
+    line += lines[1];
+    const alone = kernel.build({ ...p, features: p.features.filter((f) => (f.group ?? '') === name) });
+    const inBox = (list, i) => [0, 1, 2].every((k) => list[i * 3 + k] > alone.box[0][k] - 0.05 && list[i * 3 + k] < alone.box[1][k] + 0.05);
+    assert.ok(out.triangles.slice(triangles[0] * 3, triangle * 3).every((i) => inBox(out.vertices, i)), `triangles of "${name}"`);
+    for (let i = lines[0]; i < line; i++) assert.ok(inBox(out.lines, i), `edge lines of "${name}"`);
+  }
+  assert.deepEqual([triangle, line], [out.triangles.length / 3, out.lines.length / 3]);
+});
+
 test('a sliding joint moves the kept mesh, the box and the exported body', () => {
   const p = hinged(0);
   Object.assign(p.joints[0], { type: 'slide', axis: '-X', max: 30 });

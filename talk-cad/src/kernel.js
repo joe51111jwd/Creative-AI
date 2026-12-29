@@ -1699,24 +1699,32 @@ export function createKernel(r) {
     }
   }
 
-  // Joins [mesh, turn] pairs into new arrays: the worker gives them away.
-  function joinMeshes(list) {
+  // Joins the [mesh, turn] pairs of each { name, list } into new arrays: the worker gives them away.
+  // `groups` says what is whose: { name, triangles: [start, count], lines: [start, count] },
+  // counted in whole triangles and in points of the edge lines.
+  function joinMeshes(parts) {
+    const list = parts.flatMap((p) => p.list);
     const total = (name) => list.reduce((n, [m]) => n + m[name].length, 0);
     const out = {
       vertices: new Float32Array(total('vertices')),
       normals: new Float32Array(total('normals')),
       triangles: new Uint32Array(total('triangles')),
       lines: new Float32Array(total('lines')),
+      groups: [],
     };
     let [point, corner, line] = [0, 0, 0];
-    for (const [m, turn] of list) {
-      putTurned(m.vertices, out.vertices, point, turn, turn?.shift);
-      putTurned(m.normals, out.normals, point, turn);
-      putTurned(m.lines, out.lines, line, turn, turn?.shift);
-      m.triangles.forEach((i, k) => { out.triangles[corner + k] = i + point / 3; });
-      point += m.vertices.length;
-      corner += m.triangles.length;
-      line += m.lines.length;
+    for (const { name, list } of parts) {
+      const [firstCorner, firstLine] = [corner, line];
+      for (const [m, turn] of list) {
+        putTurned(m.vertices, out.vertices, point, turn, turn?.shift);
+        putTurned(m.normals, out.normals, point, turn);
+        putTurned(m.lines, out.lines, line, turn, turn?.shift);
+        m.triangles.forEach((i, k) => { out.triangles[corner + k] = i + point / 3; });
+        point += m.vertices.length;
+        corner += m.triangles.length;
+        line += m.lines.length;
+      }
+      out.groups.push({ name, triangles: [firstCorner / 3, (corner - firstCorner) / 3], lines: [firstLine / 3, (line - firstLine) / 3] });
     }
     return out;
   }
@@ -2099,8 +2107,7 @@ export function createKernel(r) {
     for (const [, made] of full) {
       if (made.mesh?.key !== meshKey) made.mesh = { key: meshKey, ...meshGroup(made, tolerance, fine) };
     }
-    const meshes = (kind) => full.flatMap(([group, made]) => made.mesh[kind].map((m) => [m, turn.get(group)]));
-    const mesh = joinMeshes([...meshes('body'), ...meshes('springs')]);
+    const mesh = joinMeshes(full.map(([name, made]) => ({ name, list: [...made.mesh.body, ...made.mesh.springs].map((m) => [m, turn.get(name)]) })));
     const box = boxAround(full.map(([group, made]) => movedBoxes(made, turn.get(group), tolerance * 3)));
     let pieces = 0;
     for (const [group, made] of groups) {

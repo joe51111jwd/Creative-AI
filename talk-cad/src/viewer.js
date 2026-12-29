@@ -4,6 +4,8 @@ import { inUnit } from './model.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEWS = { iso: [1, -1.5, 0.95], front: [0, -1, 0], top: [0, -0.0001, 1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], bottom: [0, 0.0001, -1] };
+// The fixed body has the first. The others are light enough for the dark edge lines on them.
+const SHADES = ['#cfd6dc', '#9fc3ea', '#a9d6ab', '#e9dc9c', '#e8b3b0', '#c6b3e6', '#93d3d0'];
 const HOLD = 20000; // how long the view stays the way the person turned it
 
 export function createViewer({ canvas, ruler, labels }) {
@@ -21,10 +23,10 @@ export function createViewer({ canvas, ruler, labels }) {
   controls.enableDamping = false;
   controls.zoomToCursor = true;
 
-  const steel = new T.MeshStandardMaterial({ color: '#cfd6dc', metalness: 0.35, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const steels = SHADES.map((color) => new T.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   const ink = new T.LineBasicMaterial({ color: '#0b1a45' });
   const chalk = new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 });
-  const body = new T.Mesh(new T.BufferGeometry(), steel);
+  const body = new T.Mesh(new T.BufferGeometry(), steels[0]);
   const edges = new T.LineSegments(new T.BufferGeometry(), ink);
   const frame = new T.LineSegments(new T.BufferGeometry(), chalk);
   // Cut open, the front half is left out and the back of each face shows in one flat colour.
@@ -34,6 +36,7 @@ export function createViewer({ canvas, ruler, labels }) {
   body.visible = edges.visible = frame.visible = lining.visible = false;
   scene.add(body, edges, frame, lining);
 
+  const shadeOf = new Map(); // group -> its place in SHADES, also while the group is gone
   let box = null;
   let inside = false;
   let units = 'mm';
@@ -168,7 +171,7 @@ export function createViewer({ canvas, ruler, labels }) {
   // Cuts the model open through its middle, or closes it again.
   function setInside(on) {
     inside = on;
-    steel.clippingPlanes = ink.clippingPlanes = on ? [half] : null;
+    for (const material of [...steels, ink]) material.clippingPlanes = on ? [half] : null;
     placeCut();
     draw();
   }
@@ -178,12 +181,25 @@ export function createViewer({ canvas, ruler, labels }) {
     if (box) half.constant = -(box[0][1] + box[1][1]) / 2;
   }
 
+  // Gives each new group the shade that the fewest groups in view have, and of those the
+  // one that the fewest had before.
+  function pickShades(names) {
+    for (const name of names) {
+      if (shadeOf.has(name)) continue;
+      const uses = SHADES.map(() => 0);
+      for (const [other, i] of shadeOf) uses[i] += names.includes(other) ? 1000 : 1;
+      const others = uses.slice(1);
+      shadeOf.set(name, name ? others.indexOf(Math.min(...others)) + 1 : 0);
+    }
+  }
+
   function show(out, still = false) {
     const had = box;
     body.visible = edges.visible = frame.visible = !out.empty;
     if (out.empty) {
       box = unframed = null;
       heldUntil = 0;
+      shadeOf.clear();
       placeCut();
       tags.forEach((t) => (t.textContent = ''));
       draw();
@@ -192,6 +208,11 @@ export function createViewer({ canvas, ruler, labels }) {
     body.geometry.dispose();
     edges.geometry.dispose();
     body.geometry = lining.geometry = geometry(out);
+    body.material = out.groups ? steels : steels[0];
+    if (out.groups) {
+      pickShades(out.groups.map((g) => g.name));
+      for (const { name, triangles: [start, count] } of out.groups) body.geometry.addGroup(start * 3, count * 3, shadeOf.get(name));
+    }
     edges.geometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(out.lines, 3));
     box = out.box;
     placeCut();

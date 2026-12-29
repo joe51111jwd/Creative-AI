@@ -519,6 +519,7 @@ function showApart(on) {
 function drawLooks() {
   $('inside').setAttribute('aria-pressed', String(viewer.inside));
   $('apart').setAttribute('aria-pressed', String(viewer.apart));
+  $('apart').textContent = viewer.apart ? 'Put together' : 'Take apart';
   $('apart').hidden = viewer.pieces < 2;
 }
 
@@ -541,7 +542,7 @@ const COMMANDS = [
   [{ exec: (words) => insideAsked(words, s.part.name) }, () => showInside(true)],
   [/^close the cut$/, () => showInside(false), () => viewer.inside],
   [/^((take|pull) it apart|show me the pieces)$/, () => showApart(true), () => viewer.pieces > 1],
-  [/^put it (back )?together$/, () => showApart(false), () => viewer.apart],
+  [/^put it (back )?together$/, () => showApart(false), () => viewer.pieces > 1],
   [/^open it( up)?$/, () => swing('max'), hinged],
   [/^close it( up)?$/, () => swing('min'), hinged],
   [/^close it$/, () => showInside(false), () => viewer.inside], // nothing on the part moves, so the cut is meant

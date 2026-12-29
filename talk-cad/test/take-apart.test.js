@@ -41,6 +41,7 @@ async function drawn() {
 
 async function isApart(...names) {
   await pressed(true);
+  assert.equal(await bench.page.locator('#apart').textContent(), 'Put together');
   const pieces = await drawn();
   assert.deepEqual(pieces.map((p) => p.name).sort(), names.sort());
   pieces.forEach((a, i) => pieces.slice(i + 1).forEach((b) => {
@@ -51,6 +52,7 @@ async function isApart(...names) {
 }
 async function isTogether() {
   await pressed(false);
+  assert.equal(await bench.page.locator('#apart').textContent(), 'Take apart');
   assert.deepEqual(await drawn(), []);
   assert.ok(await sizesShown() > 0);
 }

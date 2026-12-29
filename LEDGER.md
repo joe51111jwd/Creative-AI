@@ -1227,3 +1227,20 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: `node --test test/proportion.test.js`, 10 of 10 passed. Pictures in /tmp/t009i1 and /tmp/t009i1b, which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: call it on the cut pictures and send Claude the sure number, then compare the scores of shape-open-case with and without
+
+### Entry 040
+- Date: 2026-12-29 11:50 PST
+- Agent: Claude Code
+- Goal: measure how many full questions can run at once before they slow each other down, T-043a-3 (C-043a, card #1163)
+- What changed:
+  - talk-cad/TRIED.md: one row with the seconds for 1, 2, 3, 4 and 6 at once. No app code changed
+- Decisions (and why):
+  - limit of 6 at once: the first change came 7 % later than alone (2.65 > 2.83 s in the middle), with no errors in 51 calls. 6 is the most that was tried, not a point where it got slow
+  - keep `READY` at 2: a ready process saves about 2.8 s, and `serve.mjs` starts the next one as soon as one is taken. This is worked out from the code, not measured with sentences in quick succession
+- Problems:
+  - the session was interrupted after the first round. Rounds two and three ran later the same day with the same script, going on in the same order of sentences
+  - other work kept the Mac busy (load 17 to 77 before a batch). The sizes were mixed within each round, so it should not favour one
+  - no pictures were sent, and it was one part only
+- Evidence: scripts and all 51 answers' times in /tmp/t043a3.zcFU (`main.mjs`, `start.mjs`, `sum.mjs`, `out.jsonl`), which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: build the limit of 6 into C-043a, and see in a played-again recording whether it holds with pictures

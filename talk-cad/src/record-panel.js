@@ -330,6 +330,10 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     newPart() {
       if (live) noneSeen();
     },
+    // Whether the list of recordings is in the panel now.
+    get listed() {
+      return Boolean(box.querySelector('.sessions'));
+    },
     // Whether the recording has their voice, also with the mic button off.
     get keepsVoice() {
       return Boolean(live?.hasMic);

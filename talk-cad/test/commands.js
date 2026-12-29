@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NO_COLOURS, colourAsked } from '../src/colours.js';
 import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
-import { howToAsked } from '../src/how-to.js';
+import { howToAsked, howToSaid } from '../src/how-to.js';
 import * as model from '../src/model.js';
 import { reachAsked } from '../src/reach.js';
 import { ALL_RIGHT, TO_TRY, sayingsFor } from '../src/sayings.js';
@@ -20,10 +20,11 @@ assert.ok(filming.every(Boolean));
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false }) {
+export function appWith({ part, pieces, inFlight = [], recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false, records = true, listed = !recording }) {
   const called = [];
+  let answer = '';
   const known = {
-    ...model, ...sides, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
+    ...model, ...sides, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, howToSaid: (...asked) => called.push('howToSaid') && howToSaid(...asked), colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     inFlight: () => inFlight,
@@ -32,8 +33,13 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
     viewer: { pieces, out, inside, turn: () => called.push('turn'), turnBy: () => called.push('turnBy'), boxOf: () => [[10, 0, 5], [30, 20, 15]] },
     playedValues: () => ({}),
     fitView: () => called.push('fit'),
-    rec: { mark: () => called.push('mark') },
-    recorder: { on: recording },
+    rec: { mark: () => called.push('mark'), listed },
+    recorder: records ? { on: recording, info: { home: '/me/recordings' } } : null,
+    saving: false,
+    sayAloud: (text) => {
+      called.push('sayAloud');
+      answer = text;
+    },
     mode,
     lit: () => lit,
     mayRetry: retry,
@@ -59,10 +65,16 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
     command?.run(via);
     return called.length > 0 && called.join();
   };
+  // What the page itself answers to the words, or null.
+  const answers = (words) => {
+    answer = null;
+    runs(words);
+    return answer;
+  };
   // The command at the start of a sentence and what is left after it, or null when Claude gets the whole sentence.
   const splits = (words) => {
     const { command, rest } = splitCommand(words);
     return command && [command.words, rest];
   };
-  return { runs, splits, commandIn: (words) => commandIn(words, all, alone), commandAfter, now, listed: sayingsFor(now) };
+  return { runs, answers, splits, commandIn: (words) => commandIn(words, all, alone), commandAfter, now, listed: sayingsFor(now) };
 }

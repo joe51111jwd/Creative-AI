@@ -62,6 +62,16 @@ test('asking where the file is names the last one saved, without Claude', async 
   assert.equal(bench.asked.length + bench.quick.length, 0);
 });
 
+test('asking where the recordings are names their folder, without Claude', async () => {
+  await type('where are my recordings');
+  await says('They are listed on this page under Recordings');
+  assert.ok((await text('#said')).endsWith(`The files are in ${process.env.TALK_CAD_RECORDINGS}.`));
+  await type('how do I stop recording');
+  await says('Nothing is being recorded now.');
+  await bench.page.waitForTimeout(300); // a request would go out after 100 ms
+  assert.equal(bench.asked.length + bench.quick.length, 0);
+});
+
 test('questions about the part still go to Claude', async () => {
   bench.answers.push(LID);
   await type('a box with a lid');

@@ -2076,6 +2076,7 @@ const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() 
 const sayHowTo = (asked) => sayAloud(howToSaid(asked, {
   empty: !hasSteps(s.part), earlier: partsToOpen().length > 0, saved: lastSaved, unit: bareUnit(),
   mode: stage.dataset.mode, live: mode === 'live', get back() { return taping() ? 'Stop and save' : $('stop').textContent; },
+  recordings: recorder && { home: recorder.info.home, on: recorder.on, ending: finishing || saving, listed: rec.listed, only: !building },
   part: s.part, own: ownModel(), pieces: viewer.pieces, apart: viewer.apart, out: viewer.out.length > 0, inside: viewer.inside, plays: Boolean(round), playing: Boolean(player),
 }));
 
@@ -2186,7 +2187,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => centerAsked(words) && words }, movesView(fitView), centersView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   SAYINGS_COMMAND,
-  [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => building || topic === 'mic'], // when only recording, the other buttons are of no use
+  [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => (topic === 'recordings' ? Boolean(recorder) : building || topic === 'mic')], // when only recording, the other buttons are of no use
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
   [{ exec: (words, text) => (ASKS_FIX.test(words) ? text : null) }, checkAfter, meansFix],

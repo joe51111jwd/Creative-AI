@@ -108,6 +108,51 @@ test('every answer is one sentence with buttons that are on the page and words t
   assert.equal(said('where is my file', { empty: true }), 'No file has been saved yet, and there is nothing to save.');
 });
 
+const FIND = [
+  'Where are my recordings?', 'where is my recording', 'where are the recordings saved', 'how do I find my recordings', 'where can I find my last recording', 'how do I watch it back', 'how can I watch the recording',
+  'how do I see the recording', 'how do I play the recording back', 'where do you save the recordings', 'which folder are my recordings saved in', 'where did my recording go',
+];
+const END = ['How do I stop recording?', 'how do I end the recording', 'how can I finish this recording', 'how do I stop recording and save it', 'how do I save the recording', 'where is the stop recording button'];
+
+test('questions about recordings are found, unless the part has one or more is asked', () => {
+  for (const words of [...FIND, ...END]) assert.equal(topic(words), 'recordings', words);
+  for (const words of ['stop recording', 'how do I stop it', 'how do I put the lid back', 'where is the recording light', 'how do I stop the lid', 'how do I watch it', 'can I make a recording stand']) assert.equal(topic(words), null, words);
+  const studio = partWith([body, { ...body, id: 'other', group: 'recording' }]);
+  for (const words of ['where is the recording', 'where did the recording go']) assert.equal(topic(words, studio), null, words);
+});
+
+test('the page says where recordings are and how to end one, also when only recording', () => {
+  const panel = ['../index.html', '../src/record-panel.js', '../src/app.js'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join();
+  for (const building of [true, false]) {
+    const inState = (more) => appWith({ part: block, pieces: 1, building, ...more });
+    const [idle, live, saved, ending] = [{}, { recording: true, mode: 'live' }, { listed: false }, { recording: true, mode: 'live', finishing: true }].map(inState);
+    const buttons = building ? '“Start camera” or “Start talking”' : '“Start recording”';
+    for (const words of FIND) {
+      assert.equal(idle.answers(words), 'They are listed on this page under Recordings: press one to watch it back. The files are in /me/recordings.', words);
+      assert.equal(live.answers(words), 'Say "stop and save" to end this one, then press “Watch it back” to see it, or “All recordings” for the list. The files are in /me/recordings.', words);
+      assert.equal(saved.answers(words), 'Press “Watch it back” to see it, or “All recordings” for the list. The files are in /me/recordings.', words);
+      assert.match(ending.answers(words), /^Once this one is saved, press “Watch it back”/, words);
+    }
+    for (const words of END) {
+      assert.equal(idle.answers(words), `Nothing is being recorded now. To begin, press ${buttons} on the start screen.`, words);
+      assert.equal(live.answers(words), 'Press “Stop and save”, or say "stop and save".', words);
+      assert.equal(ending.answers(words), 'The recording is already ending, and is saved by itself.', words);
+    }
+    for (const app of [idle, live, saved]) {
+      for (const [, button] of [...FIND, ...END].map(app.answers).join().matchAll(/“(.+?)”/g)) assert.match(panel, new RegExp(`[>']${button}['<]`), button);
+    }
+    for (const words of ['stop recording', 'stop and save', 'end the recording']) assert.equal(live.runs(words, 'voice'), 'stopCamera', words);
+  }
+});
+
+test('without the recorder those questions go to Claude, and when only recording the other topics still get no answer', () => {
+  const plain = appWith({ part: block, pieces: 1, records: false });
+  for (const words of [...FIND, ...END]) assert.equal(plain.runs(words), false, words);
+  const only = appWith({ part: block, pieces: 1, building: false });
+  assert.equal(only.answers('how do I undo'), null);
+  assert.match(only.answers('how do I mute it'), /^Press Mic/);
+});
+
 test('where the camera, photo, measure and light buttons are depends on what stands beside the model', () => {
   const said = (words, now) => howToSaid(howToAsked(words, block), { empty: false, earlier: false, mode: 'idle', live: false, back: 'Stop', unit: 'mm', ...now });
   const live = { mode: 'live', live: true };

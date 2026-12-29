@@ -45,6 +45,19 @@ const ASKS_FILE = whole(...[
   `(?:where|how) (?:do|can) ${WHO} find ${FILE}`,
 ].map((way) => `${way}(?: (?:to|in))?${ON_COMPUTER}`));
 
+// "Watch it back" can only be about a recording. Saving one is ending it, as in "stop and save".
+const RECORDING = '(?:(?:the|my|this|that|a|an|all|your) )?(?:(?:last|latest|earlier|old|older|previous|other|saved) )?(?:recording|session recording|recorded session)s?';
+const ASKS_RECORDINGS = whole(
+  `${WHERE}(?:'s| is| are| was| were| did| do| does) ${RECORDING} (?:being |get )?(?:saved?|kept|stored|go|end up)(?: (?:to|in))?${ON_COMPUTER}`,
+  `${WHERE} (?:do|did|have|will) ${WHO} (?:just )?(?:saved?|keep|kept|stored?|put) ${RECORDING}(?: (?:to|in))?${ON_COMPUTER}`,
+);
+const FINDS_RECORDING = whole(
+  `(?:find|see|watch|open|play|view|look at|get to|go to|get) ${RECORDING}(?: back| again)?${ON_COMPUTER}`,
+  `(?:watch|play) ${IT} back`,
+  `watch ${IT} again`,
+);
+const ENDS_RECORDING = whole('(?:stop|end|finish)(?: the| this| my)? recording(?: and save(?: it)?)?', 'save (?:the|this|my) recording');
+
 // The buttons for the camera and photos are in a box on the start screen, and under the picture once there is one.
 // While the example plays or a size is measured neither is on screen, so the way there comes first.
 const VIDEO_BOX = 'in the box “Model from video”';
@@ -101,6 +114,7 @@ function pieceMoved(name, part) {
 // `answer` gets what was asked and how the page is now: whether it is `empty`, has an `earlier` part to open, and the name of the file `saved` last.
 // Those marked `pieces` are about working with the model. Their answers also get the `part`, whether it is their `own` or the example, how many `pieces` are drawn, whether they are spread
 // `apart` or some are lifted `out`, whether the model is cut open (`inside`), and whether it has a movement that `plays` or is `playing` now.
+// `recordings` is there when the page can record: the folder they are in (`home`), whether one is running (`on`) or being saved (`ending`), whether the panel has the list (`listed`), and whether it does not build (`only`).
 // `mode` is what stands beside the model: 'idle' for the start screen, 'playing' for the example, 'talk' for the mic alone, 'live' for the camera, 'photo', or 'measure' while measuring.
 // `back` is the button that leads from there to the start screen, `live` whether the camera is on, also while measuring, and `unit` the one that sizes are shown in.
 const TOPICS = {
@@ -109,6 +123,21 @@ const TOPICS = {
     answer: (_, { empty, saved }) => {
       if (saved) return `${saved} is in your browser's downloads folder, usually Downloads, unless the browser asked you for another place.`;
       return `No file has been saved yet${empty ? ', and there is nothing to save' : `: press Save at the top, or say "${SAVE_WORDS.stl}"`}.`;
+    },
+  },
+  recordings: {
+    asks: (words) => ENDS_RECORDING.test(words) || FINDS_RECORDING.test(words),
+    button: whole('(?:stop|end|finish)(?: the)? recording', 'stop and save', 'all recordings'),
+    answer: (words, { recordings: { home, on, ending, listed, only } }) => {
+      if (ENDS_RECORDING.test(words) || /^(?:stop|end|finish) /.test(words)) {
+        if (ending) return 'The recording is already ending, and is saved by itself.';
+        if (on) return 'Press “Stop and save”, or say "stop and save".';
+        return `Nothing is being recorded now. To begin, press ${only ? '“Start recording”' : '“Start camera” or “Start talking”'} on the start screen.`;
+      }
+      const files = `The files are in ${home}.`;
+      if (listed) return `They are listed on this page under Recordings: press one to watch it back. ${files}`;
+      const after = ending ? 'Once this one is saved, press' : on ? 'Say "stop and save" to end this one, then press' : 'Press';
+      return `${after} “Watch it back” to see it, or “All recordings” for the list. ${files}`;
     },
   },
   print: {
@@ -329,7 +358,7 @@ const TOPICS = {
   },
 };
 
-const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|mic|mike|microphone|camera|webcam|photo|picture|image|unit|name|title|read aloud|voice|sound|light)(?=s?\b)/g;
+const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|recording|mic|mike|microphone|camera|webcam|photo|picture|image|unit|name|title|read aloud|voice|sound|light)(?=s?\b)/g;
 const FILE_NOUNS = new RegExp(`\\b(?:model|part|thing|design|file|download|piece|work|${KINDS})(?=s?\\b)`, 'g');
 const sameName = (name, said) => (name ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim() === said;
 const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.entries(part.params).some(([id, { label }]) => sameName(id, name) || sameName(label, name));
@@ -340,6 +369,7 @@ const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.ent
 export function howToAsked(plain, part, onScreen = true) {
   const named = (words, nouns) => (words.match(nouns) ?? []).some((noun) => isOnPart(noun, part) || isOnPart(`${noun}s`, part));
   if (ASKS_FILE.test(plain)) return named(plain, FILE_NOUNS) ? null : { topic: 'file', words: plain };
+  if (ASKS_RECORDINGS.test(plain)) return named(plain, NOUNS) ? null : { topic: 'recordings', words: plain };
   const [, how] = ASKS_HOW.exec(plain) ?? [];
   const [, where] = ASKS_WHERE.exec(plain) ?? [];
   const [, button] = /^(.+) (?:button|menu)$/.exec(where ?? '') ?? [];

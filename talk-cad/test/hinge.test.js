@@ -1,5 +1,6 @@
 // A part with a hinge opens and closes: by slider, by key and by voice.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { applyLine, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
@@ -552,6 +553,17 @@ test('a slide moves its group along the axis, and a hinge still turns', async ()
   const base = block('base', 40, 20, 5);
   boxIs(build({ id: 'pusher', type: 'slide', group: 'arm', axis: '+X', min: 0, max: 30, now: 30 }, base, top), [[-20, -10, 0], [40, 10, 9]]);
   boxIs(build({ ...lid, now: 90 }, base, top), [[-24, -10, 0], [20, 10, 35]]);
+});
+
+test('the slider of a linkage that cannot go its whole way says where it stops and why', async () => {
+  const engine = JSON.parse(readFileSync(new URL('./linkages/engine.json', import.meta.url), 'utf8'));
+  Object.assign(engine.joints.find((j) => j.id === 'piston_slide'), { min: -10, max: 10 });
+  await bench.page.addInitScript((part) => localStorage.setItem('talk-cad', JSON.stringify({ part })), engine);
+  await bench.page.reload();
+  const told = bench.page.locator('#joints em');
+  await told.waitFor();
+  assert.equal(await told.count(), 1);
+  assert.match(await bench.page.locator('#joints li:has(em)').innerText(), /crank turn[^]*stops at [\d.]+ because "piston_slide" reaches its end/);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { drive, mechanismOf, pointAt } from '../src/linkage.js';
+import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -117,7 +117,8 @@ test('drive_a_whole_turn_is_quick_enough_for_every_frame', () => {
 });
 
 // Three answers of Claude to one sentence each, as they came.
-const said = (name) => mechanismOf(JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8')));
+const partSaid = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
+const said = (name) => mechanismOf(partSaid(name));
 
 test('drive_said_engine_goes_round', () => {
   const model = said('engine');
@@ -136,4 +137,64 @@ test('drive_said_lamp_keeps_its_head_level', () => {
 test('drive_said_gears_turn_against_each_other', () => {
   const gears = said('gears');
   near(drive(gears, still(gears), 'small_turn', 360).values.big_turn, -180);
+});
+
+// The same part with other limits for one joint.
+const limited = (part, id, min, max) => ({ ...part, joints: part.joints.map((j) => (j.id === id ? { ...j, min, max } : j)) });
+// Four bars as a part: the crank pin 70 up and the rocker 40 long, which lock.
+const locking = (max = 360) => {
+  const turn = (group, at, more) => ({ id: `${group}_turn`, group, axis: '-Y', at, min: -720, max: 720, now: 0, ...more });
+  return {
+    params: { top: { value: 40, unit: 'mm' }, wide: { value: 5, unit: 'mm' } },
+    joints: [turn('crank', [0, 0, 0], { min: 0, max }), turn('coupler', [0, 0, 70], { on: 'crank' }), turn('rocker', [100, 0, 0])],
+    ties: [{ id: 'far_pin', groups: ['coupler', 'rocker'], at: [100, 0, 'top'] }],
+  };
+};
+
+test('problems_none_where_everything_goes_its_whole_way', () => {
+  for (const name of ['engine', 'gears', 'lamp']) assert.deepEqual(linkageProblems(partSaid(name)), [], name);
+  assert.deepEqual(linkageProblems({ params: {}, features: [] }), []);
+});
+
+test('problems_name_the_joint_that_reaches_its_end', () => {
+  const problems = linkageProblems(limited(partSaid('engine'), 'piston_slide', -10, 10));
+  assert.equal(problems.length, 1);
+  assert.deepEqual([problems[0].id, problems[0].level], ['crank_turn', 'warning']);
+  assert.match(problems[0].text, /^joint "crank_turn" is allowed -360 to 360 but the linkage stops at [\d.]+ because "piston_slide" reaches its end and stops at -[\d.]+ because "piston_slide"/);
+});
+
+test('problems_tell_where_bars_lock_and_that_place_works_as_a_limit', () => {
+  const problems = linkageProblems(locking());
+  assert.equal(problems.length, 1);
+  const reach = Number(/"crank_turn" is allowed 0 to 360 but the linkage locks at ([\d.]+), where "far_pin"/.exec(problems[0].text)[1]);
+  const four = bars(70, 40);
+  near(reach, drive(four, still(four), 'crank', 360).values.crank, 0.2);
+  assert.deepEqual(linkageProblems(locking(reach)), []);
+});
+
+test('problems_of_a_linkage_that_cannot_be_worked_out_are_one_warning', () => {
+  const engine = partSaid('engine');
+  engine.params.rod_len.value = 10; // shorter than the crank, so its root is of less than nothing
+  const [first, ...more] = linkageProblems(engine);
+  assert.deepEqual([first.level, more], ['warning', []]);
+  assert.match(first.text, /"wrist_pin".*not a finite number/);
+  const gears = partSaid('gears');
+  gears.joints.pop();
+  assert.match(linkageProblems(gears)[0].text, /there is no joint "big_turn"/);
+});
+
+test('problems_of_one_linkage_leave_the_others_out_of_it', () => {
+  const [gears, four] = [partSaid('gears'), locking()];
+  const both = { params: { ...gears.params, ...four.params }, joints: [...gears.joints, ...four.joints], ties: [...gears.ties, ...four.ties] };
+  assert.deepEqual(linkageProblems(both).map((p) => p.id), ['crank_turn']);
+});
+
+test('problems_are_worked_out_again_only_when_joints_ties_or_their_sizes_change', () => {
+  const part = locking();
+  const first = linkageProblems(part);
+  part.joints[0].now = 20;
+  part.params.wide.value = 9; // of no joint or tie
+  assert.equal(linkageProblems(structuredClone(part)), first, 'the very same answer');
+  part.params.top.value = 45;
+  assert.notEqual(linkageProblems(part), first);
 });

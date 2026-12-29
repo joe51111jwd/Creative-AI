@@ -3,6 +3,7 @@
 // A step that never finishes, or takes the worker down, costs the worker: a new
 // one is started and that step is left out until it or one of its sizes changes.
 // What only gives a warning is looked for once the part shows, until something newer comes.
+import { linkageProblems } from './linkage.js';
 import { clone, paramsUsed, scopeOf } from './model.js';
 import { trace } from './trace.js';
 
@@ -172,7 +173,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         const began = performance.now();
         const out = await builder.call({ type: 'build', part, ghosts: job.ghosts }, limit);
         again = false;
-        out.problems.push(...problems);
+        out.problems.push(...problems, ...linkageProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, pieces: out.pieces, problems: out.problems, part: job.part }, job.causes.at(-1));
         onBuilt(out, job.part, job.still, job.theirs);
         if (!next) check(job.part, job.causes.at(-1));

@@ -131,6 +131,7 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #joints label { max-width: 40%; overflow-wrap: anywhere; line-height: 1.2 }
 #joints input { flex: 1; height: 44px; margin: 0; accent-color: #fff; cursor: pointer }
 #joints output { flex: 0 0 44px; text-align: right }
+#joints li:has(em) { flex-wrap: wrap }
 #joints .slide output { flex-basis: 80px; white-space: nowrap }
 #angles { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 10px }
 #angles button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff } #angles button:hover { background: #0b1a45c0 }
@@ -158,7 +159,7 @@ aside details { border-top: 1px solid var(--line) } aside summary { padding: 11p
 #steps li, #notes li { display: flex; align-items: center; gap: 8px; min-height: 44px; flex-wrap: wrap } #steps li span, #notes li span { flex: 1 }
 #steps li.off span { text-decoration: line-through; opacity: .6 }
 #steps button, #notes button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; font-size: 14px }
-#steps em { flex-basis: 100%; font-style: normal; font-size: 14px; color: var(--guess-ink) }
+#steps em, #joints em { flex-basis: 100%; font-style: normal; font-size: 14px; color: var(--guess-ink) }
 #notes li { padding: 4px 0; font-size: 15px }
 
 @media (max-width: 760px) {

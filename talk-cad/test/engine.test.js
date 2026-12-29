@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createEngine } from '../src/engine.js';
 
 // Builds one part. `hangs` tells which steps the worker never finishes.
-async function build(features, hangs) {
+async function build(features, hangs, more) {
   const sent = [];
   globalThis.Worker = class {
     constructor() {
@@ -31,7 +31,7 @@ async function build(features, hangs) {
   };
   let problems;
   const engine = createEngine({ onBuilt: (out) => (problems = out.problems), onChecked() {}, onStatus() {}, limit: 20 });
-  await engine.build({ name: 't', params: { soft: { value: 2, unit: 'mm' } }, features, notes: [] });
+  await engine.build({ name: 't', params: { soft: { value: 2, unit: 'mm' } }, features, notes: [], ...more });
   await engine.checked();
   return { problems, last: sent.at(-1), builds: sent.length };
 }
@@ -52,4 +52,11 @@ test('a step that never finishes without its blend either is left out', async ()
     assert.deepEqual(problems, [{ id: 'stem', level: 'error', text: 'took too long to build, so it was left out' }]);
     assert.deepEqual(last, [ball]);
   }
+});
+
+test('a linkage that cannot go its whole way is in the report', async () => {
+  const gear = (group, max) => ({ id: `${group}_turn`, group, axis: '+Z', at: [0, 0, 0], min: 0, max, now: 0 });
+  const { problems } = await build([ball], () => false, { joints: [gear('small', 360), gear('big', 90)], ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: 0.5 }] });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].text, /"small_turn" is allowed 0 to 360 but the linkage stops at 180.* because "big_turn" reaches its end/);
 });

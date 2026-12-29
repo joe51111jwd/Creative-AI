@@ -176,7 +176,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
   }
 
   // Kept in place while the same joints are there, so a drag is never cut short.
-  function drawJoints(joints, units, shades) {
+  function drawJoints(joints, problems, units, shades) {
     const list = $('joints');
     list.hidden = !joints.length;
     if (joints.map((j) => j.id).join() !== [...list.children].map((row) => row.dataset.joint).join()) list.replaceChildren(...joints.map(jointRow));
@@ -188,6 +188,8 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
       Object.assign(input, { min: j.min, max: j.max, step: jointStep(j), value: j.now });
       out.textContent = slides ? inUnit(j.now, units) : `${Math.round(j.now)}°`;
       input.setAttribute('aria-valuetext', slides ? out.textContent : `${Math.round(j.now)} degrees`);
+      while (out.nextSibling) out.nextSibling.remove();
+      list.children[i].append(...problems.filter((p) => p.id === j.id).map((p) => el('em', { textContent: p.text })));
     });
   }
 
@@ -223,7 +225,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
     last = what;
     const { part, units, problems = [], asked = [] } = what;
     const shades = shadesShown(part);
-    drawJoints(workingJoints(part), units, shades);
+    drawJoints(workingJoints(part), problems, units, shades);
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems, shades);

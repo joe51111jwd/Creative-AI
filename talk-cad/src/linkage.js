@@ -8,7 +8,7 @@
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
 
-import { evaluate, scopeOf } from './model.js';
+import { evaluate, paramsUsed, scopeOf } from './model.js';
 
 const RAD = Math.PI / 180;
 const NEAR = 1e-6; // of the size of the mechanism: closer than this counts as together
@@ -149,4 +149,81 @@ export function drive(mechanism, values, id, to) {
     step /= 2;
   }
   return { values: now, stuck: null };
+}
+
+// ---------- what cannot move ----------
+
+const SLACK = 0.05; // mm or degrees past its end that a tied joint may go here, as limits are often rounded
+
+const names = (list) => list.map((x) => `"${x.id}"`).join(', ');
+
+// The joints and ties of a part that depend on each other, as [{ joints, ties }].
+function linkagesOf(part) {
+  const joints = part.joints ?? [];
+  let found = [];
+  for (const tie of part.ties) {
+    const tied = tie.joints ? joints.filter((j) => tie.joints.includes(j.id)) : tie.groups.flatMap((g) => chainOf(joints, g));
+    const one = { joints: new Set(tied), ties: [tie] };
+    const apart = [];
+    for (const other of found) {
+      if (tied.some((j) => other.joints.has(j))) {
+        other.joints.forEach((j) => one.joints.add(j));
+        one.ties.unshift(...other.ties);
+      } else apart.push(other);
+    }
+    found = [...apart, one];
+  }
+  return found.map((one) => ({ ...one, joints: joints.filter((j) => one.joints.has(j)) })).filter((one) => one.joints.length);
+}
+
+// The joints that a person or a motor would move: those that no tie moves, or else the first one.
+function driversOf({ joints, ties }) {
+  const moved = (j) => ties.some((t) => (t.joints ? t.joints[1] === j.id : t.groups.includes(j.group)));
+  const free = joints.filter((j) => !moved(j));
+  return free.length ? free : joints.slice(0, 1);
+}
+
+// Why a linkage cannot take the joint `id` all its way, or null when it can.
+function shortfall({ joints, ties }, id) {
+  const own = joints.find((j) => j.id === id);
+  const loose = { ties, joints: joints.map((j) => (j === own ? j : { ...j, min: j.min - SLACK, max: j.max + SLACK })) };
+  const start = Object.fromEntries(joints.map((j) => [j.id, 0]));
+  const stops = [own.max, own.min].filter((end, i) => (i ? end < 0 : end > 0)).flatMap((end) => {
+    const { values, stuck } = drive(loose, start, id, end);
+    return stuck ? [{ stuck, reach: Math.trunc(values[id] * 10) / 10 || 0 }] : []; // cut off, so that it can be used as a limit
+  });
+  if (!stops.length) return null;
+  const pins = ties.filter((t) => t.groups);
+  const told = stops.map(({ stuck, reach }) => (stuck === id
+    ? `locks at ${reach}, where ${names(pins.length ? pins : ties)} cannot stay together`
+    : `stops at ${reach} because "${stuck}" reaches its end`));
+  const widen = stops.some((s) => s.stuck !== id) ? 'Widen that limit, correct' : 'Correct';
+  return `joint "${id}" is allowed ${own.min} to ${own.max} but the linkage ${told.join(' and ')}. ${widen} the tie or a length, or set the limits of "${id}" to what it reaches`;
+}
+
+function problemsOf(part, { joints, ties }) {
+  try {
+    const lost = ties.flatMap((t) => t.joints ?? []).find((id) => !joints.some((j) => j.id === id));
+    if (lost) throw new Error(`there is no joint "${lost}"`);
+    const mechanism = mechanismOf({ ...part, joints, ties });
+    return driversOf(mechanism).flatMap(({ id }) => {
+      const text = shortfall(mechanism, id);
+      return text ? [{ id, level: 'warning', text }] : [];
+    });
+  } catch (err) {
+    return [{ id: joints[0].id, level: 'warning', text: `how ${names(ties)} moves the joints cannot be worked out: ${err.message}` }];
+  }
+}
+
+let last = { key: null, problems: [] };
+
+// What to say in the build report about linkages that cannot move as far as their joints allow.
+// Where the joints stand makes no difference, so moving one gives the last answer again.
+export function linkageProblems(part) {
+  if (!part.ties?.length) return [];
+  const joints = part.joints?.map(({ now, ...joint }) => joint);
+  const sizes = [...(joints ?? []), ...part.ties].flatMap((x) => [...paramsUsed(x, part)]);
+  const key = JSON.stringify([joints, part.ties, [...new Set(sizes)].map((name) => [name, part.params[name].value, part.params[name].unit])]);
+  if (key !== last.key) last = { key, problems: linkagesOf(part).flatMap((one) => problemsOf(part, one)) };
+  return last.problems;
 }

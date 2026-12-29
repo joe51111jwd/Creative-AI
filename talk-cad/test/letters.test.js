@@ -477,3 +477,80 @@ test('letters beside a narrow plate are named, for one copy and for a text besid
   assert.deepEqual(said(slab(80, 30), cut({ at: [[0, 0, 5], [37, 0, 5]] })), [['words', missing('"B"', false)]]);
   assert.deepEqual(said(slab(80, 30), cut({ shape: { kind: 'circle', d: 5, also: [{ kind: 'text', text: 'A', h: 5, c: [60, 0] }] } })), [['words', missing('"A"', false)]]);
 });
+
+const tub = { id: 'tub', type: 'extrude', depth: 40, shape: { kind: 'rect', w: 120, h: 50 }, round: 3, hollow: { t: 2, open: ['-Z'] } };
+const brand = (more, text = 'BRAND 80') => ({ id: 'brand', type: 'extrude', axis: '-Y', at: [0, -25, 20], depth: 0.4, shape: { kind: 'text', text, h: 5 }, ...more });
+const isValid = () => new (getOC().BRepCheck_Analyzer)(kernel.body().wrapped, true).IsValid();
+/** How often the whole body is joined with something or cut while `run` runs. */
+const joins = (run) => {
+  const oc = getOC();
+  const names = ['BRepAlgoAPI_Fuse', 'BRepAlgoAPI_Cut'];
+  const own = names.map((name) => oc[name]);
+  let count = 0;
+  names.forEach((name, i) => {
+    oc[name] = new Proxy(own[i], { construct: (Maker, args) => (count++, new Maker(...args)) });
+  });
+  try {
+    run();
+  } finally {
+    names.forEach((name, i) => { oc[name] = own[i]; });
+  }
+  return count;
+};
+
+test('a name on a flat side of a hollow, rounded box only changes that side', () => {
+  const ink = inkOf('BRAND 80', 5);
+  const plain = build(tub).volume;
+  const ways = [
+    [brand(), 0.4], // from the side outwards
+    [brand({ axis: '+Y', at: [0, 25, 20] }), 0.4],
+    [brand({ axis: '+Z', at: [0, 0, 40] }), 0.4],
+    [brand({ at: [0, -24.5, 20], depth: 1 }), 0.5], // from inside the wall
+    [brand({ op: 'cut', axis: '+Y' }), -0.4],
+    [brand({ op: 'cut', at: [0, -24.5, 20], depth: 3 }), -0.5], // from inside the wall and on through the air
+    [brand({ at: [[0, -25, 13], [0, -25, 27]] }), 0.8], // two lines
+  ];
+  for (const [text, deep] of ways) {
+    let volume;
+    build(tub);
+    assert.equal(joins(() => { ({ volume } = build(tub, text)); }), 0, JSON.stringify(text));
+    near(volume - plain, ink * deep);
+    assert.equal(kernel.body().solids.length, 1);
+    assert.ok(isValid(), JSON.stringify(text));
+  }
+  // What comes after it finds a body like any other.
+  const after = build(tub, brand(), { id: 'slot', type: 'extrude', op: 'cut', axis: '+Y', at: [0, -30, 20], depth: 10, shape: { kind: 'rect', w: 60, h: 10 } });
+  near(after.volume, plain - 60 * 10 * 2);
+  assert.ok(isValid());
+});
+
+test('a name that does not stay on one flat side is joined to the whole body as before', () => {
+  const plain = build(tub).volume;
+  const joined = (body, text) => {
+    kernel.build(part(body));
+    let out;
+    assert.ok(joins(() => { out = kernel.build(part([...body, text])); }) > 0, JSON.stringify(text));
+    assert.ok(isValid());
+    return out.volume;
+  };
+  // Over the edge at the top, right through the wall, and over a hole.
+  near(joined([tub], brand({ at: [0, -25, 38] })) - plain, inkOf('BRAND 80', 5) * 0.4);
+  near(plain - joined([tub], brand({ op: 'cut', axis: '+Y', at: [0, -25, 20], depth: 5 }, 'IT')), inkOf('IT', 5) * 2);
+  const peep = { id: 'peep', type: 'hole', axis: '+Y', at: [0, -25, 20], d: 4, depth: 5 };
+  joined([tub, peep], brand({}, 'I'));
+});
+
+test('a name that floats in front of the side is told of, also next to one that is cut in', () => {
+  const cut = (id, text, at) => brand({ id, op: 'cut', axis: '+Y', at }, text);
+  const floats = cut('model', 'MODEL', [0, -26, 12]);
+  const sits = cut('brand', 'BRAND', [0, -25, 28]);
+  const want = build(tub).volume - inkOf('BRAND', 5) * 0.4;
+  for (const steps of [[floats, sits], [sits, floats]]) {
+    const { problems, volume } = kernel.build(part([tub, ...steps]));
+    assert.deepEqual(problems.map(({ id, level, text }) => [id, level, text]), [['model', 'error', 'it removes nothing: it does not touch the solid']]);
+    near(volume, want);
+  }
+  // Two that are both cut in still go in together.
+  build(tub);
+  assert.equal(joins(() => build(tub, cut('model', 'MODEL', [0, -25, 12]), sits)), 0);
+});

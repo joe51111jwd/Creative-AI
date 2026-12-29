@@ -2365,11 +2365,20 @@ function dropAhead() {
   takeOutStandIns(stand);
 }
 
+// The part without what the quick answers for the words that wait have put in, or null when nothing of that is on top.
+const withoutAhead = () => (ahead?.before && past.at(-1) === ahead.before && ahead.from ? withoutChange(s.part, ahead.from, ahead.to) : null);
+
+// The report on the part without that, as a stand-in is no fault of the answer that is still being worked in. Null when it cannot be built.
+async function ownReport() {
+  const bare = withoutAhead();
+  return bare ? engine.problemsOf(bare).then((problems) => ({ ...report, problems }), () => null) : report;
+}
+
 // Makes a change of an earlier answer as if the words that wait had no stand-in yet, and puts that on top again.
 // So each keeps an undo step of its own, and neither undoes the other. Not once they changed the part by hand since.
 function beneath(change) {
   const early = ahead;
-  const bare = early?.before && past.at(-1) === early.before && early.from ? withoutChange(s.part, early.from, early.to) : null;
+  const bare = withoutAhead();
   if (!bare) return change();
   past.pop();
   s.part = bare;
@@ -2502,8 +2511,11 @@ async function ask(task, unprompted = false, beside = false) {
     turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
   };
-  if (beside) aside.push(mine);
-  else turn = mine;
+  if (beside) {
+    const stands = [turn?.stand, ahead?.stand].flatMap(standInsOf);
+    mine.stoodIn = new Set(mine.part.features.map((f) => f.id).filter((id) => stands.some((stand) => isStandIn(stand.id, id))));
+    aside.push(mine);
+  } else turn = mine;
   const gone = () => !going(mine);
   if (ahead && said.length && task !== 'words') takeAhead(mine);
   if (task === 'words') {
@@ -2637,7 +2649,7 @@ async function ask(task, unprompted = false, beside = false) {
       mine.settling = false;
       if (mine !== turn) return;
     }
-    const kept = keepEarlier(mine);
+    const kept = await keepEarlier(mine);
     if (kept) await engine.settled();
     if (mine !== turn) return;
     if (!kept) mine.showAsk();
@@ -2991,7 +3003,12 @@ async function repair(mine) {
   mine.errors.unshift(...unmended.errors);
   const { first, last } = unmended;
   unmended = nothingLeft();
-  const bad = report?.problems?.filter((p) => !p.meets && (p.id === null || mine.touched.has(p.id))) ?? []; // pieces that meet wait for the next request
+  const badIn = (made) => made?.problems?.filter((p) => !p.meets && (p.id === null || mine.touched.has(p.id))) ?? []; // pieces that meet wait for the next request
+  let bad = badIn(report);
+  if (bad.length && withoutAhead()) {
+    bad = badIn(await ownReport());
+    if (mine !== turn) return;
+  }
   if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
   mine.since = first;
   if (!mine.before && last && past.at(-1) === last) mine.before = last; // nothing changed since, so this still belongs to that answer
@@ -3006,7 +3023,7 @@ async function repair(mine) {
   mine.repairing = true;
   sendWaiting();
   try {
-    await send({ task: 'repair', effort: 'medium', mine, causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
+    await send({ task: 'repair', effort: 'medium', mine, part: withoutAhead() ?? s.part, talk: s.talk.filter((t) => !t.fresh), causes: [mine.event].filter(Boolean), seen: { ...report, problems } });
   } catch {
     /* whatever it changed before it failed stays */
   } finally {
@@ -3147,10 +3164,12 @@ const everyWarning = (mine) => (mendsDesign(mine) ? engine.lookedOver() : engine
 // Nobody asked for what a check changes, so one that leaves the part worse than it was is taken
 // back, with its undo point. Not when the person changed the part meanwhile, or had words in
 // the same request: that would be lost.
-function keepEarlier(mine) {
+async function keepEarlier(mine) {
   const every = mendsDesign(mine);
   if (!onlyChecked(mine) || !gotWorse(mine.report, report, every)) return false;
-  why = trace('kept', { before: faults(mine.report, every), after: faults(report, every) }, mine.first) ?? why;
+  const own = await ownReport();
+  if (mine !== turn || !onlyChecked(mine) || !gotWorse(mine.report, own, every)) return false;
+  why = trace('kept', { before: faults(mine.report, every), after: faults(own, every) }, mine.first) ?? why;
   beneath(() => takeBack(mine.before, mine, 'I kept the earlier model, the new one did not hold together.'));
   return true;
 }
@@ -3273,6 +3292,7 @@ function needsRemoved({ feature, joint, tie, motion }, mine) {
 // A name they typed stays however long ago that was, unless what they said since asks for another.
 function asTheyLeftIt(line, mine) {
   if (typeof line.rename === 'string' && s.part.named && !(mine.naming && s.part.name === mine.part.name)) return null;
+  if (mine.stoodIn?.has(line.feature?.id ?? line.remove)) return null; // it saw only the stand-in, which is not its to mend
   if (mine.removed.has(line.feature?.id) || (mine.emptied.size && needsRemoved(line, mine))) return null;
   const tie = mine.flipped.has(line.tie?.id) && s.part.ties?.find((t) => t.id === line.tie.id);
   if (tie && String(tie.joints) === String(line.tie.joints)) return { ...line, tie: { ...line.tie, ratio: tie.ratio } };

@@ -274,6 +274,12 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     },
     // What onBuilt() gets, for a part that is not to be shown.
     unseen: (part) => makeFile({ type: 'build', part: clone(without(part).part), ghosts: [] }),
+    // All that onBuilt() and the check would say about such a part.
+    async problemsOf(part) {
+      const { part: known, problems } = without(part);
+      const out = await makeFile({ type: 'build', part: clone(known), ghosts: [], whole: true });
+      return [...out.problems, ...problems, ...linkageProblems(part)];
+    },
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
   };
 }

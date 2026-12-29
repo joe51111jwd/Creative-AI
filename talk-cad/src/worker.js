@@ -89,7 +89,7 @@ onmessage = async ({ data }) => {
     if (type === 'build') {
       stop?.(); // before the first step is named, as the page takes that for the call it waits for
       const onStep = (step) => postMessage({ type: 'step', id: step });
-      const out = kernel.build(data.part, { ghosts: data.ghosts, later: true, singly: data.singly, onStep, onRow: () => onStep(null) });
+      const out = kernel.build(data.part, { ghosts: data.ghosts, later: !data.whole, singly: data.singly, onStep, onRow: () => onStep(null) });
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
     } else if (type === 'check' || type === 'touch') {

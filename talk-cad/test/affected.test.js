@@ -16,11 +16,19 @@ test('a change to the page leaves the CAD engine tests out', () => {
   assert.ok(!affected(['src/camera.js'], project).includes('test/kernel.test.js'));
 });
 
-test('page tests are never among them, and notes need none', () => {
+test('page tests are never among them', () => {
   assert.ok(every.length > 5);
   for (const file of ['test/live.test.js', 'test/update.test.js']) assert.ok(!every.includes(file), file);
   assert.deepEqual(affected(['test/live.test.js'], project), []);
-  assert.deepEqual(affected(['README.md'], project), []);
+});
+
+test('a change to a note runs the tests that read it, and no others', () => {
+  for (const file of ['README.md', 'RECORDINGS.md']) {
+    const tests = affected([file], project);
+    assert.ok(tests.includes('test/readme.test.js'), file);
+    assert.ok(!tests.includes('test/kernel.test.js'), file);
+  }
+  assert.deepEqual(affected(['docs/unread.md'], project), []);
 });
 
 test('everything runs when it is not clear what a change touches', () => {

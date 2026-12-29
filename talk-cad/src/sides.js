@@ -20,7 +20,8 @@ export const FACES = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 // The sides whose pictures are remembered by name. The inside is no side to turn the model to.
 export const REMEMBERED = [...FACES, 'inside'];
 
-const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').trim();
+// "The left-hand side" is the left side. A hand without "side" after it is only a hand.
+const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').replace(/\b(left|right) hand (?=sides?\b)/g, '$1 ').trim();
 const THE = '(?:the|our|my|its|your)';
 const OPENING = '^(?:(?:oh|ok|okay|also|and|so|now|well|um|uh) )*';
 const SHOWN = Object.entries(WORDS).map(([id, words]) => [

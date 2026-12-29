@@ -108,6 +108,22 @@ test('our, my, its and your count like the', () => {
   ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
 });
 
+test('the left-hand side is the left side, but a hand is no side', () => {
+  for (const side of ['left', 'right']) {
+    for (const name of [`${side} hand side`, `${side}-hand side`]) {
+      for (const lead of ['this is the', "here's the", 'here is the']) {
+        check([[`${lead} ${name}`, side]]);
+        assert.deepEqual(sidesMentioned(`${lead} ${name}`), [side], `${lead} ${name}`);
+      }
+      assert.deepEqual(sidesMentioned(`The ${name} is too flat`), [side], name);
+    }
+  }
+  for (const sentence of ['in my left hand', 'I hold it in the right hand', 'the left hand hole', 'Right']) {
+    check([[sentence, null]]);
+    assert.deepEqual(sidesMentioned(sentence), [], sentence);
+  }
+});
+
 test('the inside counts as a side, but not as a place', () => {
   check([
     ['this is the inside', 'inside'],

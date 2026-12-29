@@ -399,6 +399,7 @@ const panel = createPanel({
   onGrab: takeOver,
   onTurn: turnJoint,
   onStop: (id) => stopThere([id]),
+  onFix: () => ask('check'),
   onRest: settleTurn,
 });
 
@@ -3508,6 +3509,7 @@ function dropAside(which = aside) {
     mine.stop.abort();
     mine.free?.();
   }
+  drawFix();
 }
 
 // A step that went along with its body to another group stays there, or it would change the piece it has left.
@@ -4047,8 +4049,12 @@ function showName() {
 
 function drawUndo() {
   $('undo').disabled = !past.length && !canCancel();
+  drawFix();
   drawSayings();
 }
+
+// One check at a time, also when it waits its turn or goes on beside words.
+const drawFix = () => ($('fix').disabled = checkWanted || [turn, ...aside].some(isCheck));
 
 // The part as a recording saves it. How far a joint is turned is only a way to look at it.
 const asFiled = (part) => JSON.stringify({ ...part, joints: part.joints?.map(({ now: _, ...joint }) => joint) });
@@ -4097,7 +4103,7 @@ function draw() {
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
   const marks = picked?.by === stepsAndSizes() ? picked : undefined;
-  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: marks?.sizes, plain: marks?.id ? plainRows(marks) : [], designed: s.invented });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, faults: report?.faults, asked: askHidden() ? [] : s.ask.params, picked: marks?.sizes, plain: marks?.id ? plainRows(marks) : [], designed: s.invented, fixable: Boolean(claude) && building && !s.example });
   if (player) panel.pose(playedValues());
   const open = s.invented ? [] : openGuesses(s.part);
   $('save-note').hidden = !open.length;
@@ -4531,8 +4537,7 @@ const rec = recorder && createRecordPanel({
     if (!on) notSaved();
     $('idle-note').textContent = '';
     layOut();
-    drawStartNote();
-    drawSayings();
+    draw();
   },
   async onDevice(id, again) {
     store.set(`${STORE}-device`, id);

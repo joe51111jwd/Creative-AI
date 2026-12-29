@@ -31,7 +31,7 @@ const faultText = ({ overlap, loose }, units) => (overlap
 
 // `unit()` is the unit the person picked, or null to show each size as it was given.
 // `shade(group)` is the one the 3D view draws a group in, if it has drawn it.
-export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onStop, onRest }) {
+export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, onFocus, onPoint, onHide, onRemove, onForget, onGrab, onTurn, onStop, onFix, onRest }) {
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
@@ -301,10 +301,10 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
   // `units` is the unit the page is using, also while the person has not picked one. `designed` is for a
   // part made from words alone: there is nothing real to guess at, so Claude has chosen those sizes.
   // `picked` are the sizes of the step that was clicked on in the model, and `plain` its numbers without a name.
-  // `faults` are the problems of whole pieces.
+  // `faults` are the problems of whole pieces, and `fixable` is whether Claude can be asked to mend them.
   function draw(what) {
     last = what;
-    const { part, units, faults = [], asked = [], picked = [], plain = [], designed = false } = what;
+    const { part, units, faults = [], asked = [], picked = [], plain = [], designed = false, fixable = false } = what;
     const all = what.problems ?? [];
     const problems = all.filter((p) => !p.meets); // pieces that meet are told beside the joint only
     const shades = shadesShown(part);
@@ -312,6 +312,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     const shown = new Set(part.features.filter((f) => !f.off).map((f) => f.group ?? ''));
     const wrong = faults.filter(({ overlap, loose }) => (overlap?.groups ?? [loose.group]).every((group) => shown.has(group)));
     drawFaults(wrong.map((fault) => faultText(fault, units)));
+    $('fix').hidden = !fixable || !wrong.length;
     const bad = wrong.length + part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems, shades);
@@ -327,6 +328,7 @@ export function createPanel({ unit, shade, onSize, onPlain, onConflict, onKeep, 
     $('notes-box').hidden = !part.notes.length;
     $('size-names').replaceChildren(...order.filter((name) => isLength(part.params[name])).map((name) => el('option', { value: part.params[name].label })));
   }
+  $('fix').onclick = () => onFix();
   // The box they leave shows its size again.
   $('sizes').addEventListener('focusout', () => setTimeout(() => draw(last)));
 

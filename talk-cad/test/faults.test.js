@@ -1,6 +1,6 @@
 // Pieces that run into each other or hang loose are told above the steps, in plain words.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, size, test, until } from './page.js';
+import { bench, dimsAre, gate, idle, openPage, size, test, until, wait } from './page.js';
 
 openPage();
 
@@ -51,6 +51,63 @@ test('a hidden piece runs into nothing', async () => {
   await bench.page.click('#steps-box summary');
   await bench.page.locator('#steps li[data-step="roll"]').getByRole('button', { name: 'Hide' }).click();
   await told(0);
+});
+
+const fix = () => bench.page.locator('#fix');
+const lone = [{ say: 'A block.' }, { feature: base }];
+const slab = (x) => ({ feature: block('slab', [x, 0, 0], { group: 'slab' }) });
+const nothing = [{ say: 'I see nothing to mend.' }];
+const SLAB = 'The slab and the fixed body run into each other by about 10 mm.';
+const checks = () => bench.asked.filter((a) => /They asked you to check the design/.test(a.prompt));
+
+test('Fix it stands under the lines of a part made from words, and has one check mend it', async () => {
+  await bench.page.click('#new');
+  await until(() => !document.querySelector('#steps li'));
+  assert.equal(await fix().isVisible(), false);
+  bench.answers = [lone, [{ say: 'Two pieces.' }, { feature: base }, slab(30), { wait: 800 }], nothing, nothing]; // the last two are the repair and the check that come by themselves
+  await bench.page.fill('#words', 'Make me two blocks.');
+  await bench.page.press('#words', 'Enter');
+  await told(1, SLAB);
+  for (let i = 0; i < 180 && !checks().length; i++) await wait(50);
+  assert.equal(checks().length, 1);
+  await idle();
+  await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
+  assert.equal(await bench.page.locator('#compare').isVisible(), false);
+  const held = gate();
+  bench.answers = [[{ wait: held.opened }, { say: 'I moved the slab away.' }, slab(60)]];
+  await fix().click();
+  await until(() => document.querySelector('#fix').disabled);
+  held.open();
+  await told(0);
+  await until(() => document.querySelector('#fix').hidden);
+  await idle();
+  assert.equal(checks().length, 2);
+  assert.match(checks()[1].prompt, /"slab" and the fixed body run through each other by about 10 mm/);
+});
+
+test('undo takes back what it mended, and the button returns', async () => {
+  await bench.page.click('#undo');
+  await told(1, SLAB);
+  assert.equal(await fix().isVisible(), true);
+  assert.equal(await fix().isEnabled(), true);
+});
+
+test('the button keeps the focus while the lines change', async () => {
+  await fix().focus();
+  await bench.page.evaluate(() => document.querySelector('#units').click());
+  await until(() => / in\.$/.test(document.querySelector('#faults li')?.textContent));
+  assert.equal(await bench.page.evaluate(() => document.activeElement.id), 'fix');
+});
+
+test('it is not there while only recording', async () => {
+  const only = (on) => bench.page.evaluate((want) => {
+    const box = document.querySelector('#record input[type=checkbox]');
+    if (box.checked !== want) box.click();
+  }, on);
+  await only(true);
+  await until(() => document.querySelector('#fix').hidden);
+  await only(false);
+  await until(() => !document.querySelector('#fix').hidden);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors, []));

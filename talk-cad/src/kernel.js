@@ -2877,15 +2877,7 @@ export function createKernel(r) {
     let less = null;
     const out = soft.map((one, i) => {
       try {
-        const make = (solid) => thinOne(solid, one.from ?? sharp[i], points(f.at, num)[i], f, num);
-        let made;
-        try {
-          made = make(one);
-        } catch (err) {
-          if (!one.some) throw err;
-          made = make({ solid: one.from, used: 0 }); // rounded on some edges only, it is worth more hollow
-          made.less = `its edges were left sharp: ${reason(err)}`;
-        }
+        const made = thinOne(one, one.from ?? sharp[i], points(f.at, num)[i], f, num);
         less ??= made.less;
         return made;
       } catch (err) {
@@ -2944,20 +2936,43 @@ export function createKernel(r) {
     }
   }
 
+  const lessRound = (used, asked, t) => `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm`;
+
   // Gives the hollow solid as `made`, what it was before as `whole`, and in `less`
-  // what to report when the wall made its rounding smaller.
-  function thinOne({ solid: s, used }, sharp, at, f, num) {
+  // what to report when the wall made its rounding smaller or left its edges sharp.
+  function thinOne(soft, sharp, at, f, num) {
     const across = sidesAcross(f, num);
-    if (across.length) {
-      const ways = across.map((side) => nameOf(axisOf(side)));
-      if (ways.some((way) => ways.includes(`${way[0] === '+' ? '-' : '+'}${way[1]}`))) throw new Error('a turned body cannot be open on two opposite sides of its axis');
-      const ends = [f.hollow.open ?? '+Z'].flat().filter((side) => !across.includes(side));
-      const { whole, made, less } = thinOne({ solid: s, used }, sharp, at, { ...f, hollow: { ...f.hollow, open: ends } }, num);
-      return { whole: withoutHalves(whole, across, at), made: withoutHalves(made, across, at), less };
-    }
+    const ways = across.map((side) => nameOf(axisOf(side)));
+    if (ways.some((way) => ways.includes(`${way[0] === '+' ? '-' : '+'}${way[1]}`))) throw new Error('a turned body cannot be open on two opposite sides of its axis');
+    const ends = [f.hollow.open ?? '+Z'].flat().filter((side) => !across.includes(side));
+    const step = across.length ? { ...f, hollow: { ...f.hollow, open: ends } } : f;
+    const halved = (one) => (across.length ? { ...one, whole: withoutHalves(one.whole, across, at), made: withoutHalves(one.made, across, at) } : one);
     // Whether the wall fits is far quicker to tell without the rounding.
-    const plain = carve(sharp, f, at, num);
-    if (s === sharp) return { whole: plain.whole ?? s, made: plain.out };
+    const plain = carve(sharp, step, at, num);
+    const bare = () => halved({ whole: plain.whole ?? sharp, made: plain.out });
+    if (soft.solid === sharp) return bare();
+    try {
+      return halved(thinSoft(soft, sharp, at, plain, step, num));
+    } catch (err) {
+      const t = num(f.hollow.t);
+      if (!soft.some && soft.used > t) {
+        try {
+          const [again] = soften([sharp], { ...f, at, round: { ...(typeof f.round === 'object' && f.round), r: t } }, num, () => {});
+          if (again.used) {
+            const from = again.from ?? sharp;
+            const made = halved(thinSoft(again, from, at, from === sharp ? plain : carve(from, step, at, num), step, num));
+            return { ...made, less: again.some ? again.less : lessRound(again.used, soft.used, t) };
+          }
+        } catch {
+          // it is worth more hollow than rounded
+        }
+      }
+      return { ...bare(), less: `its edges were left sharp: ${reason(err)}` };
+    }
+  }
+
+  // Hollows a rounded solid. `plain` is what carve() made of the unrounded one.
+  function thinSoft({ solid: s, used }, sharp, at, plain, f, num) {
     const t = num(f.hollow.t);
     const fits = (made) => sound(made) && r.measureVolume(made) < r.measureVolume(s) - 1e-6;
     // Rounded edges cannot shrink by their radius or more, but then the space
@@ -2979,7 +2994,7 @@ export function createKernel(r) {
     }
     const rounded = thinRounded(s, sharp, at, plain, used, f, num);
     if (rounded.used === used) return rounded;
-    return { ...rounded, less: `rounded by ${+rounded.used.toFixed(3)} mm, because ${+used.toFixed(3)} mm does not fit with a wall of ${+t.toFixed(3)} mm` };
+    return { ...rounded, less: lessRound(rounded.used, used, t) };
   }
 
   // The sides that "rot" turns into the named ones, or null when it turns them askew.

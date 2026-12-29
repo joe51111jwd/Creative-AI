@@ -1586,6 +1586,45 @@ for (const [name, [f, most]] of Object.entries(softBodies)) {
   });
 }
 
+// Open on an upright side that runs smoothly into rounded corners, where no wall fits the whole rounding.
+const softHousing = (w, h, r, round, open) => ({ id: 'body', type: 'extrude', axis: '+Z', depth: 60, shape: { kind: 'rect', w, h, r }, round: { r: round }, hollow: { t: 2, open } });
+for (const [w, h, r, round, open] of [
+  [60, 40, 6, 3, ['+X']], [60, 40, 6, 2.5, ['+X']], [60, 40, 3, 3, ['+X']], [90, 60, 10, 3, ['-Y']], [120, 80, 12, 4, ['-Y']], [60, 40, 6, 3, ['+Z', '+X']],
+]) {
+  test.slow(`a body is hollow with a smaller rounding where the whole one does not fit: ${w}x${h} r${r}, round ${round}, open ${open}`, () => {
+    const f = softHousing(w, h, r, round, open);
+    const out = kernel.build(part([f]));
+    assert.deepEqual(out.problems.map((p) => p.text), [`rounded by 2 mm, because ${round} mm does not fit with a wall of 2 mm`]);
+    assert.equal(out.pieces, 1);
+    boxIs(out, [[-w / 2, -h / 2, 0], [w / 2, h / 2, 60]]);
+    const sharp = kernel.build(part([{ ...f, round: undefined }]));
+    clean(sharp);
+    assert.ok(out.volume < sharp.volume && out.volume > sharp.volume * 0.95, `${out.volume} of ${sharp.volume}`);
+    // Rods through the middle, along every axis, meet each wall that is not open.
+    for (const [axis, at] of [['X', [-100, 0, 30]], ['Y', [0, -100, 30]], ['Z', [0, 0, -50]]]) {
+      const met = kernel.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.02, h: 200 }])).volume / (PI * 1e-4);
+      near(met, 2 * (2 - open.filter((side) => side[1] === axis).length), 0.01);
+    }
+  });
+}
+
+test('a body whose wall fits no rounding at all is hollow with sharp edges', async (t) => {
+  const fresh = await loadKernel(() => ({})); // a new one, because a step that stays the same is not built again
+  const f = softHousing(60, 40, 6, 3, ['+X']);
+  const { fillet } = _3DShape.prototype;
+  let rounded = false;
+  t.mock.method(_3DShape.prototype, 'fillet', function (...args) {
+    if (rounded) throw new Error('no fillet');
+    const out = fillet.apply(this, args);
+    rounded = true;
+    return out;
+  });
+  const out = fresh.build(part([f]));
+  assert.equal(out.problems.length, 1);
+  assert.match(out.problems[0].text, /^its edges were left sharp: /);
+  near(out.volume, fresh.build(part([{ ...f, round: undefined }])).volume);
+});
+
 // Smooth bodies through several sections, with the volume they had when every wall was measured exactly.
 const softSections = [[0, 60, 40, 8], [15, 68, 45, 10], [30, 68, 44, 10], [45, 54, 36, 8]];
 const softLoft = (list, open) => ({ id: 'body', type: 'loft', ruled: false, round: 4, hollow: { t: 1.5, open }, sections: list.map(([h, w, d, r]) => ({ h, shape: { kind: 'rect', w, h: d, r } })) });

@@ -226,9 +226,11 @@ main:has(#stage[data-mode=idle]) #answer:not(:has(#said:not(:empty), #ask:not([h
 #heard.partial { color: var(--soft) }
 #field:has(#heard:not(:empty)) #words::placeholder { color: transparent }
 #words:not(:placeholder-shown) + #heard { visibility: hidden }
-#problem { position: absolute; z-index: 1; inset: auto 0 calc(100% - 34px); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 9px; background: #5c1c03; color: #fff }
-#problem span { flex: 1 }
-#problem button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: #fff; color: #5c1c03; font-weight: 600 }
+#problem { position: absolute; z-index: 1; inset: auto 0 calc(100% - 34px) }
+#other-tab { margin: 0 12px 12px } /* at the foot of the bar, as #problem can show at the same time */
+#problem, #other-tab { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 9px; background: #5c1c03; color: #fff }
+:is(#problem, #other-tab) span { flex: 1 }
+:is(#problem, #other-tab) button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: #fff; color: #5c1c03; font-weight: 600 }
 
 /* The name of the piece is in it for screen readers, out of sight. */
 .swatch { flex: none; width: 16px; height: 16px; border: 1px solid #14171a99; border-radius: 4px; overflow: hidden; text-indent: 100%; white-space: nowrap; forced-color-adjust: none }

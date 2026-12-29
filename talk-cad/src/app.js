@@ -54,6 +54,7 @@ const MOVEMENTS = 2; // most movements that go with one request
 const SHOWN_LINES = 60; // of the conversation, on screen
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
+const OTHER_TAB = 'This part was changed in another tab. Reload to go on with that one, or keep working here to replace it.';
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const CUT_TO_PART = ['look', 'fill', 'check']; // with words the whole picture goes, as a ruler may lie beside the part
@@ -95,6 +96,8 @@ let stored = []; // the undo and redo steps as last written to the browser's sto
 let mark = ''; // written with those steps and with the part they belong to, and new whenever they change
 const newMark = () => `${Date.now()}-${Math.random()}`;
 let picturesOf = newMark(); // written with the kept pictures and with the part they belong to, and new for each part
+let inStore = null; // the part in the browser's storage as this tab last read or wrote it: any other is from another tab
+let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
 let stopped = null; // what stopped the pieces where they stand, and the joints and sizes that it is true for
@@ -515,6 +518,7 @@ function tellRefused(part, before, theirs) {
 }
 
 function remember(before) {
+  if (!s.example) keepOther();
   past.push(before);
   if (past.length > 80) past.shift();
   future = [];
@@ -786,8 +790,10 @@ function startPart(opened = false) {
   keepPart();
   const units = s.units;
   // Undo must not bring the example back as if it were their own part.
-  if (s.example) [past, future, cleared] = [[], [], []];
-  else if (opened || s.part.features.length || Object.keys(s.part.params).length) {
+  if (s.example) {
+    [past, future, cleared] = [[], [], []];
+    keepOther();
+  } else if (opened || s.part.features.length || Object.keys(s.part.params).length) {
     const part = clone(s.part);
     remember(part);
     cleared.push({ part, opened, ...conversation() });
@@ -822,7 +828,8 @@ function startPart(opened = false) {
 }
 
 // Whether there is anything of their own to go back to: after "New part" the finished part is only in the undo steps.
-const hasWork = (part) => hasSteps(part) || Object.keys(part.params).length > 0 || past.length > 0 || future.length > 0;
+const isPart = (part) => hasSteps(part) || Object.keys(part?.params ?? {}).length > 0;
+const hasWork = (part) => isPart(part) || past.length > 0 || future.length > 0;
 
 // The example is a demonstration: the first real thing someone does replaces it.
 function leaveExample() {
@@ -2400,6 +2407,7 @@ function draw() {
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
   drawStartNote();
+  drawOther();
   $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
@@ -2471,6 +2479,15 @@ function problem(text, retry = false) {
   $('problem').hidden = !shown;
   if (line.textContent !== shown) line.textContent = shown; // or it is read aloud again at every sentence
   $('retry').hidden = !(retry || blocked);
+}
+
+function drawOther() {
+  const shown = Boolean(otherPart) && !s.example && isPart(s.part) && otherPart !== asFiled(s.part);
+  $('reload').hidden = Boolean(recorder?.on || $('start').disabled); // a reload would end a recording, also one that is starting or being saved
+  if (shown === !$('other-tab').hidden) return;
+  if (shown) trace('shown', { where: 'other-tab', text: OTHER_TAB }, why);
+  $('other-tab').firstElementChild.textContent = shown ? OTHER_TAB : '';
+  $('other-tab').hidden = !shown;
 }
 
 function setAsk(text, params = [], fromClaude = false) {
@@ -2600,7 +2617,10 @@ function askLight(on) {
 }
 
 // With the mic alone: what they want is made from their words. `carryOn` goes on with the part on screen.
-const starting = (on) => ($('start').disabled = $('talk').disabled = on);
+function starting(on) {
+  $('start').disabled = $('talk').disabled = on;
+  drawOther();
+}
 
 async function startTalk({ carryOn = false } = {}) {
   if ($('start').disabled) return;
@@ -3085,8 +3105,23 @@ function endExample() {
 const snapshot = () => ({ ...s, talk: talkToKeep(s.talk).map(({ who, text }) => ({ who, text })) });
 // The same for this page after a reload, which still sends what was not answered. A file never holds that mark, or opening it would send old words.
 const forReload = () => ({ ...s, talk: talkToKeep(s.talk).map((t) => ({ who: t.who, text: t.text, ...(t.fresh && { fresh: true }) })) });
+
+// A part that another tab saved since is about to be replaced by this tab's, so it becomes an undo step.
+function keepOther() {
+  const part = store.get(STORE)?.part;
+  const filed = part && asFiled(part);
+  if (!filed || filed === inStore) return;
+  inStore = filed;
+  if (!isPart(part) || filed === asFiled(s.part)) return;
+  // Below the steps of answers still being worked in, which may be taken back as they are.
+  const open = [owed, ...inFlight().flatMap((r) => [r.before, r.since])].map((p) => past.indexOf(p)).filter((i) => i >= 0);
+  past.splice(Math.min(past.length, ...open), 0, { ...emptyPart(), ...part });
+  drawUndo();
+}
+
 function save() {
   if (s.example) return;
+  keepOther();
   keptPictures.changed(); // undo and a new recording forget what was seen in them
   const steps = [...past.slice(-KEPT_UNDOS), null, ...future]; // null: where the redo steps begin
   let changed = steps.length !== stored.length || steps.some((p, i) => p !== stored[i]);
@@ -3099,6 +3134,9 @@ function save() {
     if (!savePart()) return;
     changed = true;
   }
+  inStore = asFiled(s.part);
+  otherPart = null;
+  drawOther();
   if (!changed) return;
   stored = steps;
   saveSteps();
@@ -3355,6 +3393,7 @@ $('flip').onclick = () => camera.flip().catch(() => say('There is no other camer
 $('aloud').onclick = () => setAloud(!readsAloud());
 $('light').onclick = () => setLight(!lit());
 $('retry').onclick = tryAgain;
+$('reload').onclick = () => location.reload();
 $('known').oninput = readKnown;
 $('measured-name').oninput = () => ($('name-problem').hidden = true);
 $('measure').onsubmit = (e) => {
@@ -3449,9 +3488,21 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// The browser tells only the other tabs of what one of them saves.
+addEventListener('storage', (e) => {
+  if (e.key !== STORE) return;
+  const part = store.get(STORE)?.part;
+  const filed = part && asFiled(part);
+  otherPart = filed === inStore ? null : filed;
+  drawOther();
+});
+
 const kept = globalThis.claude?.hot?.data ?? store.get(STORE);
 const own = kept?.part && !kept.example;
-if (own) loadSteps(kept.part);
+if (own) {
+  inStore = asFiled(kept.part);
+  loadSteps(kept.part);
+}
 if (own && (hasWork(kept.part) || kept.talk?.some((t) => t.fresh))) { // the first words may still wait for their answer
   const { mark: _, pictures: __, ...state } = kept;
   s = { ...fresh(), ...state };

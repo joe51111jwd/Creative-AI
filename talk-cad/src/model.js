@@ -4973,7 +4973,7 @@ export function turnedTo(plain, part) {
 }
 
 const EITHER_WAY = 'open(?:s|ing)?|clos(?:es?|ing)|shut(?:s|ting)?|mov(?:es?|ing)|lift(?:s|ing)?';
-const TURNS = 'turn(?:s|ing)?|rotat(?:es?|ing)|spin(?:s|ning)?|swing(?:s|ing)?|tilt(?:s|ing)?|fold(?:s|ing)?|flip(?:s|ping)?';
+const TURNS = 'turn(?:s|ing)?|rotat(?:es?|ing)|spin(?:s|ning)?|swing(?:s|ing)?|tilt(?:s|ing)?|fold(?:s|ing)?|flip(?:s|ping)?|bend(?:s|ing)?';
 const WRONG_WAY = new RegExp(`^(?:make )?the (?<name>.+?)(?: (?:should|must|has to|have to|needs? to|is|are))? (?:${EITHER_WAY}|(?<turns>${TURNS})|(?<slides>slid(?:es?|ing)))(?: (?:up|down|out|in|round|around))?(?: in)? the (?:wrong|other|opposite) (?:way|direction)(?: a?round)?$`);
 
 // "The lid opens the wrong way", "the drawer should slide out the other way" or "the crank turns the wrong way": which piece it names and, for each of
@@ -5147,6 +5147,7 @@ const WAYS_TO_GO = [
   { goes: 'opens', does: '(?:swing |slide )?open(?: up)?', is: 'open(?:ed)?(?: up)?' },
   { goes: 'slides out', does: 'slide(?: out)?|(?:pull|come) out', is: '(?:(?:slid|pulled) )?out', type: 'slide' },
   { goes: 'turns', does: '(?:turn|rotate|spin)(?: a?round)?', is: '(?:turned|rotated)(?: a?round)?', type: 'hinge' },
+  { goes: 'bends', does: 'bend', is: 'bent', type: 'hinge' },
   { goes: 'goes', does: 'go|move|swing|lift|tilt', is: 'moved|lifted|tilted' },
 ].map(({ does, is, ...way }) => ({ ...way, asked: new RegExp(`^how far (?:(?:does|can) ${THE}(?<piece>.+?) (?:${does})|is ${THE}(?<moved>.+?) (?:${is}))$`) }));
 
@@ -5174,7 +5175,7 @@ export function howFarSaid({ name, goes, joint }, { ties }, unit) {
   const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
   if (movedByTie(joint, ties)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
   if (!slides && max - min >= 360) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
-  const way = min === 0 ? `${goes} to` : `goes from ${slides ? size(min) : number(min)} to`;
+  const way = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
   return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }
 

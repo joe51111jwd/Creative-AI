@@ -5572,7 +5572,7 @@ test('"the lid opens the wrong way" turns the way of that piece round, and leave
   const lid = [{ joint: { ...joint('lid'), axis: '-X' } }];
   const drawer = [{ joint: { ...joint('drawer'), axis: '+Y' } }];
   assert.equal(drawer[0].joint.max, 'deep', 'an end that follows a size still does');
-  for (const said of ['The lid opens the wrong way.', 'the lid should open the other way', 'The lid is opening in the wrong direction', 'Can you make the lid open the other way, please?', 'the lid needs to swing up the opposite way', 'the lid turns the wrong way round']) assert.deepEqual(lines(said), lid, said);
+  for (const said of ['The lid opens the wrong way.', 'the lid should open the other way', 'The lid is opening in the wrong direction', 'Can you make the lid open the other way, please?', 'the lid needs to swing up the opposite way', 'the lid turns the wrong way round', 'The lid bends the wrong way.', 'the lid should bend the other way', 'the lid is bending in the wrong direction']) assert.deepEqual(lines(said), lid, said);
   for (const said of ['The drawer slides out the wrong way', 'the drawer should slide the other way', 'the drawer opens the wrong way']) assert.deepEqual(lines(said), drawer, said);
   assert.deepEqual(lines('the flaps open the wrong way'), [{ joint: { ...joint('left_flap'), axis: '-z' } }, { joint: { ...joint('right_flap'), axis: '-X' } }]);
 
@@ -5589,6 +5589,7 @@ test('"the lid opens the wrong way" turns the way of that piece round, and leave
   for (const said of [
     'the crank turns the wrong way', 'the rod swings the wrong way', // pinned
     'the small gear turns the wrong way', 'the doors open the wrong way', // takes another along
+    'the crank bends the wrong way', 'the small gear bends the wrong way', 'the drawer bends the wrong way',
     'the lid slides the wrong way', 'the drawer turns the wrong way', 'the handle opens the wrong way', 'the box turns the wrong way',
     'turn it the other way', 'it opens the wrong way', 'turn the lid the other way', 'the lid does not open the wrong way', 'the lid is on the wrong way', 'the lid opens the wrong way when I press it',
   ]) assert.equal(lines(said), null, said);
@@ -6561,9 +6562,11 @@ test('a question about how far a piece goes finds its joint and says its ends', 
   assert.equal(told('how far does the crank turn'), 'The crank goes all the way round. It is at 0 degrees now.');
   assert.equal(told('how far does the gear turn'), 'The gear moves along with another piece. It is at 0 degrees now.');
   assert.equal(told('how far does the flap move'), 'The flap goes from -45 to 30 degrees. It is at 0 now.');
+  for (const words of ['How far does the flap bend?', 'how far can the flap bend', 'how far is the flap bent now']) assert.equal(told(words), 'The flap bends from -45 to 30 degrees. It is at 0 now.', words);
+  assert.equal(told('how far does the lid bend'), 'The lid bends to 110 degrees. It is at 45 now.');
   assert.equal(told('how far does the left door open'), 'The left door opens to 90 degrees. It is at 0 now.');
   for (const words of [
-    'how far does the door open', 'how far can the doors open', 'how far can both doors open', 'how far does the box open', 'how far does the lid slide out', 'how far does the drawer turn',
+    'how far does the door open', 'how far can the doors open', 'how far can both doors open', 'how far does the box open', 'how far does the lid slide out', 'how far does the drawer turn', 'how far does the drawer bend', 'how far is the drawer bent',
     'how far should the lid open', 'how far is the lid from the edge', 'how far does the lid open and close it', 'the lid opens 90 degrees', 'open the lid', '',
   ]) assert.equal(told(words), null, words);
   assert.deepEqual(p, before);

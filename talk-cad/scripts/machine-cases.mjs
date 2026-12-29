@@ -36,6 +36,30 @@ export const MACHINES = [
     blind: false,
   },
   {
+    name: 'worm-hoist',
+    say: 'Make me a small hoist with a hand crank and a worm gear that winds a rope onto a drum. I want to turn the crank 30 times for one turn of the drum, so that it is easy to lift something heavy.',
+    wants: [{ joints: 2 }, { ratio: 30 }],
+    blind: false,
+  },
+  {
+    name: 'right-angle-drive',
+    say: 'I want a drive that goes around a corner, with a crank on the side that turns an upright shaft. The shaft should turn twice as fast as the crank.',
+    wants: [{ joints: 2 }, { ratio: 2 }],
+    blind: false,
+  },
+  {
+    name: 'rack-press',
+    say: 'Make a small hand press, where I turn a wheel on the side and a bar with teeth pushes the ram down. The ram should come down by 50 mm.',
+    wants: [{ joints: 2 }, { stroke: 50 }],
+    blind: false,
+  },
+  {
+    name: 'screw-table',
+    say: 'I need a small table that slides along a base when I turn a hand wheel, moved by a long screw. It should be able to move by 80 mm.',
+    wants: [{ joints: 2 }, { stroke: 80 }],
+    blind: false,
+  },
+  {
     name: 'drill-stand',
     say: 'Make me a bench stand for a drill, with a base, a column and a head that holds the drill. When I pull the lever down, the head should come down by 50 mm.',
     wants: [{ joints: 2 }, { stroke: 50 }],

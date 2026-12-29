@@ -53,6 +53,7 @@ test('Claude is told to loft a gradual taper as one smooth surface', () => {
   assert.match(loft, /width or height changes gradually along its length, such as a handle, a grip or a moulded arm; three to five sections are enough/);
   assert.match(loft, /Leave it out for straight tapers and for sharp changes/);
   assert.match(loft, /goes with "round" and "hollow"/);
+  assert.match(loft, /"dome":\{"start":"height","end":"height"\}, either one or both, .* rounded cap instead of a flat face/);
 });
 
 test('Claude is told to sweep a handle, stem or spout that changes on the way', () => {

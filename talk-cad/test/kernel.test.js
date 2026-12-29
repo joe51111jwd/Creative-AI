@@ -1,7 +1,7 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import * as r from 'replicad';
-import { _3DShape, importSTEP, makeBox, makeVertex, measureDistanceBetween, measureVolume, Solid } from 'replicad';
+import { _3DShape, importSTEP, makeBox, makeVertex, measureArea, measureDistanceBetween, measureVolume, Solid } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 import { finish, groupOrder } from '../src/kernel.js';
 import { clone, longestSide, scaleGuesses } from '../src/model.js';
@@ -932,6 +932,69 @@ test('a loft can run smoothly through its sections', () => {
   const smooth = swelling({ ruled: false });
   assert.ok(smooth.faces < straight.faces, `${smooth.faces} faces, ${straight.faces} when straight`);
   boxIs(smooth, [[-20, -10, 0], [20, 10, 60]]);
+});
+
+const soft = (w, h, r) => ({ kind: 'rect', w, h, r });
+const domed = (more, sections = [[0, soft(60, 40, 8)], [30, soft(50, 32, 8)]]) => kernel.build(part([{ id: 'l', type: 'loft', sections: sections.map(([h, shape]) => ({ h, shape })), ...more }]));
+// The area of the flat face furthest out along an axis.
+const tipArea = (k, way) => {
+  const level = (face) => face.center.toTuple()[k] * way;
+  const flat = kernel.body().faces.filter((face) => face.geomType === 'PLANE' && Math.abs(face.normalAt().toTuple()[k]) > 0.999);
+  return measureArea(flat.reduce((a, b) => (level(b) > level(a) ? b : a)));
+};
+
+test('a loft can end in a soft dome, at either end, on any axis, straight or smooth', () => {
+  const [first, last] = [[60, 40], [50, 32]].map(([w, h]) => w * h - (4 - PI) * 64);
+  for (const ruled of [true, false]) {
+    const flat = domed({ ruled }).volume;
+    for (const [axis, k, way] of [['+Z', 2, 1], ['+X', 0, 1], ['-Y', 1, -1]]) {
+      for (const [dome, caps] of [[{ end: 12 }, last], [{ start: 12 }, first]]) {
+        const out = domed({ ruled, axis, dome });
+        clean(out);
+        assert.equal(out.pieces, 1);
+        near(out.box[1][k] - out.box[0][k], 42, 0.02);
+        near(out.volume - flat, (caps * 12 * 2) / 3, 0.02); // as under an ellipse
+        assert.ok(tipArea(k, dome.end ? way : -way) < caps * 0.03, `tip: ${tipArea(k, dome.end ? way : -way)}`);
+      }
+    }
+  }
+});
+
+test('a dome keeps its height and width when it is shallow, tall, turned downwards or on an uneven outline', () => {
+  const circle = { kind: 'circle', d: 20 };
+  const corner = { kind: 'path', points: [[0, 0], [40, 0], [40, 10], [10, 10], [10, 30], [0, 30]] };
+  for (const [shape, w, d] of [[circle, 20, 20], [corner, 40, 30], [soft(60, 40, 8), 60, 40]]) {
+    for (const [h, dome] of [[10, { end: 2 }], [10, { end: 80 }], [-10, { start: 6, end: 12 }]]) {
+      const out = domed({ dome }, [[0, shape], [h, shape]]);
+      clean(out);
+      const size = [0, 1, 2].map((k) => out.box[1][k] - out.box[0][k]);
+      [w, d, Math.abs(h) + (dome.start ?? 0) + dome.end].forEach((want, k) => near(size[k], want, 0.02));
+    }
+  }
+});
+
+test('a dome without a height is left out and reported', () => {
+  const out = domed({ dome: { start: 0, end: -3 } });
+  assert.deepEqual(out.problems.map((p) => p.text), ['start', 'end'].map((end) => `its ${end} was left flat: the height of a dome must be more than 0`));
+  near(out.volume, domed({}).volume);
+});
+
+test('a domed loft can be hollow from its flat end only', () => {
+  const list = [[0, { kind: 'circle', d: 40 }], [30, { kind: 'circle', d: 30 }]];
+  const out = domed({ dome: { end: 12 }, hollow: { t: 2, open: ['-Z'] } }, list);
+  clean(out);
+  boxIs(out, [[-20, -20, 0], [20, 20, 42]]);
+  assert.ok(out.volume > 7500 && out.volume < 9500, `${out.volume}`);
+  const shut = domed({ dome: { end: 12 }, hollow: { t: 2, open: ['+Z'] } }, list);
+  assert.deepEqual(shut.problems.map((p) => p.text), ['it was left solid: no flat face to open on that side']);
+});
+
+test.slow('a smooth body with a dome can be hollow', () => {
+  const dome = { end: 12 };
+  const solid = domed({ ruled: false, dome }).volume;
+  const out = domed({ ruled: false, dome, hollow: { t: 2, open: ['-Z'] } });
+  clean(out);
+  assert.ok(out.volume < solid * 0.3, `${out.volume} of ${solid}`);
 });
 
 test.slow('a smooth loft can have soft edges', () => {

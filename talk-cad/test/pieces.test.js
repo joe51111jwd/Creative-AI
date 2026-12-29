@@ -114,6 +114,16 @@ test('a copy counts as large as what it copies, and a circle of copies does no h
   assert.deepEqual(steps(piecesOf(build({}, [copy('a', 'left', 'right'), copy('b', 'right', 'left')]))), {});
 });
 
+test('the domes of a loft count in its height', () => {
+  const plate = { id: 'plate', type: 'extrude', depth: 2, shape: rect(100, 100) };
+  const tip = (dome) => ({ id: 'tip', type: 'loft', sections: [{ h: 0, shape: rect(30, 30) }, { h: 10, shape: rect(30, 30) }], dome });
+  const ids = (dome) => piecesOf(build({ cap: 50 }, [plate, tip(dome)])).map((p) => p.id);
+  assert.deepEqual(ids(undefined), ['plate']);
+  assert.deepEqual(ids({ end: 'cap' }), ['plate', 'tip']);
+  assert.deepEqual(ids({ start: 'cap', end: 'cap' }), ['plate', 'tip']);
+  assert.deepEqual(ids({ start: -25 }), ['plate']);
+});
+
 test('each piece gets the pictures that name it by group, step or name', () => {
   const base = shot('bottom', ['Base']);
   const top = shot('left', ['top']);

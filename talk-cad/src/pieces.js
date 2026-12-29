@@ -37,7 +37,8 @@ function dimensions(f, num) {
     case 'extrude': return [...outline(f.shape, num), num(f.depth)];
     case 'loft': {
       const outlines = f.sections.map((s) => outline(s.shape, num));
-      return [...[0, 1].map((k) => Math.max(...outlines.map((o) => o[k]))), extent(f.sections.map((s) => num(s.h)))];
+      const domes = [f.dome?.start, f.dome?.end].reduce((sum, h) => sum + Math.max(num(h ?? 0), 0), 0);
+      return [...[0, 1].map((k) => Math.max(...outlines.map((o) => o[k]))), extent(f.sections.map((s) => num(s.h))) + domes];
     }
     case 'revolve': {
       const points = pathPoints(Array.isArray(f.profile) ? { points: f.profile } : f.profile);

@@ -18,6 +18,7 @@ const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "roun
 
 const BLENDS = [...OWN, 'sphere', 'tube']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
+const DOME = [16.6, 33.2, 49.8, 66.4, 83]; // where along the quarter turn of a dome its sections lie, in degrees; uneven steps make it bulge
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
@@ -734,11 +735,48 @@ export function createKernel(r) {
     return r.genericSweep(profile, helix, { frenet: true });
   }
 
-  function loftThrough(sections, f, at) {
+  // The heights of the rounded caps of a loft, 0 for an end that stays flat.
+  function domesOf(f, num, warn = () => {}) {
+    return ['start', 'end'].map((end) => {
+      if (f.dome?.[end] === undefined || f.dome[end] === null) return 0;
+      const height = num(f.dome[end]);
+      if (height > 0) return height;
+      warn(`its ${end} was left flat: the height of a dome must be more than 0`);
+      return 0;
+    });
+  }
+
+  // Copies of an end section that shrink along a quarter ellipse, the last one at the full height.
+  function domeOver({ d, h }, height, way) {
+    const rad = (deg) => (deg * Math.PI) / 180;
+    const middle = d.boundingBox.center;
+    return DOME.map((deg) => ({
+      d: d.scale(Math.cos(rad(deg)), middle),
+      h: h + (way * height * Math.sin(rad(deg))) / Math.sin(rad(DOME.at(-1))),
+    }));
+  }
+
+  function loftThrough(sections, f, at, [start, end] = [0, 0]) {
     const ax = axisOf(f.axis);
     const { u, n } = SKETCH[ax.letter];
-    const [first, ...rest] = sections.map(({ d, h }) => d.sketchOnPlane(new r.Plane(add(at, ax.dir, h), u, n)));
-    return first.loftWith(rest, { ruled: f.ruled !== false });
+    const loft = (list, ruled) => {
+      const [first, ...rest] = list.map(({ d, h }) => d.sketchOnPlane(new r.Plane(add(at, ax.dir, h), u, n)));
+      return first.loftWith(rest, { ruled });
+    };
+    const [first, last] = [sections[0], sections.at(-1)];
+    const before = start ? domeOver(first, start, Math.sign(first.h - sections[1].h)).reverse() : [];
+    const after = end ? domeOver(last, end, Math.sign(last.h - sections.at(-2).h)) : [];
+    // Each cap is a surface of its own: one smooth surface through body and caps swings far outside its sections.
+    const body = loft(sections, f.ruled !== false);
+    if (!start && !end) return body;
+    // The caps meet the body in the very same outline, so sewing the faces does, and is far quicker than a fuse.
+    const without = (solid, ...levels) => solid.faces.filter((face) => face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) < 0.999
+      || !levels.some((h) => Math.abs(dot(add(face.center.toTuple(), at, -1), ax.dir) - h) < TOL));
+    return r.makeSolid([
+      ...without(body, ...(start ? [first.h] : []), ...(end ? [last.h] : [])),
+      ...(start ? without(loft([...before, first], false), first.h) : []),
+      ...(end ? without(loft([last, ...after], false), last.h) : []),
+    ]);
   }
 
   // An outline drawn at `o`, extruded along an axis.
@@ -916,6 +954,7 @@ export function createKernel(r) {
       return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
+    const domes = f.type === 'loft' ? domesOf(f, num, warn) : null;
     return points(f.at, num).map((at) => {
       switch (f.type) {
         case 'extrude': {
@@ -927,7 +966,7 @@ export function createKernel(r) {
         case 'loft': {
           const secs = f.sections ?? [];
           if (secs.length < 2) throw new Error('a loft needs at least 2 sections');
-          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num), h: num(s.h) })), f, at);
+          return loftThrough(secs.map((s) => ({ d: drawShape(s.shape, num), h: num(s.h) })), f, at, domes);
         }
         case 'revolve': {
           return spin(drawProfile(f, num), at, ax.dir, f.angle === undefined ? 360 : num(f.angle));
@@ -1566,17 +1605,20 @@ export function createKernel(r) {
     const ax = axisOf(step.axis);
     const isOpen = opening(body, step.hollow.open);
     const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num) }));
-    const ends = [[secs[0], secs[1]], [secs.at(-1), secs.at(-2)]].map(([end, next]) => {
-      const level = dot(add(at, ax.dir, end.h), ax.dir);
+    const domes = domesOf(step, num);
+    const domed = domes.some(Boolean); // the shell is far slower on a dome
+    const ends = [[secs[0], secs[1]], [secs.at(-1), secs.at(-2)]].map(([end, next], i) => {
+      const level = dot(add(at, ax.dir, end.h - Math.sign(next.h - end.h) * domes[i]), ax.dir);
       const cap = body.faces.find((face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), ax.dir)) > 0.999
         && Math.abs(dot(face.center.toTuple(), ax.dir) - level) < 0.01);
-      return { h: end.h, way: Math.sign(next.h - end.h), cap };
+      return { h: end.h, way: Math.sign(next.h - end.h), cap, domed: domes[i] > 0 };
     });
     const isCap = (face) => ends.some(({ cap }) => cap?.isSame(face));
+    if (ends.some(({ cap, domed }) => domed && cap && isOpen(cap))) throw new Error('no flat face to open on that side');
     if (ends.some(({ cap }) => !cap) || body.faces.some((face) => isOpen(face) && !isCap(face))) return null;
     const [low, high] = body.boundingBox.bounds;
     const { u, n, sign } = SKETCH[ax.letter];
-    const lids = ends.filter(({ cap }) => !isOpen(cap)).map(({ h, way }) => {
+    const lids = ends.filter(({ cap, domed }) => !domed && !isOpen(cap)).map(({ h, way }) => {
       const middle = add(between(low, high), ax.dir, dot(add(at, between(low, high), -1), ax.dir) + h);
       return r.drawCircle(dist(low, high)).sketchOnPlane(new r.Plane(middle, u, n)).extrude(t * way * ax.sign * sign);
     });
@@ -1584,7 +1626,9 @@ export function createKernel(r) {
       const inner = secs.map(({ d, h }, i) => ({ d: inwards(d, moves[i].by), h: h + moves[i].up }));
       const upright = inner.every(({ h }, i) => !i || (h - inner[i - 1].h) * (secs[i].h - secs[i - 1].h) > 0);
       if (!upright || inner.some(({ d }) => !d)) return null;
-      return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at));
+      const within = domes.map((height, i) => height && height - moves.at(-i).by);
+      if (within.some((height) => height < 0)) return null;
+      return lids.reduce((space, lid) => space.cut(lid), loftThrough(inner, step, at, within));
     };
     const result = (space) => {
       const out = space && body.cut(space);
@@ -1598,11 +1642,13 @@ export function createKernel(r) {
     const level = (by) => spaceFor(secs.map(() => ({ by, up: 0 })));
     if (!level(t)) return null;
     // Sides in one plane, joined into one face, often let the shell work after all.
-    try {
-      const joined = body.simplify();
-      return hollowed(joined, step.hollow, num);
-    } catch {
-      // move the sections instead
+    if (!domed) {
+      try {
+        const joined = body.simplify();
+        return hollowed(joined, step.hollow, num);
+      } catch {
+        // move the sections instead
+      }
     }
     // Moved level, a slanted wall gets thinner than asked: move them further to make up for it.
     const sides = body.faces.filter((face) => !isCap(face));
@@ -1699,7 +1745,7 @@ export function createKernel(r) {
     }
   }
 
-  const coaxial = ({ type, ruled, sections }) => type === 'loft' && ruled !== false
+  const coaxial = ({ type, ruled, sections, dome }) => type === 'loft' && ruled !== false && !dome?.start && !dome?.end
     && sections.every(({ shape }) => shape.kind === 'circle' && !shape.band && !shape.also && !shape.holes)
     && new Set(sections.map(({ shape }) => JSON.stringify([shape.c ?? [0, 0], shape.angle ?? 0]))).size === 1;
 
@@ -1710,7 +1756,7 @@ export function createKernel(r) {
     if (!(t > 0)) throw new Error('wall must be more than 0');
     if (step.type === 'loft') {
       if (!body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
-      if (!coaxial(step)) {
+      if (!coaxial(step) && !domesOf(step, num).some(Boolean)) {
         try {
           return carveShell(body, f, t, num);
         } catch {

@@ -4,7 +4,7 @@ import { bench, idle, openPage, speak, test, until } from './page.js';
 
 openPage();
 
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const part = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part);
 const saidIs = (words) => until((want) => document.querySelector('#said').textContent.startsWith(want), words);
 

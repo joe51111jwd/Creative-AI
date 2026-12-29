@@ -6,7 +6,7 @@ openPage();
 
 const block = (id, w, h, depth, more) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w, h }, ...more } });
 const button = () => bench.page.locator('#put-back');
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const saved = () => bench.page.evaluate(() => JSON.stringify([JSON.parse(localStorage.getItem('talk-cad')).part, localStorage.getItem('talk-cad-undo'), document.querySelector('#undo').disabled]));
 const place = () => bench.page.evaluate(() => [...document.querySelectorAll('.dim')].map((d) => d.style.transform).join());
 // Where each piece stands from its place, as [x, y, z] and how far it is turned. Empty while the model is in one.

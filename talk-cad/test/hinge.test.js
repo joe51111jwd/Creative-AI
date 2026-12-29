@@ -11,7 +11,7 @@ const lid = { id: 'top_lid', group: 'arm', axis: '-Y', at: [-20, 0, 5], min: 0, 
 const slider = () => bench.page.getByLabel('top lid', { exact: true });
 const CLOSED = ['40 mm', '20 mm', '9 mm'];
 const OPEN = ['44 mm', '20 mm', '35 mm'];
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
 const undo = () => bench.page.click('#undo');
 // What the page answered to the last sentence. A look that ends just after it may already have put its own words on the line.
@@ -636,7 +636,7 @@ test('a step that cannot be built in its new group stays with its piece in the v
   await until(() => /^I kept the earlier /.test(document.querySelector('#said').textContent));
   await idle();
   await sent('What is it now?', [{ say: 'A top and a tray.' }]);
-  const steps = bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt.split('Steps, in order:')[1].split('\n');
+  const steps = bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt.split('Steps, in order:')[1].split('\n');
   const now = JSON.parse(steps.find((l) => l.startsWith('{"id":"tray_hole"')));
   assert.deepEqual([now.group, now.d], ['channel', 4]);
   assert.equal(await bench.page.locator('#steps-count').textContent(), '', 'every step built');

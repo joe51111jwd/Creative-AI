@@ -20,7 +20,7 @@ const KEY = [20, 0, 23];
 
 const button = () => bench.page.locator('#put-back');
 const lidIs = (angle) => until((want) => document.querySelector('#joints input').value === want, String(angle));
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const near = (a, b, by, what) => a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) < by, `${what}: ${a} is not ${b}`));
 const plus = (a, b) => a.map((v, k) => v + b[k]);
 

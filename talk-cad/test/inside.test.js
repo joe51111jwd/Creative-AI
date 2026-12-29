@@ -57,7 +57,7 @@ test('"show me the inside" shows the rod in a closed box, and "close the cut" hi
   await press('Hide');
   assert.ok(await differing(closed, await picture()) < 20, 'closed, the rod does not show');
 
-  const from = bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+  const from = bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
   await speak('Show me the inside.');
   await pressed(true);
   const hollow = await picture();
@@ -70,7 +70,7 @@ test('"show me the inside" shows the rod in a closed box, and "close the cut" hi
   await speak('Close the cut.');
   await pressed(false);
   assert.ok(await differing(closed, await picture()) < 20, 'closed as before');
-  assert.equal(bench.asked.filter((a) => /NEW words/.test(a.prompt)).length, from, 'none of it went to Claude');
+  assert.equal(bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length, from, 'none of it went to Claude');
 });
 
 test('the half nearest to the eye is cut away, from whichever side it is seen', async () => {
@@ -121,12 +121,12 @@ test('the button and the other phrases do the same, and a new part is closed', a
     await speak('Close the cut');
     await pressed(false);
   }
-  const from = bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+  const from = bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
   await bench.page.click('#inside');
   await speak('Close it.');
   await pressed(false);
   await wait(1500); // longer than it waits before asking about words
-  assert.equal(bench.asked.filter((a) => /NEW words/.test(a.prompt)).length, from, 'nothing moves on this part, so it closes the cut');
+  assert.equal(bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length, from, 'nothing moves on this part, so it closes the cut');
   await bench.page.click('#inside');
   await bench.page.click('#new');
   await pressed(false);

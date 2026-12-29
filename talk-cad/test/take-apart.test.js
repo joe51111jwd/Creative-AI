@@ -10,7 +10,7 @@ const CASE = [
   { id: 'cover', type: 'extrude', group: 'lid', at: [0, 0, 30], depth: 4, shape: { kind: 'rect', w: 60, h: 40 } },
   { id: 'marble', type: 'sphere', group: 'ball', at: [0, 0, 15], d: 16 },
 ];
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const pressed = (on) => until((want) => document.querySelector('#apart').getAttribute('aria-pressed') === want, String(on));
 const sizesShown = () => bench.page.locator('.dim:visible').count();
 const saved = () => bench.page.evaluate(() => JSON.stringify([JSON.parse(localStorage.getItem('talk-cad')).part, localStorage.getItem('talk-cad-undo'), document.querySelector('#undo').disabled, document.querySelector('#redo').disabled]));

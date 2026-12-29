@@ -15,7 +15,7 @@ const heard = (said) => until((t) => document.querySelector('#said').textContent
 const captions = (request) => request.prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n').filter((l) => /^\d+\. /.test(l));
 const photos = (request) => captions(request).filter((c) => !/A closer cut/.test(c));
 async function nextSpoken(from) {
-  const spoken = () => bench.asked.slice(from).find((a) => /NEW words/.test(a.prompt));
+  const spoken = () => bench.asked.slice(from).find((a) => /^NEW words:/m.test(a.prompt));
   for (let i = 0; i < 180 && !spoken(); i++) await wait(50);
   assert.ok(spoken(), 'the words were sent');
   return spoken();
@@ -98,17 +98,18 @@ test('a side is remembered by the last picture that shows it, not by the empty r
   await idle();
 });
 
-test('sentences that waited together send that picture once, for all of them, within the limit', async () => {
-  let from = bench.asked.length;
-  bench.answers = [[{ wait: 3500 }, { say: 'Done waiting.' }], [{ say: 'All heard.' }]];
-  await speak('Give me a moment with this.');
-  await nextSpoken(from);
-  from = bench.asked.length;
+test('sentences said without a pause send that picture once, for all of them, within the limit', async () => {
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'All heard.' }]];
   await turnTo(1);
-  await speak('Look at the back of it here.');
-  await turnTo(EMPTY);
-  await speak('So the back looks like a step.');
-  await speak('And it is quite thin there.');
+  await bench.page.evaluate(async (empty) => {
+    await window.speakIn('Look at the back of it here.');
+    window.mic.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'So the back' }], { isFinal: false })] }); // they talk on, so nothing is sent yet
+    window.side = empty;
+    await new Promise((ok) => setTimeout(ok, 300));
+    await window.speakIn('So the back looks like a step.');
+    await window.speakIn('And it is quite thin there.');
+  }, EMPTY);
   const request = await nextSpoken(from);
   const [only, ...others] = photos(request);
   assert.deepEqual(others, []);

@@ -198,7 +198,7 @@ test('the whole part is made bigger without a request, and one undo brings it ba
   await caption('Everything is twice as big.');
   await dimsAre('340 mm', '40 mm', '20 mm');
   await wait(1500); // longer than it waits before asking about words
-  assert.equal(bench.asked.slice(from).filter((a) => a.prompt.includes('NEW words')).length, 0);
+  assert.equal(bench.asked.slice(from).filter((a) => /^NEW words:/m.test(a.prompt)).length, 0);
   await bench.page.click('#undo');
   await dimsAre('170 mm', '20 mm', '10 mm');
 });

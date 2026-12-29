@@ -58,7 +58,7 @@ test('"zoom in on the slot" goes closer to it and marks it, and "zoom to fit" sh
   assert.ok(before.fills < 0.25 && before.off > 0.1);
 
   await type('zoom in on the slot');
-  await until(() => [...document.querySelectorAll('#sizes .picked label')].map((l) => l.textContent).join() === 'Slot width');
+  await until(() => [...document.querySelectorAll('#sizes .picked label')].map((l) => l.textContent).join() === 'Slot length,Slot depth,Slot width');
   const close = await look(...SLOT);
   near(close.fills, 0.5);
   near(close.off, 0);

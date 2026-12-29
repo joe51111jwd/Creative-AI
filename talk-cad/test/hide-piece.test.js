@@ -9,7 +9,7 @@ const CASE = [
   { id: 'cover', type: 'extrude', group: 'top_lid', at: [0, 0, 30], depth: 4, shape: { kind: 'rect', w: 60, h: 40 } },
   { id: 'knob', type: 'cylinder', group: 'top_lid', at: [0, 0, 34], d: 10, h: 6 },
 ];
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const part = () => bench.page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('talk-cad')).part));
 // Whether a sentence was shown since the last time, as a look at the camera picture may have replaced it already.
 const said = (words) => until((want) => {
@@ -121,7 +121,7 @@ test('a name that fits nothing and "hide it" go to Claude, who knows what is hid
     await idle();
     assert.equal(wordsSent(), from + 1);
   }
-  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I hid the lid myself, which is these steps: "cover", "knob"/);
+  assert.match(bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt, /I hid the lid myself, which is these steps: "cover", "knob"/);
 });
 
 test('"bring back the lid" is done at once in a longer sentence, and goes to Claude when nothing of it is hidden', async () => {
@@ -137,7 +137,7 @@ test('"bring back the lid" is done at once in a longer sentence, and goes to Cla
   await said('It has a grip now.');
   await idle();
   assert.equal(wordsSent(), from + 1);
-  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /NEW words:\n.*make it nicer to hold/);
+  assert.match(bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt, /NEW words:\n.*make it nicer to hold/);
   await speak('Bring back the lid');
   await said('It is there already.');
   await idle();
@@ -183,7 +183,7 @@ test('"show only the lid" leaves one of three pieces, and one Undo or "show ever
   await idle();
   await hiddenAre();
   assert.equal(wordsSent(), from + 1);
-  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I hid everything except the lid myself, which is these steps: "body", "foot"/);
+  assert.match(bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt, /I hid everything except the lid myself, which is these steps: "body", "foot"/);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

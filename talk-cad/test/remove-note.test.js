@@ -4,7 +4,7 @@ import { bench, idle, openPage, speak, test, until, wait } from './page.js';
 openPage();
 const [brass, slot] = ['It is made of brass.', 'It has a slot on the back.'];
 const removed = `Person: I removed your note "${brass}" because it is wrong. Do not note it again unless I say so.`;
-const spoken = () => bench.asked.filter((a) => /NEW words/.test(a.prompt));
+const spoken = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt));
 const saidIs = (words) => until((t) => document.querySelector('#said').textContent === t, words);
 const notesAre = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#notes li span')].map((n) => n.textContent)) === w, JSON.stringify(want));
 const answered = async (words, answer) => {

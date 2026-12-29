@@ -10,7 +10,7 @@ const cover = block('cover', 'lid_h', { group: 'lid', at: [0, 0, 30] });
 const hinge = { joint: { id: 'lid_hinge', group: 'lid', axis: '+X', at: [0, 20, 30], min: 0, max: 90, now: 0 } };
 const motion = { motion: { id: 'round', moves: [{ joint: 'lid_hinge', to: 90 }, { joint: 'lid_hinge', to: 0 }] } };
 const hole = (id, x) => ({ feature: { id, label: 'Hole', type: 'hole', axis: '-Z', at: [x, 0, 30], d: 5, depth: 10 } });
-const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).length;
+const wordsSent = () => bench.asked.filter((a) => /^NEW words:/m.test(a.prompt)).length;
 const part = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part);
 const steps = async () => (await part()).features.map((f) => f.id);
 const saidIs = (words) => until((want) => document.querySelector('#said').textContent.startsWith(want), words);
@@ -69,7 +69,7 @@ test('"bring back the lid" returns it with its hinge and keeps the changes since
   await speak('Bring back the lid');
   await dimsAre('60 mm', '40 mm', '36 mm');
   await idle();
-  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I put the lid back myself, which is these steps: "cover"/);
+  assert.match(bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt, /I put the lid back myself, which is these steps: "cover"/);
 });
 
 test('"we don\'t need the lid" removes it at once, and a longer sentence about the lid goes to Claude', async () => {
@@ -148,7 +148,7 @@ test('a name that fits two steps, or a step that others are built on, goes to Cl
     assert.equal(wordsSent(), from + 1);
     assert.deepEqual(await steps(), ['body', 'hole_1', 'hole_2']);
   }
-  assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I removed the lid myself, which is these steps: "cover"/);
+  assert.match(bench.asked.findLast((a) => /^NEW words:/m.test(a.prompt)).prompt, /I removed the lid myself, which is these steps: "cover"/);
 });
 
 test('"remove all the holes" and "take out the holes" take them out at once, and undo brings them back', async () => {

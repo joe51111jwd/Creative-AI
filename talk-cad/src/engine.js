@@ -109,10 +109,12 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   let wake = () => {}; // ends the wait for a movement to rest
   async function rested() {
     while (next.at > performance.now()) {
+      let clock;
       await new Promise((ok) => {
         wake = ok;
-        setTimeout(ok, next.at - performance.now());
+        clock = setTimeout(ok, next.at - performance.now());
       });
+      clearTimeout(clock);
     }
   }
 

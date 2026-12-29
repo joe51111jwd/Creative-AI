@@ -296,6 +296,28 @@ test('other ways to say undo and redo work at once, and words about a part of th
   await count(2);
 });
 
+test('every way to say "new part" starts one at once, and words about a piece of the model go to Claude', async () => {
+  await bench.page.click('#new');
+  await count(0);
+  await told('there is a knob on it', [{ say: 'A knob.' }, cylinder('knob', 0)]);
+  await count(1);
+  const asked = spoken().length;
+  for (const words of ['Begin a new part.', 'Make a new part', 'Do a new part', "Let's do a new part", 'Start the next part', 'Okay, start on a new part', 'Start from scratch', "No, let's start from scratch."]) {
+    await speak(words);
+    await count(0);
+    await bench.page.click('#undo');
+    await count(1);
+  }
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+  for (const words of ['Make a new part for the lid', 'Start a new one']) {
+    await told(words, [{ say: `Heard: ${words}.` }]);
+    assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`), words);
+    await count(1);
+  }
+  assert.equal(spoken().length, asked + 2);
+});
+
 test('an undo before the answer only cancels the request, and a second one takes back the change before it', async () => {
   await bench.page.click('#new');
   await count(0);

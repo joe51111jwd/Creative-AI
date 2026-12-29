@@ -17,6 +17,9 @@ const ASKED = {
   save: ['How do I save this?', 'can I download it', 'where do I export the model', 'where is the save button', 'how can I save it as a STEP', 'how to save my work', 'okay, how do I save it to my computer', 'is there a way to save the animation', 'what do I press to save'],
   print: ['how do I print it', 'can I 3D print this', 'how can I print the part on my 3D printer', 'how do I print', 'where is the print button', 'how do I get it ready for printing'],
   undo: ['how do I undo', 'can I undo that', "where's the undo button", 'how do I undo the last two changes'],
+  redo: ['How do I redo?', 'how do I redo that', 'where is the redo button', 'can I redo that', 'can I redo the last two changes'],
+  name: ['How do I rename it?', 'how do I change the name', 'how do I name the part', 'where do I change the name', 'can I give it another name', 'how do I change the name of the model', 'how can I rename the project', 'can I rename the part', "where do I change the part's name", 'how do I give it a new name'],
+  apart: ['How do I take it apart?', 'how do I see the pieces', 'where is the take apart button', 'how can I pull the model apart', 'how do I look at all the pieces separately'],
   new: ['how do I start a new part', 'can I start over', 'where is the new part button', 'how can I make a new project'],
   open: ['how do I open an earlier part', 'can I open a project', 'where do I find my old projects', 'where are my earlier parts', 'where are my saved projects', 'where is my project', 'where are my old files', 'how do I get back to my last part'],
   size: ['how do I change a size', 'can I edit the dimensions', 'where do I change the size of it', 'how can I resize this'],
@@ -30,8 +33,6 @@ const ASKED = {
   camera: ['how do I start the camera', 'how do I turn on the camera', 'can I use my webcam', 'where is the camera button', 'how do I turn the camera on'],
   photo: ['how do I add a photo', 'can I use a picture', 'how do I upload photos', 'where is the photo button', 'how do I show you a picture of it', 'where do I add another photo'],
   units: ['how do I change the units', 'how do I switch to inches', 'can I change the units', 'how do I show it in millimetres', 'where is the units button', 'how do I see the sizes in inches'],
-  name: ['how do I rename it', 'can I rename the part', 'how do I change the name', "where do I change the part's name", 'how do I give it a new name'],
-  redo: ['how do I redo', 'can I redo that', 'where is the redo button', 'how do I redo the last two changes'],
   zoom: ['how do I zoom in', 'how do I zoom', 'can I zoom out', 'how do I zoom in on the model', 'how can I see it up close'],
   aloud: ['how do I turn on read aloud', 'how do I turn read aloud off', 'can I turn off the voice', 'how do I get you to read the answers out loud', 'where is the read aloud button', 'how do I hear the answers'],
   light: ['how do I turn on the light', 'can I turn the light off', 'where is the light button', 'how do I use the light'],
@@ -46,9 +47,10 @@ test('what is about the part, asks for more or is no question goes on as before'
     'can I make it wider', 'how do I open the lid', 'can I make the wall 3 mm', 'how do I change the wall thickness', 'how do I print the name on the lid', 'how do I save this and make it wider',
     'can I turn it on', 'how do I save weight', 'can I save the lid', 'where is the hole', 'where is the button', 'how do I start', 'save it', 'undo', 'can we undo that', 'how do I print it in PETG', 'can I save it as a 3MF',
     'how do I turn the crank', 'can I add a new part', 'can I open it', 'where is the lid',
+    'how do I take the lid off', 'how do I take the lid apart', 'how do I rename the lid', 'how do I change the name on the lid', 'how do I put it back', 'how do I redo the lid', 'how do I see the lid', 'take it apart', 'where is the name',
     'where did it go', 'where is it', 'where is my step', 'where is the film', 'where did you put the hole', 'where did you save weight', 'where is the file holder',
-    'where do I measure it', 'how do I measure the hole', 'how do I add a picture frame', 'how do I add a photo to the lid', 'how do I rename the lid', 'how do I redo the lid', 'how do I put it back', 'how do I zoom in on the lid',
-    'how do I add a light', 'how do I make it lighter', 'can I use a camera mount', 'how do I change the name on the lid', 'can I make it 5 inches', 'can I use inches', 'can I see it in inches',
+    'where do I measure it', 'how do I measure the hole', 'how do I add a picture frame', 'how do I add a photo to the lid', 'how do I zoom in on the lid',
+    'how do I add a light', 'how do I make it lighter', 'can I use a camera mount', 'can I make it 5 inches', 'can I use inches', 'can I see it in inches',
   ]) assert.equal(topic(words), null, words);
 });
 
@@ -58,6 +60,10 @@ test('a step, piece or size of that name comes first', () => {
   assert.equal(topic('how do I turn the mic on', named('mic')), null);
   assert.equal(topic('how do I open the lid', named('lid')), 'swing');
   assert.equal(topic('how do I change the size', partWith([body], { size: { value: 2, unit: 'mm', label: 'Size', source: 'said' } })), null);
+  assert.equal(topic('how do I change the name', named('name')), null);
+  assert.equal(topic('how do I see the pieces', named('chess_pieces')), null);
+  assert.equal(topic('where is the redo button', named('redo_button')), null);
+  assert.equal(topic('where is the take apart button', named('take_apart_button')), null);
   assert.equal(topic('how do I save this', named('save_button')), 'save');
   assert.equal(topic('where is the file', named('file')), null);
   assert.equal(topic('where is my file', partWith([body], { file: { value: 2, unit: 'mm', label: 'File', source: 'said' } })), null);
@@ -80,8 +86,8 @@ test('"turn it" is about the view only when nothing else can be meant', () => {
 
 test('every answer is one sentence with buttons that are on the page and words that work', () => {
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const works = (words) => fileAsked(words) || printAsked(words) || stepsToUndo(words) || asksLast(words, block) || viewAsked(words) || quickEdits(words, block) || stepsToRedo(words) || unitsAsked(words) || nameGiven(words) || [true, false].some((lit) => appWith({ part: block, mode: 'live', lit }).runs(words));
-  const ready = { empty: false, earlier: true, mode: 'photo', live: false, back: 'Stop', unit: 'mm' };
+  const works = (words) => fileAsked(words) || printAsked(words) || stepsToUndo(words) || asksLast(words, block) || viewAsked(words) || quickEdits(words, block) || stepsToRedo(words) || unitsAsked(words) || nameGiven(words) || [true, false].some((lit) => appWith({ part: block, mode: 'live', lit }).runs(words)) || words === 'take it apart';
+  const ready = { empty: false, earlier: true, mode: 'photo', live: false, back: 'Stop', unit: 'mm', pieces: 2 };
   const pages = [ready, ...['idle', 'playing', 'talk', 'measure'].map((mode) => ({ ...ready, mode })), ...['live', 'measure'].map((mode) => ({ ...ready, mode, live: true, unit: 'in' }))];
   for (const [name, asked] of Object.entries(ASKED)) {
     for (const words of asked) {
@@ -93,15 +99,21 @@ test('every answer is one sentence with buttons that are on the page and words t
         for (const quoted of says) assert.ok(works(plainWords(quoted)), `${name}: "${quoted}"`);
         const plain = said.replace(/"[^"]*"/g, '');
         for (const [, button] of plain.matchAll(/“(.+?)”/g)) assert.ok(page.includes(`>${button}<`), button);
-        for (const button of plain.match(/\b(?:Save|STL|Undo|Redo|New part|Open a project|Sizes|Front|Top|Side|Mic|Measure|Photo|Cancel|Light)\b/g) ?? []) assert.match(page, new RegExp(`>${button}\\b`), button);
+        for (const button of plain.match(/\b(?:Save|STL|Undo|Redo|Take apart|New part|Open a project|Sizes|Front|Top|Side|Mic|Measure|Photo|Cancel|Light)\b/g) ?? []) assert.match(page, new RegExp(`>${button}\\b`), button);
       }
     }
   }
+  assert.match(page, /<claude-header[^>]*>\s*<input id="part-name"/); // "the name at the top" is a field, no button
   const said = (words, now) => howToSaid(howToAsked(words, block), { ...ready, ...now });
   assert.equal(said('how do i save this'), 'Press Save at the top, or say "save it as an STL".');
   assert.equal(said('how do i save it as a step'), 'Press Save at the top, or say "save it as a STEP".');
   assert.equal(said('how do i save this', { empty: true }), 'There is nothing to save yet.');
   assert.equal(said('how do i print it', { empty: true }), 'There is nothing to print yet.');
+  assert.equal(said('how do i redo'), 'Press Redo at the top, or say "redo".');
+  assert.equal(said('how do i rename it'), 'Type over the name at the top, or say "rename it to phone stand".');
+  assert.equal(said('how do i take it apart'), 'Press Take apart under the model, or say "take it apart".');
+  assert.equal(said('how do i take it apart', { pieces: 1 }), 'The model is only one piece now, so there is nothing to take apart.');
+  assert.equal(said('how do i take it apart', { empty: true, pieces: 0 }), 'There is no model to take apart yet.');
   assert.equal(said('how do i open a project', { earlier: false }), 'Press Save, then “Open a project”.');
   assert.equal(said('where did you save it', { saved: 'box.stl' }), "box.stl is in your browser's downloads folder, usually Downloads, unless the browser asked you for another place.");
   assert.equal(said('where is my file'), 'No file has been saved yet: press Save at the top, or say "save it as an STL".');

@@ -155,6 +155,21 @@ const TOPICS = {
     button: whole('undo'),
     answer: () => 'Press Undo at the top, or say "undo that".',
   },
+  redo: {
+    asks: (words) => /^redo\b/.test(words) && stepsToRedo(words) !== null, // "put it back" may mean a piece
+    button: whole('redo'),
+    answer: () => 'Press Redo at the top, or say "redo".',
+  },
+  name: {
+    asks: whole(
+      `(?:re)?name (?:${IT}|(?:the|this|my) (?:project|file))`,
+      `(?:change|edit|set) (?:the|its|my) (?:(?:part|model|project|design|file)(?:'s)? )?(?:name|title)(?: of (?:${IT}|(?:the|this|my) (?:project|file)))?`,
+      `give ${IT} (?:a|another) (?:(?:new|different|better) )?name`,
+      `call ${IT} something else`,
+    ),
+    button: whole('name', 'rename'),
+    answer: () => 'Type over the name at the top, or say "rename it to phone stand".',
+  },
   new: {
     asks: whole('(?:start|start on|begin|make|do|create|open) (?:a new|the next) (?:part|model|project|design)', 'start another (?:part|model|project|design)', 'start (?:over|from (?:scratch|zero))'),
     button: whole('new', 'new (?:part|project|model)'),
@@ -215,20 +230,6 @@ const TOPICS = {
       const already = unitsAsked(words) === unit ? `Sizes are in ${unit === 'in' ? 'inches' : 'millimetres'} already: to change that, press` : 'Press';
       return `${already} the ${unit} button above the model, or say "show it in ${unit === 'in' ? 'millimetres' : 'inches'}".`;
     },
-  },
-  name: {
-    asks: whole(
-      `(?:re)?name ${IT}`,
-      `(?:change|edit|set) (?:the|its|my) (?:(?:part|model|project|design)(?:'s)? )?(?:name|title)(?: of ${IT})?`,
-      `give ${IT} (?:a|another) (?:(?:new|different|better) )?name`,
-      `call ${IT} something else`,
-    ),
-    answer: () => 'Type over the name at the top, or say "rename it to phone stand".',
-  },
-  redo: {
-    asks: (words) => /^redo\b/.test(words) && stepsToRedo(words) !== null, // "put it back" may be about a piece
-    button: whole('redo'),
-    answer: () => 'After an Undo, press Redo at the top, or say "redo that".',
   },
   zoom: {
     asks: whole(`zoom(?: (?:in|out|in and out|in or out))?(?: (?:on|of) (?:${IT}|the view))?`, `(?:see|look at|view) ${IT} (?:closer|closer up|up close)`),
@@ -306,10 +307,12 @@ const TOPICS = {
     pieces: true,
     asks: (words, part) => {
       const [, thing] = /^(?:take|pull) (.+) apart$/.exec(words) ?? /^(?:disassemble|explode) (.+)$/.exec(words) ?? /^put (.+?) (?:back )?together$/.exec(words) ?? [];
-      return whole('(?:see|spread(?: out)?) (?:all )?the pieces(?: (?:apart|out))?').test(words)
+      const spreads = whole('(?:see|view|look at|spread(?: out)?) (?:the|its|all|all the|all its) (?:(?:separate|single|individual) )?pieces(?: (?:apart|out|separately|on their own))?');
+      return (spreads.test(words) && !isOnPart('pieces', part))
+        || whole(`(?:take|pull) apart(?: ${IT})?`).test(words)
         || (Boolean(thing) && (whole(IT, 'everything', '(?:all )?the pieces').test(thing) || sameName(part.name, thing.replace(/^(?:the|my) /, '')) || (!part.features.length && /^the /.test(thing) && !ON_PAGE.test(thing))));
     },
-    button: whole('take apart', 'put together'),
+    button: whole('(?:take|pull) (?:it )?apart', 'exploded view', 'put together'),
     answer: (words, { empty, pieces, apart, out }) => {
       if (empty) return 'There is no model to take apart yet.';
       if (pieces < 2) return 'The model is only one piece now, so there is nothing to take apart.';

@@ -4,7 +4,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 
 | File | What it is |
 |---|---|
-| `SUMMARY.md`, `summary.json` | rates, problems the person marked, errors, and what led to what |
+| `SUMMARY.md`, `summary.json` | rates, problems the person marked, errors, and what led to what. Under each marked problem (`marks` in the JSON): the words around it, the model as it stood, the last request to Claude and any build problems |
 | `session.json` | when, which browser, screen and app version, plus `name` and `notes`: what the person said the part was and what should have been right |
 | `camera-1.mp4` | the camera with the microphone, every frame. A new number starts if the camera is changed |
 | `screen-1.mp4` | the whole page as it looked. No wider than 2560 or taller than 1440. `model-1.mp4` instead if sharing the tab was declined or the browser could not film it |

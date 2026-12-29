@@ -1,0 +1,76 @@
+// The summary of a recording says what was going on at each marked problem.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { summarize } from '../scripts/summary.mjs';
+
+async function summaryOf(t, events) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-summary-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(path.join(dir, 'events.ndjson'), events.map((e, i) => `${JSON.stringify({ id: i + 1, ...e })}\n`).join(''));
+  await summarize(dir);
+  const md = readFileSync(path.join(dir, 'SUMMARY.md'), 'utf8');
+  return {
+    marks: JSON.parse(readFileSync(path.join(dir, 'summary.json'), 'utf8')).marks,
+    lines: md.split('## Problems the person marked\n')[1].split('\n\n## Errors')[0].split('\n'),
+  };
+}
+
+test('each mark says what was said, what the model was, and what was asked', async (t) => {
+  const { marks, lines } = await summaryOf(t, [
+    { t: 900, taken: 900, type: 'still', file: 'stills/000001.jpg', sharp: 1 },
+    { t: 1000, type: 'heard', text: 'It is a stapler', via: 'voice' },
+    { t: 2000, type: 'mark' },
+    { id: 50, t: 7500, type: 'request', task: 'rough', file: 'requests/001.json', sent: true },
+    { t: 9000, type: 'build', steps: 2, ms: 5, problems: [{ id: 'arm_round', level: 'warning', text: 'only 7 of 26 edges could take the fillet' }, { id: null, level: 'warning', text: 'the part is in 2 separate pieces' }] },
+    { t: 9500, type: 'reply', cause: 50, ms: 2000 },
+    { t: 9600, type: 'model', cause: 50, file: 'models/001.jpg' },
+    { t: 20000, taken: 20000, type: 'still', file: 'stills/000002.jpg', sharp: 1 },
+    { t: 21000, type: 'heard', text: 'The hinge is wrong', via: 'voice' },
+    { t: 22000, type: 'mark' },
+    { t: 26000, type: 'heard', text: 'It should be at the back', via: 'voice' },
+    { t: 28000, type: 'heard', text: 'Too late to count', via: 'voice' },
+    { t: 29000, type: 'build', steps: 2, ms: 5, problems: [] },
+    { t: 29500, type: 'model', file: 'models/002.jpg' },
+  ]);
+  assert.deepEqual(lines, [
+    '- `0:02.0` see stills/000001.jpg',
+    '  - Words: `0:01.0` "It is a stapler"',
+    '  - Model: nothing built yet',
+    '- `0:22.0` see stills/000002.jpg',
+    '  - Words: `0:21.0` "The hinge is wrong", `0:26.0` "It should be at the back"',
+    '  - Model: models/001.jpg',
+    '  - Last request: rough (requests/001.json), answered by then',
+    '  - Build problems: arm_round: only 7 of 26 edges could take the fillet; whole part: the part is in 2 separate pieces',
+  ]);
+  assert.deepEqual(marks[0], { t: 2000, still: 'stills/000001.jpg', words: [{ t: 1000, text: 'It is a stapler' }], model: null, model_replaced: null, request: null, problems: [] });
+  assert.equal(marks[1].model, 'models/001.jpg');
+  assert.deepEqual(marks[1].request, { file: 'requests/001.json', task: 'rough', sent: true, answered: true });
+  assert.deepEqual(marks[1].problems.map((p) => p.id), ['arm_round', null]);
+});
+
+test('a late answer and a model picture that was written over are pointed out', async (t) => {
+  const { marks, lines } = await summaryOf(t, [
+    { t: 1000, type: 'model', file: 'models/002.jpg' },
+    { id: 50, t: 2000, type: 'request', task: 'look', file: 'requests/003.json', sent: true },
+    { t: 3000, type: 'mark' },
+    { t: 4000, type: 'reply', cause: 50, ms: 2000 },
+    { t: 5000, type: 'model', file: 'models/002.jpg' },
+  ]);
+  assert.deepEqual(lines.slice(1), [
+    '  - Model: models/002.jpg (this picture was replaced at `0:05.0`, after the mark)',
+    '  - Last request: look (requests/003.json), not answered by then',
+  ]);
+  assert.equal(marks[0].model_replaced, 5000);
+});
+
+test('a recording with no model events still summarises', async (t) => {
+  const { marks, lines } = await summaryOf(t, [
+    { id: 50, t: 1000, type: 'request', task: 'talk', file: 'requests/001.json', sent: false },
+    { t: 40000, type: 'mark' },
+  ]);
+  assert.deepEqual(lines, ['- `0:40.0` see no still', '  - Model: nothing built yet', '  - Last request: talk (requests/001.json), written down but not sent']);
+  assert.equal(marks[0].model, null);
+});

@@ -91,6 +91,23 @@ export async function summarize(dir) {
     return { file: e.file, starts_ms: e.t, size: [e.width, e.height], seconds: +long.toFixed(1), frames, fps: frames && long > 0 ? +(frames / long).toFixed(1) : null };
   }));
   const stills = of('still');
+  const near = (t) => stills.reduce((a, b) => (Math.abs(b.taken - t) < Math.abs((a?.taken ?? Infinity) - t) ? b : a), null)?.file ?? null;
+  // What was said around each mark, and what the person was looking at.
+  const marks = of('mark').map((m) => {
+    const before = (type) => of(type).findLast((e) => e.t <= m.t);
+    const model = before('model');
+    const request = before('request');
+    return {
+      t: m.t,
+      still: near(m.t),
+      words: of('heard').filter((e) => e.t >= m.t - 15000 && e.t <= m.t + 5000).map((e) => ({ t: e.t, text: e.text })),
+      model: model?.file ?? null,
+      // Two answers to one request number share a file, and the later one wins.
+      model_replaced: (model && of('model').findLast((e) => e.t > m.t && e.file === model.file)?.t) ?? null,
+      request: request ? { file: request.file, task: request.task, sent: request.sent, answered: of('reply').some((e) => e.cause === request.id && e.t <= m.t) } : null,
+      problems: before('build')?.problems ?? [],
+    };
+  });
   const files = {};
   for (const f of await readdir(dir, { recursive: true })) {
     const s = await stat(path.join(dir, f));
@@ -108,6 +125,7 @@ export async function summarize(dir) {
     silent_seconds: stats.filter((e) => e.mic !== null && e.mic < 0.002).length,
     events: Object.fromEntries(Object.entries(Object.groupBy(events, (e) => e.type)).map(([k, v]) => [k, v.length])),
     films,
+    marks,
     files,
   };
   await writeFile(path.join(dir, 'summary.json'), `${JSON.stringify(out, null, 2)}\n`);
@@ -122,8 +140,14 @@ export async function summarize(dir) {
     for (const k of kids.get(e.id) ?? []) tell(k, depth + (text ? 1 : 0));
   };
   events.filter((e) => !e.cause || !known.has(e.cause)).forEach((e) => tell(e, 0));
-  const near = (t) => stills.reduce((a, b) => (Math.abs(b.taken - t) < Math.abs((a?.taken ?? Infinity) - t) ? b : a), null)?.file ?? 'no still';
   const list = (items) => (items.length ? items.map((x) => `- ${x}`).join('\n') : '- none');
+  const aboutMark = (m) => [
+    `\`${clock(m.t)}\` see ${m.still ?? 'no still'}`,
+    m.words.length && `Words: ${m.words.map((w) => `\`${clock(w.t)}\` "${short(w.text, 300)}"`).join(', ')}`,
+    `Model: ${m.model ?? 'nothing built yet'}${m.model_replaced ? ` (this picture was replaced at \`${clock(m.model_replaced)}\`, after the mark)` : ''}`,
+    m.request && `Last request: ${m.request.task} (${m.request.file}), ${!m.request.sent ? 'written down but not sent' : m.request.answered ? 'answered by then' : 'not answered by then'}`,
+    m.problems.length && `Build problems: ${m.problems.map((p) => `${p.id ?? 'whole part'}: ${short(p.text)}`).join('; ')}`,
+  ].filter(Boolean).join('\n  - ');
   await writeFile(path.join(dir, 'SUMMARY.md'), `# ${out.name || 'Recording'} ${out.id}
 
 ${session.finished ? '' : 'This recording was cut off; everything up to the last second is here.\n\n'}${session.notes ? `**What the person said afterwards:** ${session.notes}\n\n` : ''}- Length: ${out.seconds} s
@@ -134,7 +158,7 @@ ${films.map((f) => `- ${f.file}: ${f.size.join(' × ')}, ${f.seconds} s${f.frame
 - App version: ${session.app?.commit ?? 'unknown'}${session.app?.edited ? ' with local edits' : ''}
 
 ## Problems the person marked
-${list(of('mark').map((e) => `\`${clock(e.t)}\` see ${near(e.t)}`))}
+${list(marks.map(aboutMark))}
 
 ## Errors
 ${list(of('error').map((e) => `\`${clock(e.t)}\` ${e.where}: ${short(e.text)}`))}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -4486,6 +4486,30 @@ test('a piece that was removed comes back as it was, and what was changed since 
   assert.equal(back(out(hidden, 'lid'), hidden, 'lid').features[1].off, undefined, 'it is to be seen again');
   assert.deepEqual(back(out(p, 'knob'), p, 'knob'), p, 'one step of a piece');
   assert.deepEqual(back(out(p, 'lid', 'arm'), p, 'lid', 'arm').features, p.features, 'two pieces');
+});
+
+test('what the last change removed or hid is found, unless it changed more than that', () => {
+  const { p, out } = caseWithLid();
+  const now = out(p, 'lid');
+  assert.deepEqual(lastGone(p, now), { steps: ['cover', 'knob'], groups: ['lid'] });
+  assert.deepEqual(putBackIn(now, p, lastGone(p, now)).features, p.features);
+  const stepOnly = clone(p);
+  takeOut(stepOnly, ['arm']);
+  assert.deepEqual(lastGone(p, stepOnly), { steps: ['arm'], groups: [] }, 'its joint is still there');
+  assert.deepEqual(putBackIn(stepOnly, p, lastGone(p, stepOnly)), p);
+
+  const hide = (part, ...ids) => ({ ...part, features: part.features.map((f) => (ids.includes(f.id) ? { ...f, off: true } : f)) });
+  assert.deepEqual(lastGone(p, hide(p, 'cover', 'knob')), { hidden: ['cover', 'knob'] });
+  assert.deepEqual(lastGone(hide(p, 'arm'), hide(p, 'arm', 'hole')), { hidden: ['hole'] }, 'what was hidden before stays so');
+
+  assert.equal(lastGone(p, p), null);
+  assert.equal(lastGone(now, p), null, 'steps came');
+  assert.equal(lastGone(hide(p, 'arm'), p), null, 'a step was shown');
+  assert.equal(lastGone(p, hide(now, 'arm')), null, 'one removed and another hidden');
+  const changed = (...lines) => lines.reduce((all, line) => (applyLine(all, line), all), clone(now));
+  assert.equal(lastGone(p, changed({ param: 'wall', value: 4, source: 'user' })), null, 'a size too');
+  assert.equal(lastGone(p, changed({ feature: { id: 'arm', group: 'arm', type: 'cylinder', d: 5, h: 12 } })), null, 'another step too');
+  assert.equal(lastGone(p, changed({ feature: { id: 'foot', type: 'cylinder', d: 8, h: 2 } })), null, 'something in its place');
 });
 
 test('a piece goes behind the nearest earlier step that is left, and without a tie to one that is gone', () => {

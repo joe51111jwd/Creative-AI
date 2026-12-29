@@ -120,7 +120,11 @@ test('a removed photo comes back to its place, is not sent again, and outlasts a
     assert.equal(await page.locator('#said').innerText(), 'Picture removed.');
     await wait(1500); // until it is out of the store too
     assert.equal((await stored()).length, 1);
-    await page.click('#bring-back');
+    if (i === 0) await page.click('#bring-back');
+    else {
+      await page.fill('#words', 'Bring it back');
+      await page.click('#type [type=submit]');
+    }
     await inStrip(2);
     assert.deepEqual((await kept()).map((v) => v.data), data);
     await open(i);

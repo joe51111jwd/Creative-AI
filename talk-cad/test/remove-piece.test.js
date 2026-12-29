@@ -71,6 +71,34 @@ test('"bring back the lid" returns it with its hinge and keeps the changes since
   assert.match(bench.asked.findLast((a) => /NEW words/.test(a.prompt)).prompt, /I put the lid back myself, which is these steps: "cover"/);
 });
 
+test('"bring it back" returns what was just removed or hidden, and goes to Claude when that is not the last change', async () => {
+  const [before, from] = [await part(), wordsSent()];
+  const WHOLE = ['60 mm', '40 mm', '36 mm'];
+  const NO_LID = ['60 mm', '40 mm', '31 mm'];
+  for (const [gone, words] of [['Remove the lid.', 'Bring it back.'], ['Hide the lid.', 'Bring that back'], ['Remove the lid', 'Bring them back, please.']]) {
+    await speak(gone);
+    await dimsAre(...NO_LID);
+    await speak(words);
+    await saidIs('The lid is back.');
+    await dimsAre(...WHOLE);
+    const now = await part();
+    assert.deepEqual([now.features, now.joints, now.motion, now.params], [before.features, before.joints, before.motion, before.params], gone);
+  }
+  await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
+  await bench.page.locator('#steps li[data-step="cover"]').getByRole('button', { name: 'Remove', exact: true }).click();
+  await dimsAre(...NO_LID);
+  await speak('Bring it back');
+  await dimsAre(...WHOLE);
+  assert.deepEqual((await part()).features, before.features, 'the Remove button');
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+
+  bench.answers = [[{ say: 'Bring what back?' }]];
+  await speak('Bring it back');
+  await saidIs('Bring what back?');
+  await idle();
+  assert.equal(wordsSent(), from + 1);
+});
+
 test('an answer on its way does not bring the lid back', async () => {
   const from = wordsSent();
   bench.answers = [[{ wait: 1500 }, cover, block('rim', 6, { group: 'lid', at: [0, 0, 30] }), hinge, motion, block('body', 25)]];

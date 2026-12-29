@@ -3849,6 +3849,23 @@ export function takeOut(part, ids, groups = []) {
   return new Set(before.filter((v) => !left.has(v)).flatMap((v) => [...paramsUsed(v, part)]));
 }
 
+// What the change from `was` to `part` took off the screen: { steps, groups } as removalOf() gives them when it removed steps,
+// { hidden: their ids } when it hid some. Null when it did neither, or changed another step or a size too.
+export function lastGone(was, part) {
+  const now = new Map(part.features.map((f) => [f.id, f]));
+  const shown = ({ off, ...f }) => f;
+  const stayed = was.features.filter((f) => now.has(f.id));
+  if (stayed.length < now.size || stayed.some((f) => !same(shown(f), shown(now.get(f.id))))) return null;
+  if (Object.entries(part.params).some(([name, p]) => p.value !== was.params[name]?.value)) return null;
+  const gone = was.features.filter((f) => !now.has(f.id));
+  const hidden = stayed.filter((f) => !f.off && now.get(f.id).off).map((f) => f.id);
+  if (Boolean(gone.length) === Boolean(hidden.length)) return null;
+  if (hidden.length) return { hidden };
+  const left = [...part.features, ...(part.joints ?? [])]; // the Remove button at a step leaves its joint
+  const groups = [...new Set(gone.map((f) => f.group))].filter((group) => group && !left.some((v) => v.group === group));
+  return { steps: gone.map((f) => f.id), groups };
+}
+
 // Puts `v` from the list `old` into `list`, right after the nearest one before it that is still there.
 function intoPlace(list, old, v) {
   const at = (id) => list.findIndex((x) => x.id === id);

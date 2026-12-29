@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1189,10 +1189,12 @@ function returnPieces(steps, lifted, names) {
 
 const theNames = (names) => names.map((name) => `the ${name}`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
 
+const areMany = (names) => names.length > 1 || isPlural(names[0]);
+
 // Hides or shows steps as one edit. `names` is what they said the pieces are called, or left out for everything.
 function hideSteps(steps, off, names) {
   const it = names ? `T${theNames(names).slice(1)}` : 'Everything';
-  const many = names?.length > 1;
+  const many = Boolean(names) && areMany(names);
   const are = many ? 'are' : 'is';
   const changing = steps.filter((f) => Boolean(f.off) !== off);
   if (!changing.length) return say(`${it} ${are} already hidden.`);
@@ -1245,7 +1247,7 @@ function removeSteps(ids, told, groups = []) {
 
 function removeNamed(names, all) {
   const { steps, groups } = removalNamed(names, s.part, all);
-  const [are, them] = names.length > 1 || isPlural(names[0]) ? ['are', 'them'] : ['is', 'it'];
+  const [are, them] = areMany(names) ? ['are', 'them'] : ['is', 'it'];
   const list = steps.map((id) => `"${stepName(s.part.features.find((f) => f.id === id))}"`).join(', ');
   say(`T${theNames(names).slice(1)} ${are} removed. Say undo to bring ${them} back.`);
   removeSteps(steps, `I removed ${theNames(names)} myself, which is these steps: ${list}. Do not add ${them} again unless I ask.`, groups);
@@ -1262,18 +1264,33 @@ function removedBefore(names) {
   return part && { ...found, part };
 }
 
-function returnNamed(names) {
-  const { steps, groups, part } = removedBefore(names);
+function returnNamed(names, { steps, groups, part } = removedBefore(names)) {
   const list = steps.map((id) => `"${stepName(part.features.find((f) => f.id === id))}"`).join(', ');
   edit(() => {
     s.part = part;
-    byHand(`I put ${theNames(names)} back myself, which is these steps: ${list}. Keep ${names.length > 1 ? 'them' : 'it'} unless I ask.`);
+    byHand(`I put ${theNames(names)} back myself, which is these steps: ${list}. Keep ${areMany(names) ? 'them' : 'it'} unless I ask.`);
     for (const r of inFlight()) {
       steps.forEach((id) => r.removed.delete(id));
       groups.forEach((group) => r.emptied.delete(group));
     }
   });
-  say(`T${theNames(names).slice(1)} ${names.length > 1 ? 'are' : 'is'} back.`);
+  say(`T${theNames(names).slice(1)} ${areMany(names) ? 'are' : 'is'} back.`);
+}
+
+// What brings back the picture, piece or step that went last, for "bring it back". Null when something else was done since.
+function lastReturn() {
+  if (!$('bring-back').hidden) return returnRemoved;
+  if (future.length || !changesHere(past)) return null; // after an undo it may mean what that took away
+  const was = past.at(-1);
+  const gone = lastGone(was, s.part);
+  if (!gone) return null;
+  const steps = was.features.filter((f) => (gone.hidden ?? gone.steps).includes(f.id));
+  const things = thingsIn(steps, was.features);
+  const alike = things.length === 1 && steps.length > 1 && !steps[0].group; // such as two steps "Hole"
+  const names = alike || things.length > 3 ? ['steps'] : things;
+  if (gone.hidden) return () => hideSteps(s.part.features.filter((f) => gone.hidden.includes(f.id)), false, names);
+  const part = putBackIn(s.part, was, gone);
+  return part && (() => returnNamed(names, { ...gone, part }));
 }
 
 function removeClicked() {
@@ -1428,7 +1445,7 @@ const COMMANDS = [
   [pieces(/^(?:show|unhide) the /, (names) => eachNamed(names) && allNamed(names).some((f) => f.off)), onScreen((names) => hideSteps(allNamed(names), false, names))], // else "show the back" turns the view
   [/^bring (?:everything back|back everything)$/, onScreen(() => returnPieces(s.part.features, viewer.out)), () => viewer.out.length > 0 || s.part.features.some((f) => f.off)],
   [{ exec: (words, text) => piecesBrought(words, text, canReturn) }, onScreen((names) => returnPieces(allNamed(names), liftedNamed(names), names))],
-  [{ exec: (words, text) => piecesBrought(words, text, (names) => removedBefore(names) !== null) }, onScreen(returnNamed)],
+  [{ exec: (words, text) => piecesBrought(words, text, (names) => removedBefore(names) !== null) }, onScreen((names) => returnNamed(names))],
   [{ exec: (words) => (/^from /.test(words) ? null : viewAsked(words, s.part.name)) }, movesView(turnView)],
   [/^(?:zoom (?:in|out)|(?:zoom in )?(?:a (?:little bit|bit|little) )?closer)(?: (?:more|further|a (?:little bit|bit|little)(?: more)?))?$/, movesView((m) => zoomView(m[0]))],
   [{ exec: (words) => fitAsked(words) && words }, movesView(() => viewer.fit()), meansScreen],
@@ -1499,6 +1516,7 @@ const NEW_PART = [/^((new|next) part|start (over|again|from (scratch|zero))|(sta
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [/^put it back (to )?(the way|how) it was( before)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // like "put it back"
+  [{ exec: (words) => (/^bring (?:it|that|them) back$/.test(words) ? lastReturn() : null) }, onScreen((bringBack) => bringBack())],
   // "I didn't mean that" may also answer Claude's question.
   [{ exec: (words) => rejectsLast(words) && words }, onScreen(() => undo()), (words) => canCancel() || !claudeAsks() || !words.includes(' mean')],
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
@@ -1587,7 +1605,7 @@ function beforeNewPart(text) {
 }
 
 // After a change these may take it back, or "go back" may mean the back of the real part, so Claude gets the whole sentence.
-const UNCLEAR_AFTER = /^(never ?mind|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
+const UNCLEAR_AFTER = /^(never ?mind|bring (it|that|them) back|(forget|ignore) (about )?(it|that)|cancel( it)?|go back)$/;
 
 // "Move the hole 5 mm and rotate it 90 degrees" is all about the hole, and so is "and flip it over".
 const mayTurnPiece = (words) => Boolean(turnAsked(words) || overAsked(words)) && !/\bthe (?:model|view|part)\b/.test(words);
@@ -4157,12 +4175,13 @@ function namesOf(things) {
   return names.length ? `${names.join(', ')} and ${last}` : last;
 }
 
-// What is hidden, by name: a group of which every step is hidden counts as one thing.
-function hiddenThings() {
-  const { features } = s.part;
-  const whole = (f) => f.group && features.every((x) => x.group !== f.group || x.off);
-  return [...new Set(features.filter((f) => f.off).map((f) => (whole(f) ? f.group.replaceAll('_', ' ') : nameInside(f))))];
+// The names of some steps out of all `features`: a group of which every step is among them counts as one thing.
+function thingsIn(steps, features) {
+  const whole = (f) => f.group && features.every((x) => x.group !== f.group || steps.includes(x));
+  return [...new Set(steps.map((f) => (whole(f) ? f.group.replaceAll('_', ' ') : nameInside(f))))];
 }
+
+const hiddenThings = () => thingsIn(s.part.features.filter((f) => f.off), s.part.features);
 
 // What a STEP, STL or GLB file or a film made now will lack, as the end of the sentence that says it is saved.
 // A file with only one piece has the `steps` of that piece, none of them hidden.

@@ -52,6 +52,7 @@ const ROWS = 20; // and from so many copies in all when they are rings of fewer,
 const SHALLOW = 1; // mm, a groove or an engraved shape no deeper than this does not shape the pocket for a piece
 const DENT = 1 / 6; // a blind cut that opens this part of a piece, as seen from there, or more makes a tray or cup of it
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
+const NEARLY = 0.05; // an edge of a joint shorter than this, in mm, is where corners that nearly meet were joined apart
 const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
 const HAIR = 0.01; // mm, a rod that meets another one just as thick gets this much less in diameter when its blend fails
 // Directions spread evenly all round, about 10 degrees apart.
@@ -2518,13 +2519,13 @@ export function createKernel(r) {
     }
   }
 
-  // Tells whether a point lies on one of these faces. Boxes are compared first, as measuring takes longer.
-  function onFaces(faces) {
+  // Tells whether a point lies on one of these faces, or `off` from it. Boxes are compared first, as measuring takes longer.
+  function onFaces(faces, off = 0.01) {
     const side = faces.map((face) => ({ face, box: looseBox(face) }));
     return (p) => {
-      const around = [p.map((v) => v - 0.01), p.map((v) => v + 0.01)];
+      const around = [p.map((v) => v - off), p.map((v) => v + off)];
       const vertex = once(() => r.makeVertex(p));
-      return side.some(({ face, box }) => overlap(box, around) && r.measureDistanceBetween(vertex(), face) < 0.01);
+      return side.some(({ face, box }) => overlap(box, around) && r.measureDistanceBetween(vertex(), face) < off);
     };
   }
 
@@ -3241,6 +3242,7 @@ export function createKernel(r) {
   }
 
   // One operation with several tools, which may overlap. `left` has the faces that each tool of a cut leaves on the result.
+  // Corners and edges no further than `fuzz` from each other are made one.
   function allAtOnce(body, list, how, fuzz = 0) {
     const oc = r.getOC();
     const [mine, others] = [[body], list].map((shapes) => {
@@ -7010,14 +7012,14 @@ export function createKernel(r) {
   function hollowSoftened(body, f, num, warn, earlier) {
     const t = num(f.t);
     if (!(t > 0) || !earlier.some(softens) || earlier.some((e) => e.f.type === 'shell')) return null;
-    const sharp = madeAgain(earlier, false, num);
+    const sharp = madeAgain(earlier, false, num, () => spacesIn(earlier));
     const open = sharp.faces.filter(opening(sharp, f.open));
     const touches = (e, shapes) => [0.25, 0.5, 0.75].some((k) => {
       const spot = r.makeVertex(e.pointAt(k).toTuple());
       return shapes.some((x) => r.measureDistanceBetween(spot, x) < TOL);
     });
     const rims = new Map(); // fillet or chamfer -> the edges of the rim that it took
-    const whole = madeAgain(earlier, true, num, (step) => {
+    const whole = madeAgain(earlier, true, num, () => spacesIn(earlier), (step) => {
       rims.set(step, []);
       return (e) => touches(e, open) && rims.get(step).push(e) > 0;
     });
@@ -7643,12 +7645,14 @@ export function createKernel(r) {
     return spaces.length ? { steps: out, spaces, opened: cuts.size > 0, unopened: chain.filter((entry) => !cuts.has(entry)) } : null;
   }
 
+  const spacesIn = (chain) => filledChain(chain)?.spaces ?? [];
+
   // The body that these steps make. Without `edges` its later fillets and chamfers are left out, and
-  // `spare` gives for each of those which edges it leaves sharp.
-  const madeAgain = (chain, edges, num, spare) => chain.reduce((body, entry) => stepAgain(body, entry, edges, num, spare), null);
+  // `spare` gives for each of those which edges it leaves sharp. `spaces` is for blendInto().
+  const madeAgain = (chain, edges, num, spaces, spare) => chain.reduce((body, entry) => stepAgain(body, entry, edges, num, spaces, spare), null);
 
   // The body after one more of these steps.
-  function stepAgain(body, { f, tools: list, solid: made }, edges, num, spare = () => undefined) {
+  function stepAgain(body, { f, tools: list, solid: made }, edges, num, spaces, spare = () => undefined) {
     if (f.type === 'fillet' || f.type === 'chamfer') {
       try {
         return edges ? blend(body, { ...f, skip: spare(f) }, num, () => {}) : body;
@@ -7661,7 +7665,7 @@ export function createKernel(r) {
     if (made.op === 'cut') return combine(body, list, 'cut');
     if (!body) return joinEach(list);
     const joined = joinTo(body, list);
-    return takesBlend(f, () => {}) ? blendInto(joined, body, list, f, num, () => {}) : joined;
+    return takesBlend(f, () => {}) ? blendInto(joined, body, list, f, num, () => {}, spaces) : joined;
   }
 
   // A shape without the texts in it and in its "also": null when nothing is left, and the shape itself when it has none,
@@ -7732,7 +7736,7 @@ export function createKernel(r) {
         // What the letters or marks kept from being rounded or hollowed in full stays whole, or the room gets too tight for the piece.
         if (found && ['fillet', 'chamfer', 'shell'].includes(entry.f.type) && entry.problems.length) continue;
         if (found) {
-          out = plain.f.type === 'shell' ? shell(out, plain.f, num, () => {}, steps) : stepAgain(out, plain, true, num);
+          out = plain.f.type === 'shell' ? shell(out, plain.f, num, () => {}, steps) : stepAgain(out, plain, true, num, () => spacesIn(steps));
           steps.push({ ...plain, made: madeOf(held(out), entry.made.springs) });
         } else steps.push(plain);
       }
@@ -7947,7 +7951,7 @@ export function createKernel(r) {
     try {
       hollow = filledChain(chain);
       for (const edges of hollow ? [true, false] : []) {
-        const out = madeAgain(hollow.steps, edges, num);
+        const out = madeAgain(hollow.steps, edges, num, () => hollow.spaces);
         // On the solid body a fillet may find another edge, and take away what the piece still has.
         if (!sound(out) || volumeOf(body.cut(out)) >= volumeOf(body) * 1e-5) continue;
         full = { body: out, chain: hollow.steps };
@@ -7995,7 +7999,7 @@ export function createKernel(r) {
     // They come after the last rounding, which would find the rims of the cylinders too.
     const last = steps.findLastIndex(({ f }) => f.type === 'fillet' || f.type === 'chamfer') + 1;
     for (const { after, entry } of plain.toReversed()) steps.splice(Math.max(after, last), 0, entry);
-    return { body: madeAgain(steps, true, num), chain: steps };
+    return { body: madeAgain(steps, true, num, () => spacesIn(chain)), chain: steps };
   }
 
   // ---------- lettering and other shallow marks on a piece ----------
@@ -8082,7 +8086,7 @@ export function createKernel(r) {
         let body = start;
         for (const e of later) {
           // The hollow is made anew, as the old one may reach into what stood out.
-          body = e.f.type === 'shell' ? shell(body, e.f, num, () => {}, made) : stepAgain(body, e, true, num);
+          body = e.f.type === 'shell' ? shell(body, e.f, num, () => {}, made) : stepAgain(body, e, true, num, () => spacesIn(made));
           made.push({ ...e, made: madeOf(held(body), e.made.springs) });
         }
         if (body?.solids.length && (!later.length || body.solids.every(sound))) Object.assign(plain, { body, chain: made });
@@ -8558,11 +8562,11 @@ export function createKernel(r) {
     return edgeInfo(joined).filter((e) => known.some((x) => x.edge.isSame(e.edge)) || sides.every((on) => e.pts.every(on)));
   }
 
-  // Edges that meet end to end, as one list for each line they make.
-  function linesOf(edges) {
+  // Edges that meet end to end, or no further than `off` apart, as one list for each line they make.
+  function linesOf(edges, off = 0.01) {
     const lines = [];
     for (const e of edges) {
-      const touches = (x) => [0, 4].some((i) => [0, 4].some((j) => dist(e.pts[i], x.pts[j]) < 0.01));
+      const touches = (x) => [0, 4].some((i) => [0, 4].some((j) => dist(e.pts[i], x.pts[j]) < off));
       const near = lines.filter((line) => line.some(touches));
       for (const line of near) lines.splice(lines.indexOf(line), 1);
       lines.push([...near.flat(), e]);
@@ -8747,11 +8751,27 @@ export function createKernel(r) {
     return slant > 0.5 && most > 0 && most < rad ? { end, dir, by: (2 * most) / slant } : null;
   }
 
+  // How wide a flat face is at most, across its narrower way.
+  function narrowest(face) {
+    const pts = face.edges.flatMap((e) => [0, 0.25, 0.5, 0.75].map((t) => e.pointAt(t).toTuple()));
+    const out = unit(face.normalAt().toTuple());
+    const side = unit(add(pts[1], pts[0], -1));
+    const up = cross(out, side);
+    const across = (deg) => {
+      const way = add(side.map((v) => v * Math.cos(deg * (Math.PI / 180))), up, Math.sin(deg * (Math.PI / 180)));
+      const levels = pts.map((p) => dot(p, way));
+      return Math.max(...levels) - Math.min(...levels);
+    };
+    return Math.min(...[0, 30, 60, 90, 120, 150].map(across));
+  }
+
   // Where a corner of a flat end just comes out through the wall, the joint runs over slivers
   // that no fillet fits on. This lets such ends go on until they lie in the body, as long as
-  // that adds less than the blend itself would. Null when there is none.
-  function sinkEnds(joined, body, list, shared, rad) {
-    const more = list.flatMap((solid) => endsOn(solid, shared).flatMap((face) => reachIn(face, solid, body, rad)));
+  // that adds less than the blend itself would, and none goes on further than it is wide. Null when there is none.
+  function sinkEnds(joined, body, list, shared, asked) {
+    const ends = list.flatMap((solid) => endsOn(solid, shared).map((face) => ({ solid, face, wide: narrowest(face) })));
+    const rad = Math.min(asked, Math.max(0, ...ends.map(({ wide }) => wide)));
+    const more = ends.flatMap(({ solid, face, wide }) => reachIn(face, solid, body, Math.min(rad, wide)));
     if (!more.length) return null;
     const filled = (1 - Math.PI / 4) * rad * rad * shared.reduce((sum, e) => sum + r.measureLength(e.edge), 0);
     // Measured on the small pieces: the volume of a whole part with smooth surfaces is not exact enough.
@@ -8762,7 +8782,8 @@ export function createKernel(r) {
 
   // Fillets each line of the joint by itself, for where they can't all take the radius asked for.
   // Once one is done the others are tried together with its radius, so that copies look alike.
-  function blendApart(joined, shared, asked, num, warn) {
+  // `all` is the joint with what was left out of `shared`, which may take that smaller radius too.
+  function blendApart({ joined, shared, all }, asked, num, warn) {
     const lines = linesOf(shared);
     const fit = (body, some, most) => filletToFit(body, asked, { skip: () => (e) => !some.some((x) => x.edge.isSame(e)), most }, num, warn);
     let solid = joined;
@@ -8798,7 +8819,47 @@ export function createKernel(r) {
     if (!done) throw wrong;
     if (done < lines.length) warn(`its joint was blended in ${done} of ${lines.length} places and left sharp in the rest: ${reason(wrong)}`);
     else if (less) warn(widest > most ? less.replace(' mm,', ' mm in places,') : less);
+    if (all && less && done === lines.length && widest === most) {
+      try {
+        return blend(joined, { type: 'fillet', r: most, skip: (e) => !all.some((x) => x.edge.isSame(e)) }, num, () => {}, true);
+      } catch {
+        // without it, then
+      }
+    }
     return solid;
+  }
+
+  // The joint without what lies on the rim of a hollow body, on each line that also runs on its outside. There is seldom
+  // room for a curve on a rim. Without it the outside and the inside are lines of their own. Only the walls outside stay
+  // clear of the `spaces` in the body, and a rim is what meets those. Null when all of the joint stays.
+  function besideRim(body, shared, spaces, off = undefined) {
+    if (!spaces.length) return null;
+    const room = shared.flatMap((e) => e.pts).reduce((all, p) => join(all, [p, p]), NONE);
+    const near = body.solids.flatMap((solid) => solid.faces).filter((face) => overlap(looseBox(face), room));
+    // The edges tell it, as measuring from whole curved faces is slow: a rim has one around the space, and a lid has that inside.
+    const spots = (shapes) => shapes.flatMap((shape) => shape.edges).flatMap((e) => [0.25, 0.5, 0.75].map((t) => e.pointAt(t).toTuple()));
+    const [onSpace, around] = [onFaces(spaces.flatMap((space) => space.faces)), spots(spaces)];
+    const meets = (face) => spots([face]).some(onSpace) || around.some(onFaces([face]));
+    const { true: walls = [], false: others = [] } = Object.groupBy(near, (face) => !meets(face));
+    const onWall = sameIn(walls.flatMap((face) => face.edges));
+    const [isOut, isRim] = [walls, others.filter((face) => face.edges.some(onWall))].map((faces) => onFaces(faces, off));
+    const left = linesOf(shared, off).flatMap((line) => {
+      const out = line.filter((e) => e.pts.every(isOut));
+      return out.length ? line.filter((e) => out.includes(e) || !e.pts.every(isRim)) : line;
+    });
+    return left.length < shared.length ? left : null;
+  }
+
+  // Where the line of the joint passes a corner of the added solid by a hair, it has slivers that no fillet gets past. This
+  // joins the two again with such corners made one. Null when there is no sliver, or when that does not go well.
+  function withoutSlivers(joined, body, list, shared) {
+    const isSliver = (e) => r.measureLength(e.edge) < NEARLY;
+    if (!shared.some(isSliver)) return null;
+    const { out } = allAtOnce(body, list, 'fuse', NEARLY);
+    if (!sound(out) || out.solids.length !== joined.solids.length || Math.abs(volumeOf(out) - volumeOf(joined)) > volumeOf(joined) * 1e-3) return null;
+    const line = r.makeCompound(shared.map((e) => e.edge.clone()));
+    const again = edgeInfo(out).filter((e) => e.pts.every((p) => r.measureDistanceBetween(r.makeVertex(p), line) < NEARLY));
+    return again.length && !again.some(isSliver) ? { joined: out, shared: again } : null;
   }
 
   // The round wall that a face is a part of: { at, dir, rad }, with `low` and `high` along `dir` from `at`, whether it goes
@@ -8863,12 +8924,13 @@ export function createKernel(r) {
     } catch (err) {
       const seen = on.shared.filter((e) => !on.inBore.includes(e));
       if (!on.inBore.length || !seen.length) throw err;
-      return blendApart(all(seen), on.inBore, asked, num, () => {});
+      return blendApart({ joined: all(seen), shared: on.inBore }, asked, num, () => {});
     }
   }
 
   // Joins the added solids to the body with a soft hollow curve along the line where they meet.
-  function blendInto(joined, body, list, f, num, warn) {
+  // `spaces` gives the spaces inside the body where it is hollow.
+  function blendInto(joined, body, list, f, num, warn, spaces = () => []) {
     try {
       const asked = num(f.blend);
       if (asked === 0) return joined;
@@ -8898,17 +8960,42 @@ export function createKernel(r) {
       } catch {
         // as with any other joint, then
       }
-      const deeper = carried ? null : sinkEnds(joined, body, list, shared, asked);
-      if (deeper) {
-        on = deeper;
+      let tidy = null;
+      try {
+        if (!carried) tidy = withoutSlivers(joined, body, list, shared);
+      } catch {
+        // the slivers stay
+      }
+      const plain = tidy ?? on;
+      // Without the rim of a hollow body, then, and after that with ends that go on into the wall.
+      const beside = (made) => {
         try {
+          const shared = besideRim(body, made.shared, spaces(), tidy ? NEARLY : undefined);
+          return shared && { joined: made.joined, shared, all: tidy ? null : made.shared };
+        } catch {
+          return null; // all of the joint
+        }
+      };
+      const rimless = once(() => beside(plain));
+      const tries = [
+        () => rimless() ?? tidy, // with its rim OpenCascade can go on for minutes once such corners are one
+        () => {
+          const deeper = carried || tidy ? null : sinkEnds(plain.joined, body, list, (rimless() ?? plain).shared, asked);
+          return deeper && (beside(deeper) ?? deeper);
+        },
+      ];
+      for (const next of tries) {
+        try {
+          const other = next();
+          if (!other) continue;
+          on = other;
           return whole(on);
         } catch {
           // smaller, or one place at a time
         }
       }
       try {
-        return blendApart(on.joined, on.shared, asked, num, warn);
+        return blendApart(on, asked, num, warn);
       } catch {
         throw first;
       }
@@ -9028,7 +9115,7 @@ export function createKernel(r) {
       // Next to a curved wall replicad's own fuse is slow, as it works everything out twice.
       const quickly = () => firstGood([() => allAtOnce(body, list, 'fuse').out], (out) => joinsWell(body, list, out));
       const joined = (staysOut && quickly()) || joinTo(body, list);
-      return blends ? blendInto(joined, body, list, f, num, warn) : joined;
+      return blends ? blendInto(joined, body, list, f, num, warn, () => spacesIn(earlier)) : joined;
     }
     if (op === 'intersect') {
       const shared = list.reduce((a, t) => a.intersect(t), body);

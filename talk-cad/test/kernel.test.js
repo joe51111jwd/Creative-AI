@@ -1310,6 +1310,98 @@ test('a slanted rod whose end comes out in a narrow bore is not made longer ther
   near(measureVolume(soft.solid.intersect(farHalf)), measureVolume(sharp.solid.intersect(farHalf)));
 });
 
+const ovalHandle = (at, path, [[w, h], [w2, h2]], more) => ({
+  id: 'handle', type: 'sweep', at, path, sections: [{ t: 0, shape: { kind: 'ellipse', w, h } }, { t: 1, shape: { kind: 'ellipse', w: w2, h: h2 } }], ...more,
+});
+const spoonBowl = { id: 'bowl', type: 'sphere', size: [60, 40, 24], hollow: { t: 2, open: ['+Z'] } };
+const spoonHandle = (more) => ovalHandle([28, 0, 0], [[0, 0, -1], [40, 0, 10], [100, 0, 6]], [[12, 4], [20, 5]], { outside: 'bowl', ...more });
+const panBowl = { id: 'bowl', type: 'cylinder', d: 80, h: 30, hollow: { t: 2.5, open: ['+Z'] } };
+const panHandle = (more) => ovalHandle([39, 0, 28], [[0, 0, 0], [40, 0, 8], [110, 0, 10]], [[16, 6], [22, 8]], { outside: 'bowl', ...more });
+// The handle comes over the rim here, so that the joint goes on along the rim. `space` lies inside the bowl.
+const blendsBelowRim = (steps, handle, blend, space, least) => {
+  const [sharp, soft] = [undefined, blend].map((by) => {
+    const from = now();
+    const out = kernel.build(part([...steps, handle({ blend: by })]));
+    const { processor } = minus(now(), from);
+    clean(out);
+    return { ...out, processor, solid: kernel.body() };
+  });
+  assert.equal(soft.pieces, 1);
+  boxIs(soft, sharp.box);
+  const added = soft.volume - sharp.volume;
+  assert.ok(added > least && added < least * 2, `the blend added ${added}`);
+  assert.ok(measureVolume(soft.solid.intersect(space)) < 1e-6, 'the inside is not free');
+  assert.ok(soft.processor < 5000, `${soft.processor} ms of processor time`);
+};
+
+test('a thin handle blends into a hollow bowl at its rim, with the inside left free', () => {
+  blendsBelowRim([spoonBowl], spoonHandle, 1, makeBox([-15, -8, -5], [15, 8, 5]), 0.25);
+});
+
+test('a handle blends into a pan at its rim, hollowed by itself or by a shell', () => {
+  const space = makeBox([-26, -26, 2.6], [26, 26, 40]);
+  const { hollow, ...solid } = panBowl;
+  blendsBelowRim([panBowl], panHandle, 1, space, 3);
+  blendsBelowRim([solid, { id: 'shell', type: 'shell', ...hollow }], (more) => panHandle({ outside: undefined, at: [39.5, 0, 28], ...more }), 1, space, 6);
+});
+
+// A rib that comes in through the wall of an open box, over its rim: what the blend adds in all and in the box.
+const ribAdds = (w, h, y, { t = 2, blend = 1 } = {}) => {
+  const box = { id: 'box', type: 'extrude', axis: '+Z', depth: 30, shape: { kind: 'rect', w: 80, h: 50 }, hollow: { t, open: ['+Z'] } };
+  const rib = { id: 'rib', type: 'extrude', axis: '+Z', at: [0, y, 1], depth: 35, shape: { kind: 'rect', w, h } };
+  const space = makeBox([t - 40, t - 25, t], [40 - t, 25 - t, 60]);
+  const [sharp, soft] = [undefined, blend].map((by) => {
+    const out = kernel.build(part([box, { ...rib, blend: by }]));
+    return { all: out.volume, inside: measureVolume(kernel.body().intersect(space)), said: stepProblems(out).map((p) => p[2]).filter((text) => /blend|sharp|rounded/.test(text)) };
+  });
+  return { all: soft.all - sharp.all, inside: soft.inside - sharp.inside, said: soft.said };
+};
+
+test('a rib over the rim of a box keeps its soft joint inside the box, at a radius that fits', () => {
+  for (const [args, all] of [[[3, 40, 20], 9.19], [[3, 60, 0], 18.02], [[4, 40, 20, { t: 3, blend: 2 }], 9.19]]) {
+    const added = ribAdds(...args);
+    near(added.all, all, 0.01);
+    assert.ok(added.inside > all * 0.4, `${added.inside} inside`);
+    assert.equal(added.said.length, 1);
+    assert.match(added.said[0], /^rounded by 0.5 mm, because \d mm does not fit$/);
+  }
+});
+
+test('where the inside of a joint over a rim has no room for a blend, that is said', () => {
+  const { all, inside, said } = ribAdds(75.9, 40, 20);
+  assert.ok(all > 5 && inside < 0.01, `${all} added, ${inside} inside`);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^its joint was blended in 1 of 2 places and left sharp in the rest: /);
+});
+
+// The end of this handle hangs out below the bowl, and its widest points lie within a hair of the joint.
+const thickHandle = (more) => ovalHandle([28, 0, 0], [[0, 0, -1], [40, 0, 10], [100, 0, 6]], [[14, 10], [20, 5]], more);
+
+test('a thick handle whose corners nearly meet the joint blends into a hollow and a solid bowl', () => {
+  const space = makeBox([-15, -8, -5], [15, 8, 5]);
+  blendsBelowRim([spoonBowl], (more) => thickHandle({ outside: 'bowl', ...more }), 1, space, 5);
+  blendsBelowRim([spoonBowl], (more) => thickHandle({ outside: 'bowl', ...more }), 0.5, space, 1.2);
+  const [sharp, soft] = [undefined, 1].map((blend) => kernel.build(part([{ ...spoonBowl, hollow: undefined }, thickHandle({ blend })])));
+  clean(soft);
+  assert.ok(soft.volume > sharp.volume + 5, `${soft.volume} after ${sharp.volume}`);
+});
+
+test('a blend that fits nowhere at a rim is given up within two seconds', (t) => {
+  for (const handle of [spoonHandle, (more) => thickHandle({ outside: 'bowl', ...more })]) {
+    kernel.build(part([spoonBowl, handle()])); // the first time takes longer
+    // With a blend of 0 all else is made just the same, so what it takes less is the blend itself.
+    const [without, took] = [0, 40].map((blend) => {
+      const from = now();
+      const out = kernel.build(part([spoonBowl, handle({ blend })]));
+      const { processor } = minus(now(), from);
+      assert.deepEqual(stepProblems(out), blend ? [['handle', 'warning', 'its joint was left sharp: fillet of 40 mm does not fit on those edges']] : []);
+      return processor;
+    });
+    t.diagnostic(`${((took - without) / 1000).toFixed(2)} s of processor time for the blend`);
+    assert.ok(took - without < 2000, `${took - without} ms of processor time`);
+  }
+});
+
 test('a blend softens only the line where the two meet, at every copy', () => {
   const posts = { id: 'post', type: 'cylinder', at: [[-10, 0, 5], [10, 0, 5]], d: 6, h: 15 };
   const out = kernel.build(part([block(40, 30, 10), { ...posts, blend: 1 }]));

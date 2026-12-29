@@ -4493,17 +4493,20 @@ const LIMITS = [
   new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY}| is)? (?:be )?able to ${GOES}(?<to> (?:up )?to)? #$`),
   new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})? ${GOES}(?<to> (?:up )?to)? (?<beyond>#)$`),
 ];
+const SURE_LIMITS = 2; // the first ones can only mean a limit, so there a hinge needs no "degrees"
 
 // "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees", "the drawer slides out 60 mm at most",
 // "the lid should be able to open to 180 degrees" or "let the drawer slide out 80 mm":
 // the joint of the named piece and its new open end `at`, in degrees or mm. Null for anything else, also when the name means several joints,
 // when the unit does not fit the joint, and for "limit the drawer to 60 mm", which may be about its size.
+// "About 90 degrees" counts as 90 degrees, and so does the 90 of "the lid only opens to 90". A slide needs its unit.
 // "The lid should open to 45 degrees" and "let the lid open to 45 degrees" are null too, unless the lid can't go that far yet: that may be where to put it.
 export function limitSaid(plain, part) {
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.at(-1);
-  if (!size?.unit) return null;
-  const said = [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ');
+  if (!size) return null;
+  const bareAngle = size.value >= 1 && size.value <= 360 && !workshopFraction(w.slice(size.from, size.to));
+  const said = [...w.slice(0, size.from), '#', ...w.slice(size.to)].join(' ').replace(ROUGH_WAY, '');
   for (const [i, pattern] of LIMITS.entries()) {
     const m = pattern.exec(said)?.groups;
     if (!m || (i === 0 && !m.only && !m.just && !m.most && !/up|than/.test(m.to ?? ''))) continue;
@@ -4511,10 +4514,11 @@ export function limitSaid(plain, part) {
     if (joints.length !== 1) continue;
     const [joint] = joints;
     const slides = joint.type === 'slide';
-    if (slides !== Object.hasOwn(MM, size.unit) || (slides && said.startsWith('limit '))) return null;
+    const unit = size.unit ?? (!slides && i < SURE_LIMITS && bareAngle ? 'deg' : null);
+    if (!unit || slides !== Object.hasOwn(MM, unit) || (slides && said.startsWith('limit '))) return null;
     // From a closed end that is not 0, "90 degrees" may be counted from there or from 0.
     if (joint.min < 0 || (joint.min > 0 && !m.to?.endsWith(' to'))) return null;
-    const at = +toBase(size.value, size.unit).toFixed(6);
+    const at = +toBase(size.value, unit).toFixed(6);
     return at > (m.beyond ? joint.max : joint.min) ? { joint, at } : null;
   }
   return null;

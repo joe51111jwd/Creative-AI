@@ -5162,12 +5162,17 @@ test('a sentence about how far a piece can go gives its joint and the new open e
     'Limit the lid to 90 degrees': ['top_lid', 90], 'can you limit the top lid to 90 degrees please': ['top_lid', 90],
     'the drawer slides out 60 mm at most': ['drawer', 60], 'the drawer only slides out 6 cm': ['drawer', 60], 'the drawer slides out 60 mm': ['drawer', 60], 'the drawer only comes out 2 inches': ['drawer', 50.8],
     'the left door only opens 80 degrees': ['left_door', 80], 'the flap opens to 80 degrees at most': ['flap', 80],
+    'the lid only opens about 90 degrees': ['top_lid', 90], 'the lid opens to like 90 degrees at most': ['top_lid', 90], 'the lid only opens, like, 90 degrees': ['top_lid', 90], 'the lid can only open to around 90 degrees': ['top_lid', 90],
+    "the lid can't open more than roughly 80 degrees": ['top_lid', 80], 'limit the lid to about 90 degrees': ['top_lid', 90], 'the drawer only slides out about 60 mm': ['drawer', 60], 'the drawer slides out roughly 6 cm at most': ['drawer', 60],
+    'the lid only opens to 90': ['top_lid', 90], 'the lid only opens to about ninety': ['top_lid', 90], 'the lid opens to 120 at most': ['top_lid', 120], "the lid can't open further than 80": ['top_lid', 80], 'the flap opens to 80 at most': ['flap', 80],
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(limited(said), want, said);
   for (const said of [
     'Open the lid to 45 degrees', 'the lid should open to 45 degrees', 'the lid is open 90 degrees', 'the lid opens 90', 'the lid opens 90 mm', 'the drawer slides out 60 degrees', 'limit the drawer to 60 mm', 'the drawer slides in 60 mm',
     'the doors only open 90 degrees', 'the door only opens 90 degrees', 'the window only opens 90 degrees', 'the lid only opens 0 degrees', 'the flap only opens 80 degrees', 'the flap opens to 5 degrees at most', 'the wheel only turns 45 degrees',
     'does the lid only open 90 degrees', 'the lid only opens 90 degrees when it is empty', 'the lid only opens', 'the lid is 60 mm at most',
+    'the drawer only slides out 60', 'the drawer slides out about 60 at most', 'the lid only opens about 90 mm', 'the lid opens about 90', 'limit the lid to 90', 'open the lid to about 45 degrees', 'open the lid to 45', 'does the lid only open to 90',
+    'the lid only opens half', 'the lid only opens a quarter', 'the lid only opens 1 1/2', 'the lid only opens to 900', 'the lid only opens to 80 or 90', 'the flap only opens 80',
   ]) assert.equal(limited(said), null, said);
 
   const small = part(joint('lid', { max: 110 }), joint('drawer', { type: 'slide', max: 60 }), joint('left_door'), joint('right_door'), joint('flap', { min: 10 }), joint('wheel', { min: -90 }));
@@ -5175,12 +5180,12 @@ test('a sentence about how far a piece can go gives its joint and the new open e
     'The lid should be able to open to 180 degrees.': ['lid', 180], 'the lid can open to 180 degrees': ['lid', 180], 'let the lid open to 180 degrees': ['lid', 180], 'Make the lid open to 180 degrees, please': ['lid', 180],
     'the lid should open to 180 degrees': ['lid', 180], 'the lid should open 180 degrees': ['lid', 180], 'the lid needs to open to 180°': ['lid', 180], 'the lid should open all the way to 180 degrees': ['lid', 180],
     'the lid opens all the way to 180 degrees': ['lid', 180], 'let the lid open all the way to 180 degrees': ['lid', 180], 'make the lid able to open to 180 degrees': ['lid', 180],
-    'let the drawer slide out 80 mm': ['drawer', 80], 'make the drawer slide out to 8 cm': ['drawer', 80], 'the drawer should come out 80 mm': ['drawer', 80], 'let the left door open to 120 degrees': ['left_door', 120], 'let the flap open to 120 degrees': ['flap', 120],
+    'let the drawer slide out 80 mm': ['drawer', 80], 'make the drawer slide out to 8 cm': ['drawer', 80], 'the drawer should come out 80 mm': ['drawer', 80], 'let the left door open to 120 degrees': ['left_door', 120], 'let the flap open to 120 degrees': ['flap', 120], 'let the lid open to about 180 degrees': ['lid', 180],
     'the lid should be able to open to 90 degrees': ['lid', 90], 'the lid should open all the way to 90 degrees': ['lid', 90],
   };
   for (const [said, want] of Object.entries(further)) assert.deepEqual(limited(said, small), want, said);
   for (const said of [
-    'the lid should open to 45 degrees', 'the lid should open to 110 degrees', 'let the lid open to 45 degrees', 'make the lid open to 45 degrees', 'let the drawer slide out 40 mm',
+    'the lid should open to 45 degrees', 'the lid should open to 110 degrees', 'let the lid open to 45 degrees', 'make the lid open to 45 degrees', 'let the drawer slide out 40 mm', 'the lid should open to about 45 degrees',
     'the lid should be able to open to 180 mm', 'let the lid open 180 mm', 'let the drawer slide out 80 degrees', 'the lid should open to 180', 'the lid should be open to 180 degrees', 'the lid is open 180 degrees', 'open the lid to 180 degrees',
     'let the door open to 180 degrees', 'let the doors open to 180 degrees', 'let the window open to 180 degrees', 'let the flap open 120 degrees', 'let the wheel turn to 180 degrees', 'make the lid 180 mm', 'let the lid open to 180 degrees when it is empty',
   ]) assert.equal(limited(said, small), null, said);

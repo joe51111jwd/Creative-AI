@@ -26,7 +26,7 @@ export const test = (name, run) => nodeTest(name, async (t) => {
 export const bench = {
   page: null,
   asked: [], // every request the page made
-  answers: [], // what "Claude" says next to words, a check or a repair
+  answers: [], // what "Claude" says next to words, a check or a repair; an Error in it fails there
   looks: [], // what it says to pictures on their own
   begun: [], // the quick first request made when a part is shown without a word
   down: null, // the error every request fails with, while there is one
@@ -62,6 +62,7 @@ export function openPage(setUp, { build = true } = {}) {
       let text = '';
       for (const line of next) {
         if (signal.aborted) return;
+        if (line instanceof Error) throw line;
         if (line.wait) {
           await wait(line.wait);
           continue;

@@ -479,8 +479,13 @@ async function ask(task, unprompted = false) {
     ok = true;
   } catch (e) {
     if (gone()) return;
-    failedTask = wanted;
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
+    if (mine === aside && !cannotAsk(e.code)) {
+      // The session has moved on without it, so nothing waits for another try.
+      dropAside();
+      return sawSomething();
+    }
+    failedTask = wanted;
     if (e.code === 'usage_limit') unblock(); // it is signed in after all
     if (!block(e.code)) problem(errorCopy(e), true);
     if (blocked) {

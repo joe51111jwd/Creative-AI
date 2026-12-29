@@ -23,9 +23,19 @@ process.stdin.on('data', (d) => (sent += d)).on('end', () => {
   if (!sent) return;
   if (!signedIn) return console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate. API Error: 401' }));
   fs.writeFileSync(${JSON.stringify(dir)} + '/' + process.pid + '.json', JSON.stringify({ args: process.argv.slice(2), sent: JSON.parse(sent) }));
+  if (sent.includes('Hang.')) return process.on('SIGTERM', () => {}) && setInterval(() => {}, 1000);
   const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }));
-  say({ delta: { type: 'text_delta', text: 'done' } });
-  say({ delta: { stop_reason: 'end_turn' } });
+  const answer = () => {
+    say({ delta: { type: 'text_delta', text: 'done' } });
+    say({ delta: { stop_reason: 'end_turn' } });
+  };
+  if (!sent.includes('Think.')) return answer();
+  let thoughts = 0;
+  const thinking = setInterval(() => {
+    if (++thoughts < 10) return thoughts % 2 ? say({ type: 'ping' }) : console.error('still here');
+    clearInterval(thinking);
+    answer();
+  }, 300);
 });
 `);
 chmodSync(path.join(dir, 'claude'), 0o755);
@@ -74,4 +84,26 @@ test('after a sign-in failure the next try uses the new sign-in', async () => {
   await assert.rejects(ask({ prompt }), { code: 'signed_out' });
   writeFileSync(signIn, 'in');
   await sentBy({ prompt });
+});
+
+test('an answer that never comes is given up, and its process is gone', async () => {
+  await assert.rejects(ask({ prompt: 'Hang.', silence: 1500 }), { code: 'slow' });
+  const [file] = readdirSync(dir).filter((f) => f.endsWith('.json'));
+  const pid = Number(path.basename(file, '.json'));
+  rmSync(path.join(dir, file));
+  const running = () => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 40 && running(); i++) await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(running(), false);
+});
+
+test('one that prints a line now and then is not cut off', async () => {
+  const began = Date.now();
+  await sentBy({ prompt: 'Think.', silence: 1500 });
+  assert.ok(Date.now() - began > 2500, 'it took longer than the limit');
 });

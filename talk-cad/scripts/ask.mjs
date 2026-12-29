@@ -8,6 +8,7 @@ import path from 'node:path';
 import { GUIDE } from '../src/prompt.js';
 
 const IDLE = 10 * 60000; // a process started ahead is let go after this long unused
+const SILENCE = 30000; // an answer is given up after this long without a sign of life; while it thinks, the CLI prints every second or two
 
 // Where the installers put it, for a Terminal that does not have it on its path.
 function command() {
@@ -77,25 +78,43 @@ function take({ model, effort }) {
   return one.child;
 }
 
-export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onText = () => {}, signal }) {
+export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onText = () => {}, signal, silence = SILENCE }) {
   return new Promise((resolve, reject) => {
     // Another guide (eval --prompt) must not be answered under this one as well.
     const guided = prompt.startsWith(GUIDE);
     const child = guided ? take({ model, effort }) : start({ model, effort, guided });
-    const stop = () => child.kill();
-    signal?.addEventListener('abort', stop, { once: true });
     let text = '';
     let buf = '';
     let over = false;
-    const refuse = (why) => {
-      if (over) return;
+    let timer;
+    const stop = () => {
+      clearTimeout(timer);
+      child.kill();
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+    const finish = () => {
       over = true;
-      const code = reason(why);
+      clearTimeout(timer);
+    };
+    const refuse = (why, code = reason(why)) => {
+      if (over) return;
+      finish();
       // Those started ahead still hold the old sign-in.
       if (code === 'signed_out') drop([...ahead]);
       reject(fail(code, why));
     };
+    const heard = () => {
+      clearTimeout(timer);
+      if (over || signal?.aborted) return;
+      timer = setTimeout(() => {
+        refuse(`Claude printed nothing for ${silence / 1000} seconds`, 'slow');
+        child.kill('SIGKILL'); // one that hangs may not listen to less
+      }, silence);
+    };
+    heard();
+    child.stderr.on('data', heard);
     child.stdout.on('data', (d) => {
+      heard();
       buf += d;
       const lines = buf.split('\n');
       buf = lines.pop();
@@ -111,14 +130,14 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
         // up for itself, which would only hold back the next change.
         const ended = msg.type === 'stream_event' && msg.event?.delta?.stop_reason;
         if (text && (ended === 'end_turn' || ended === 'max_tokens')) {
-          over = true;
+          finish();
           resolve(text);
           child.kill();
         }
         if (msg.type === 'result') {
           if (msg.is_error || !text) refuse(String(msg.result || 'no answer'));
           else {
-            over = true;
+            finish();
             resolve(text);
           }
         }

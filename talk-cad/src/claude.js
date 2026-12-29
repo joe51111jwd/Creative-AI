@@ -57,6 +57,7 @@ const COPY = {
   not_granted: 'Claude was not allowed for this page. Allow it from the page’s permissions to keep modelling.',
   sampling_disabled: 'Claude is not available on this account.',
   rate_limited: 'Too many requests just now. Wait a moment, then press Try again.',
+  slow: 'Claude did not answer. Press Try again, or just go on talking.',
   session_expired: 'You are signed out. Sign in to Claude again, then press Try again.',
   refused: 'Claude declined that one. Try saying it another way.',
   image_rejected: 'That picture could not be read. Try another.',

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3991,6 +3991,47 @@ test('"use the ruler" and "keep mine" find the open sizes by any name', () => {
   assert.equal(settled(slot)('keep my width'), 'false slot');
   assert.equal(settled({ ...slot, w: size('Overall width', false) })('keep my width'), null, 'the overall width is not open');
   assert.equal(settled({ w: size('Width', false) })('use the ruler'), null);
+});
+
+test('a question about one known size or count finds it by name', () => {
+  const size = (label, unit = 'mm') => ({ label, value: 4, unit, source: 'said' });
+  const asks = (params) => (words) => sizeAsked(plainWords(words), withParams(params));
+  const p = asks({
+    len: size('Overall length'), t: size('Wall thickness'), d: size('Hole diameter'), w: size('Slot width'), sd: size('Slot depth'),
+    h: size('Shelf height', 'in'), tilt: size('Tilt angle', 'deg'), gap: size('Distance between the pegs'), n: size('Rib count', ''), teeth: size('Number of teeth', ''),
+  });
+  const cases = {
+    t: ['How thick is the wall?', 'how thick are the walls', 'what is the wall thickness', 'What’s the wall thickness, please?', "what's the wall's thickness", 'what is the thickness of the wall', 'what size is the wall', 'what does the wall measure'],
+    d: ['what size is the hole', "what's the size of the hole", 'how wide is the hole', 'how big are the holes', 'what is the hole diameter'],
+    w: ['how wide is the slot', 'what is the slot width'],
+    sd: ['how deep is the slot', 'what does the slot depth measure'],
+    h: ['how high is the shelf', 'how tall is the shelf'],
+    len: ['what is the overall length', 'what is the length'],
+    tilt: ['what is the tilt angle'],
+    gap: ['what is the distance between the pegs'],
+    n: ['how many ribs are there', 'So how many ribs are there?', 'what is the rib count'],
+    teeth: ['how many teeth are there', 'what is the number of teeth'],
+  };
+  for (const [name, said] of Object.entries(cases)) for (const words of said) assert.equal(p(words), name, words);
+  for (const words of [
+    'how thick should the wall be', 'what is the wall for', 'what is the wall', 'what is the wall made of', 'how thick is the lid', 'how deep is the wall',
+    'what size is the slot', 'what size should the hole be', 'how many holes are there', 'how many ribs should there be', 'how many ribs are there on the left',
+    'how thick is the wall and make it 4 mm', 'how thick is the wall, make it thicker', 'is the wall 3 mm', 'the wall thickness is 4 mm', 'make the wall thicker',
+    'how long is it', 'how long is the part', 'how big is the whole thing', 'what is the', '',
+  ]) assert.equal(p(words), null, words);
+
+  const two = asks({ d: size('Hole diameter'), l: size('Large hole diameter'), a: size('Left rib count', ''), b: size('Rib count', '') });
+  for (const words of ['how wide is the hole', 'what size is the hole', 'how many ribs are there']) assert.equal(two(words), null, words);
+  assert.equal(two('what is the hole diameter'), 'd');
+  assert.equal(two('how wide is the large hole'), 'l');
+  assert.equal(two('how many left ribs are there'), 'a');
+});
+
+test('a size is shown in the unit that was picked', () => {
+  const wall = { value: 25.4, unit: 'mm' };
+  assert.deepEqual(shownSize(wall, 'in'), { value: 1, unit: 'in' });
+  assert.deepEqual(shownSize(wall, null), wall);
+  for (const unit of ['deg', '']) assert.deepEqual(shownSize({ value: 5, unit }, 'in'), { value: 5, unit });
 });
 
 test('a short correction gives the size that was just changed another number', () => {

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, shownSize, sizeAsked, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -638,6 +638,14 @@ function settleRuler({ use, names }) {
   } else if (takeRuler(name)) say(sizesSaid([s.part.params[name]]));
 }
 
+// The answer to "how thick is the wall": "The wall thickness is 3 mm, still a guess."
+function sayKnownSize(name) {
+  const p = s.part.params[name];
+  const { value, unit } = shownSize(p, s.units);
+  const unsure = { guess: s.invented ? ', chosen for you' : ', still a guess', ruler: ', read from the ruler' }[p.source] ?? '';
+  say(`The ${p.label.toLowerCase().replace(/^the /, '')} is ${formatSize(value, unit)}${unsure}.`);
+}
+
 // Claude is told what they took back, or its next look would make the same change again.
 // Undos and redos in a row share one line, which says what is still taken back.
 const PUT_BACK = 'I put that change back.';
@@ -1132,6 +1140,7 @@ const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(w
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
+  [{ exec: (words) => sizeAsked(words, s.part) }, viewOnly(sayKnownSize), ownModel],
   ...SAVE_COMMANDS,
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   [/^(?:remove|delete|get rid of) the (.+)$/, (m) => removeNamed(m[1]), (m) => removalNamed(m[1], s.part) !== null],

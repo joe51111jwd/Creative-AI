@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { MM, formatSize, inUnit, isLength, jointStep, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
+import { formatSize, inUnit, isLength, jointStep, paramsUsed, shownSize, typedSize, workingJoints } from './model.js';
 import { shadesOf } from './shades.js';
 
 const FROM = { guess: 'guess', chosen: 'chosen for you', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
@@ -29,11 +29,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onKeep, onFocus, 
   let last = null; // what was drawn last
   let sizeRows = new Map(); // by size name
 
-  const shown = (p) => {
-    const want = unit();
-    if (!want || want === p.unit || !Object.hasOwn(MM, p.unit)) return { value: p.value, unit: p.unit };
-    return { value: +(toBase(p.value, p.unit) / MM[want]).toFixed(4), unit: want };
-  };
+  const shown = (p) => shownSize(p, unit());
   const text = (p) => {
     const s = shown(p);
     return formatSize(s.value, s.unit);

@@ -57,7 +57,7 @@ const commandsWith = (state) => appWith(state).runs;
 const body = { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 20, h: 20 } };
 const lid = { ...body, id: 'cover', group: 'lid' };
 const joint = { id: 'lid_joint', group: 'lid', at: [0, 0, 0], axis: '+X', min: 0, max: 90, now: 0 };
-const partWith = (features, joints = []) => ({ ...model.emptyPart(), params: { wall: { value: 2, unit: 'mm', label: 'Wall', source: 'said' } }, features, joints });
+const partWith = (features, joints = []) => ({ ...model.emptyPart(), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said' } }, features, joints });
 const STATES = [
   { part: partWith([body]), pieces: 1 },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
@@ -70,7 +70,7 @@ const STATES = [
   { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, player: {} },
   { part: partWith([body, { ...lid, off: true }]), pieces: 1, inside: true },
   { part: partWith([body, { ...lid, group: 'top_lid' }]), pieces: 2, out: ['top_lid'] },
-  { part: { ...partWith([body]), params: { wall: { value: 2, unit: 'mm', label: 'Wall', source: 'said', conflict: { value: 3, unit: 'mm', source: 'ruler' } } } }, pieces: 1 },
+  { part: { ...partWith([body]), params: { wall: { value: 2, unit: 'mm', label: 'Wall thickness', source: 'said', conflict: { value: 3, unit: 'mm', source: 'ruler' } } } }, pieces: 1 },
 ];
 
 // "make the wall 3 mm" needs a wall, and is there to show how to say it.
@@ -343,4 +343,15 @@ test('"try again" is listed and counts only while the button is on offer, and on
     assert.equal(commandsWith(STATES[0])(words), false, words);
   }
   for (const words of ['try', 'try that', 'try a bigger hole again', 'try again with a bigger hole', 'try again and add a hole']) assert.equal(offered(words), false, words);
+});
+
+test('a question about a known size is answered on the page, also right after Claude asked something', () => {
+  const [state] = STATES;
+  for (const asks of ['', 'How wide is the slot?']) {
+    const runs = commandsWith({ ...state, asks });
+    for (const words of ['How thick is the wall?', "Okay, what's the wall thickness?"]) assert.equal(runs(words), 'sayKnownSize', words);
+    for (const words of ['how thick is the lid', 'how thick is the wall and make it 4 mm']) assert.equal(runs(words), false, words);
+  }
+  assert.equal(commandsWith({ ...state, example: true })('how thick is the wall'), false, 'the example is not their part');
+  assert.equal(commandsWith({ ...state, part: { ...state.part, features: [] } })('how thick is the wall'), false, 'there is no model yet');
 });

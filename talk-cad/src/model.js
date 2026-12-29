@@ -2898,6 +2898,38 @@ export function rulerSettled(plain, part) {
   return names.length ? { use, names } : null;
 }
 
+// The questions about one size: "how thick is the wall", "what size is the hole", "what does the slot measure".
+const THE = '(?:the|this|that|these|those|my) ';
+const HOW_BIG = [
+  new RegExp(`^how (?<word>${Object.keys(TOO_MUCH).join('|')}) (?:is|are) ${THE}(?<piece>.+)$`),
+  new RegExp(`^what size (?:is|are) ${THE}(?<piece>.+)$`),
+  new RegExp(`^what(?:'?s| is| are) the size of ${THE}(?<piece>.+)$`),
+  new RegExp(`^what (?:does|do) ${THE}(?<piece>.+) measure$`),
+];
+const WHAT_IS = new RegExp(`^what(?:'?s| is| are) ${THE}(?<piece>.+)$`); // needs the whole name: "what is the wall" does not ask for its thickness
+const HOW_MANY_ARE = /^how many (?<piece>.+) are there$/;
+
+// The name of the one size or count that a whole sentence in plain words asks for: that of the "Wall thickness" for
+// "how thick is the wall". Null for anything else, and when no size fits or more than one.
+export function sizeAsked(plain, part) {
+  const said = plain.replace(/'s(?= )/g, (s, at) => (at === 'what'.length ? s : '')); // "the wall's thickness"
+  const many = HOW_MANY_ARE.exec(said)?.groups;
+  if (many) {
+    const counts = countsOf(many.piece, part);
+    return counts?.length === 1 ? counts[0] : null;
+  }
+  const big = HOW_BIG.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
+  const { piece } = big ?? WHAT_IS.exec(said)?.groups ?? {};
+  const named = pieceWords(piece ?? '').filter(Boolean);
+  if (!named.length) return null;
+  const word = big ? big.word ?? 'big' : null;
+  const meant = sizeMeant(labelled(part), named, word, word ? TOO_MUCH[word] : [], false);
+  if (!meant) return null;
+  // "The hole" may also be the one of a "Large hole diameter", but "the hole diameter" is not.
+  const inFull = meant[2].every((t) => isOverall(t) || named.some((other) => sameButPlural(other, t)));
+  return inFull || !hasOthers(meant[0], part) ? meant[0] : null;
+}
+
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".
 export const asksForName = (text) => /\b(re|file)?nam(e|ing)|\bcall/i.test(text);
 
@@ -2937,6 +2969,12 @@ export function formatSize(value, unit) {
   }
   if (unit === 'deg') return `${+value.toFixed(1)}°`;
   return `${+value.toFixed(2)}${unit ? ` ${unit}` : ''}`;
+}
+
+// A size in the unit the person picked, or as it was given when they picked none.
+export function shownSize(p, want) {
+  if (!want || want === p.unit || !isLength(p)) return { value: p.value, unit: p.unit };
+  return { value: +(toBase(p.value, p.unit) / MM[want]).toFixed(4), unit: want };
 }
 
 export const inUnit = (mm, unit) => (unit === 'in' ? formatSize(Math.round((mm / 25.4) * 1000) / 1000, 'in') : `${+mm.toFixed(1)} mm`);

@@ -48,6 +48,9 @@ test('things with linked pieces are found by the names people say', () => {
     ],
     'Linear slide with a screw or belt': ['a linear stage', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
+    'Box with a hinged lid': ['a pill box with a hinged lid', 'a hinged box', 'a lid with a hinge', 'two jewelry boxes', 'a jewellery box', 'a pill box\nthe hinge goes here\nmake the hinge stronger'],
+    'Box with a snap-on lid': ['a small box with a snap on lid', 'a snap-on lid', 'a snap-fit lid', 'a press fit lid', 'a box with a lid that snaps shut'],
+    Hinge: ['two door hinges', 'a door hinge'],
   };
   for (const [name, all] of Object.entries(said)) for (const text of all) assert.equal(find('', text), name, text);
 });
@@ -58,10 +61,11 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'lift the table', 'a web cam', 'link the two', 'four bars of soap',
+    'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a toy car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
-    'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a box with a hinged lid', 'a pencil', 'cover the slide',
+    'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
   ]) assert.equal(find('', text), undefined, text);
 });
@@ -285,6 +289,29 @@ test('the stated ties of a slide move the nut as the thread does and the belt as
   assert.ok(meshes(joints, [{ id: 'belt', joints: ['pulley', 'carriage'], ratio: (Math.PI * 12) / 360 }], 'pulley', 'pulley', 'carriage', [0, 0, 6], 0) > 0.01);
 });
 
+test('a lid on the stated axis opens to 110 degrees without running into the box or its lip', () => {
+  says('Box with a hinged lid', "behind the back wall by the knuckles' radius plus 0.3 mm", 'level with the parting line', '1.5 to 3 mm high', 'more than lip height * lip height / (2 * distance from the axis to the lip\'s front)', 'its axis is "-X"', 'about 110');
+  const [behind, wall, tall, lip] = [3.3, 2, 15, 3];
+  for (const deep of [25, 80]) {
+    // Seen from the side, with the axis at y = 0 on the parting line z = 0.
+    const [back, front] = [-behind, -behind - deep];
+    const room = Math.max(0.2, (1.05 * lip ** 2) / (2 * (deep + behind - wall)));
+    const inBox = ([, y, z]) => y > front + 1e-6 && y < back - 1e-6 && z < -1e-6;
+    const inLip = ([, y, z]) => y > front + wall + room && y < back - wall - room && z < lip;
+    const joints = [turns('lid', [-1, 0, 0], [0, 0, 0], { min: 0, max: 110 })];
+    for (let angle = 0; angle <= 110; angle += 0.25) {
+      for (const y of [front, front + wall, back - wall, back]) for (let z = 0; z <= tall; z += 0.5) {
+        const p = pointAt(joints, { lid: angle }, 'lid', [0, y, z]);
+        assert.ok(!inBox(p) && !inLip(p), `depth ${deep}, ${angle} degrees, from ${y}, ${z}`);
+      }
+    }
+  }
+});
+
+test('a snap-on lid comes straight off', () => {
+  says('Box with a snap-on lid', '0.1 to 0.3 mm of room', 'one slide along "+Z"', 'No hinge', 'Notch: ');
+});
+
 test('a sliding lid gets grooves with play, a stop, a notch and a slide', () => {
   says('Box with a sliding lid', '0.2 to 0.4 mm', '"pocket" step in the box, "for" the lid', 'Low wall:', 'Stop:', 'Finger notch:', 'a group of its own with one slide along the grooves', "from 0 to 0.9 of the lid's length");
 });
@@ -345,6 +372,9 @@ test('a part with a name takes another mechanism from the words when they ask fo
     'give the front door a latch', "why don't we add a latch", 'could you use a latch instead', 'add a 4.5 mm knob and a latch', 'it should have a latch',
     'replace the hook with a latch', "don't add a hook, use a latch",
   ]) assert.deepEqual(findAll('Box', said), ['Door latch'], said);
+  for (const said of ['add a snap-on lid', 'give it a lid that snaps shut']) assert.deepEqual(findAll('Box', said), ['Box with a snap-on lid'], said);
+  assert.deepEqual(findAll('Box', 'add a hinged lid to the box'), ['Box with a hinged lid']);
+  assert.deepEqual(findAll('Box', 'add a hole for the snap on lid'), []);
 });
 
 test('a mechanism that is only pointed out or refused on a part with a name stays out', () => {

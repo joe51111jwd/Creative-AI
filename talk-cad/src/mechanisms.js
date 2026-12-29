@@ -8,6 +8,7 @@ export const MECHANISMS = [
   {
     name: 'Hinge',
     words: ['hinge'],
+    yields: ['Box with a hinged lid'],
     about: `Bodies: two flat leaves and one pin.
 Leaves: equal thin plates, 0.3 to 0.5 wide each and 0.02 to 0.04 thick, with 2 to 4 countersunk screw holes in each. Along the inner edge each leaf curls into knuckles, tubes that alternate with those of the other leaf, usually 3 or 5 in all, with a small gap between them.
 Pin: a solid rod through every knuckle, the full length, 0.05 to 0.08 across; the knuckles are about twice that outside. It may have a head or ball at the ends. A sprung hinge has a coil around the pin.
@@ -384,6 +385,33 @@ Joints: the first carriage has a slide, its screw a hinge. The second carriage h
 Ties: one for each slide, from its screw to its carriage, ratio pitch / 360 in mm per degree, with the screw's axis pointing against the slide's for a right-handed thread; for a belt pi * pulley diameter / 360.
 Moves: the first carriage takes the whole second slide along, and the second carriage moves across it. A third, upright slide is built the same way "on" the second carriage.`,
   },
+  {
+    name: 'Box with a hinged lid',
+    words: ['hinged lid', 'hinged box', 'lid with a hinge', 'pill box', 'jewelry box', 'jewellery box'],
+    about: `Bodies: a hollow box, a hollow lid and a hinge pin.
+Box: open at the top, walls and floor 1.6 to 2.5 mm thick. Its rim is the parting line, where the lid rests on it.
+Lid: the same outline and walls, open at the bottom, 0.2 to 0.5 of the whole height.
+Axis: along the back edge, level with the parting line and behind the back wall by the knuckles' radius plus 0.3 mm. There the lid turns past 90 degrees without running into the box. An axis inside the wall or below the rim jams it.
+Knuckles: tubes round the axis, 5 to 8 mm across, 3 or 5 in all, alternating between box and lid with 0.2 to 0.4 mm of room between their ends. The box has both outer ones. A short web as long as its knuckle joins each to its own back wall: the box's stay below the parting line, the lid's above it.
+Pin: a rod through all the knuckles, 2 to 3 mm across, one piece with the box or tight in its knuckles. The holes in the lid's knuckles are 0.2 to 0.4 mm wider than the pin all round.
+Lip: a thin wall, 1 to 1.5 mm thick and 1.5 to 3 mm high, that stands up from the box just inside its rim and reaches into the lid, with 0.2 to 0.4 mm of room to the lid's walls all round. The lid's front edge swings back a little as it rises, so the room is more than lip height * lip height / (2 * distance from the axis to the lip's front).
+Catch: a low ridge, 5 to 10 mm long, on the outside of the lip at the middle of the front, reaching 0.2 to 0.3 mm further than the room, and a groove for it in the lid's front wall, a little larger all round. The wall bends as the ridge passes. A shallow notch under the lid's front edge takes a fingertip.
+Joints: box and pin are the fixed body. The lid with its knuckles is one group with one hinge on the axis, 0 when closed to about 110; with the hinge at the back (+Y) its axis is "-X".
+Moves: the lid swings up and back about the pin, and leans open by itself past 90 degrees.`,
+  },
+  {
+    name: 'Box with a snap-on lid',
+    words: ['snap on lid', 'snap lid', 'snap fit lid', 'press fit lid', 'lid that snaps'],
+    about: `Bodies: a hollow box and a lid.
+Box: open at the top, walls 1.6 to 2.5 mm thick, with a flat rim.
+Lid: a plate of the same outline, 1.5 to 2.5 mm thick, or a shallow hollow cap, that rests on the rim.
+Lip: a thin wall, 1 to 1.5 mm thick and 3 to 6 mm high, that goes all round under the lid and down inside the box wall, with 0.1 to 0.3 mm of room to it. It is one piece with the lid, and thin enough to bend.
+Ridge: a low, rounded or sloped bead round the outside of the lip, about halfway down, 0.8 to 1.2 mm high and reaching 0.2 to 0.3 mm further than the room. On a box with corners it runs along the straight sides only, since corners do not bend.
+Groove: in the inner face of the box wall, level with the ridge when the lid is shut, with the same 0.1 to 0.3 mm of room round the ridge. At least 1 mm of wall stays behind it. For a press fit without a click, leave out ridge and groove and give the lip 0.1 mm of room or less.
+Notch: a shallow cut in the box's rim at the middle of the front, 10 to 15 mm wide and 1 to 2 mm deep, outside the lip, so that a fingernail gets under the lid.
+Joints: the box is the fixed body. The lid with its lip and ridge is one group with one slide along "+Z", from 0 when shut to the lip's height plus 10 to 20 mm. No hinge.
+Moves: the lid comes straight up and off without turning. The lip bends in as the ridge leaves the groove.`,
+  },
 ];
 
 const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
@@ -445,8 +473,10 @@ function askedFor(said) {
     for (const match of sentence.matchAll(ASK)) {
       const before = sentence.slice(0, match.index);
       if (REFUSED.test(before) || TOLD.test(before)) continue;
-      const [thing] = sentence.slice(match.index + match[0].length).split(ENDS);
-      for (const mechanism of mentions(`${thing} `).keys()) asked.add(mechanism);
+      // A name stays whole, also one with such a word in it: "add a snap on lid".
+      const whole = sentence.slice(match.index + match[0].length).replace(MENTION, (name) => ` ${name.trim().replaceAll(' ', '_')}`);
+      const [thing] = whole.split(ENDS);
+      for (const mechanism of mentions(`${thing.replaceAll('_', ' ')} `).keys()) asked.add(mechanism);
     }
   }
   return asked;

@@ -12,7 +12,7 @@ openPage(() => {
     const g = canvas.getContext('2d');
     setInterval(() => {
       for (let i = 0; i < 48; i++) {
-        g.fillStyle = Math.sin(window.side * 78.233 + i * 12.9898) * 43758.5453 % 1 > 0 ? '#fff' : '#000';
+        g.fillStyle = Math.abs(Math.sin(window.side * 78.233 + i * 12.9898) * 43758.5453) % 1 > 0.5 ? '#fff' : '#000';
         g.fillRect((i % 8) * 80, Math.floor(i / 8) * 80, 80, 80);
       }
     }, 50);

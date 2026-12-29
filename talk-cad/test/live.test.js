@@ -362,9 +362,13 @@ test('a side kept just before Stop is studied once, and what it shows is saved',
   assert.match(saved('model.step'), /CYLINDRICAL_SURFACE/);
   assert.ok(saved('model.stl').length > 12 * 50, 'more than a plain block');
   const all = events();
-  const { pictures } = JSON.parse(saved(all.findLast((e) => e.type === 'request').file));
-  assert.ok(pictures.some((p) => all.find((e) => e.id === p.taken)?.type === 'view'), 'the kept side was sent');
-  assert.ok(!pictures.some((p) => /right now/.test(p.text)), 'not the person pressing Stop');
+  const last = all.filter((e) => e.type === 'request').slice(-2);
+  assert.deepEqual(last.map((e) => e.task), ['look', 'check']);
+  for (const { task, file } of last) {
+    const { pictures } = JSON.parse(saved(file));
+    assert.ok(pictures.some((p) => all.find((e) => e.id === p.taken)?.type === 'view'), `the kept side was sent for the ${task}`);
+    assert.ok(!pictures.some((p) => /right now/.test(p.text)), `not the person pressing Stop for the ${task}`);
+  }
 });
 
 test('a second press during that look saves at once without it', async () => {

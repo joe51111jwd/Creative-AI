@@ -689,8 +689,8 @@ async function pictures(task, said) {
   };
   const taken = await withPart(await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot }))));
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
-  // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting.
-  if (!main && camera.live && !(finishing && unseen())) main = { shot: await camera.grab(), text: 'The camera right now.' };
+  // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting, or to those the model is compared with.
+  if (!main && camera.live && !(finishing && (task === 'check' || unseen()))) main = { shot: await camera.grab(), text: 'The camera right now.' };
   const photos = camera.stream ? [] : newPhotos();
   const cut = main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   if (main?.shot) {

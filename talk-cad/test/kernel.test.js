@@ -1552,27 +1552,30 @@ test('a piece is carried through every piece in between, and stays put on one wi
   boxIs(kernel.build(only(pushed(90, 10, 'shelf'), 'pusher')), [[12, -3, 9], [18, 3, 13]]);
 });
 
-test.slow('a group that an intersect leaves empty does no harm to the others', async () => {
+test.slow('an intersect that would leave a group empty is skipped, and harms neither it nor the others', async () => {
   const rod = (id, x, more) => ({ id, type: 'cylinder', axis: '+Z', at: [x, 0, 0], d: 10, h: 6, ...more });
-  const lid = [rod('lid', 30, { group: 'lid' }), rod('cutoff', 200, { group: 'lid', op: 'intersect' })];
+  const lid = rod('lid', 30, { group: 'lid' });
+  const cutoff = rod('cutoff', 200, { group: 'lid', op: 'intersect' });
+  const spring = { ...coil, group: 'lid', at: [30, 0, 20] };
   const joint = { id: 'j', group: 'lid', axis: '+Y', at: [20, 0, 0], min: 0, max: 90 };
+  const error = [{ id: 'cutoff', level: 'error', text: 'it leaves nothing: it does not overlap the part' }];
   for (const now of [0, 37, 90]) {
     const joints = [{ ...joint, now }];
-    const out = kernel.build({ ...part([rod('base', 0), ...lid]), joints });
-    boxIs(out, [[-5, -5, 0], [5, 5, 6]]);
-    near(out.volume, PI * 25 * 6);
-    assert.equal(out.pieces, 1);
+    const build = (...steps) => kernel.build({ ...part(steps), joints });
+    for (const [before, after] of [[[rod('base', 0), lid], []], [[lid], []], [[lid], [spring]]]) {
+      const without = build(...before, ...after);
+      const out = build(...before, cutoff, ...after);
+      assert.deepEqual(out.problems.filter((p) => p.level === 'error'), error);
+      boxIs(out, without.box);
+      near(out.volume, without.volume);
+      assert.equal(out.pieces, without.pieces);
+    }
+    const out = build(rod('base', 0), lid, cutoff);
+    near(out.volume, 2 * PI * 25 * 6);
     const back = await importSTEP(kernel.step('Rod'));
-    assert.equal(back.solids.length, 1);
+    assert.equal(back.solids.length, 2);
     boxIs({ box: back.boundingBox.bounds }, out.box);
     near((await readSTL(kernel.stl())).volume, out.volume, 0.02);
-
-    assert.equal(kernel.build({ ...part(lid), joints }).empty, true);
-    assert.equal(kernel.body(), null);
-    // A spring in the emptied group still shows.
-    const sprung = kernel.build({ ...part([...lid, { ...coil, group: 'lid', at: [30, 0, 0] }]), joints });
-    near(sprung.volume, coilVolume(coil), 0.03);
-    assert.equal(sprung.pieces, 1);
   }
 });
 

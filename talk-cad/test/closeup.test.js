@@ -1,5 +1,6 @@
 // Which pictures go along when a new side is studied. The camera is a canvas
-// large enough for close-ups, and every side has a colour of its own.
+// large enough for close-ups, and every side has a colour and a dark patch of its own.
+// Every side stays kept, so a test that needs a new one shows a number not used before it.
 import assert from 'node:assert/strict';
 import { bench, idle, openPage, speak, steps, test, until, wait } from './page.js';
 
@@ -12,11 +13,14 @@ openPage(() => {
     if (!want.video) return real(want);
     const g = canvas.getContext('2d');
     setInterval(() => {
-      g.fillStyle = window.side === 6 ? '#fff' : `hsl(${window.side * 60} 100% 75%)`;
+      g.fillStyle = window.side === 6 ? '#fff' : window.side < 6 ? `hsl(${window.side * 60} 100% 75%)` : `hsl(${(window.side - 7) * 60} 100% 85%)`;
       g.fillRect(0, 0, 1920, 1440);
       g.fillStyle = '#000';
-      const at = [[0, 0], [510, 0], [1020, 0], [0, 740], [510, 740], [1020, 740], [510, 370]][window.side] ?? [0, 0];
-      g.fillRect(...at, 900, 700);
+      const [x, y, w = 900, h = 700] = [
+        [0, 0], [510, 0], [1020, 0], [0, 740], [510, 740], [1020, 740], [510, 370],
+        [0, 0, 450, 1400], [490, 0, 450, 1400], [980, 0, 450, 1400], [1470, 0, 450, 1400], [0, 0, 1400, 450], [0, 990, 1400, 450],
+      ][window.side] ?? [0, 0];
+      g.fillRect(x, y, w, h);
     }, 50);
     const stream = canvas.captureStream(20);
     Object.defineProperty(stream.getVideoTracks()[0], 'muted', { get: () => window.side === null });
@@ -71,7 +75,8 @@ const seen = (a, places) => bench.page.evaluate((list) => Promise.all(list.map(a
   const { data: px } = g.getImageData(0, 0, 40, 30);
   let best = [0, 0, 0];
   for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > best[0] + best[1] + best[2]) best = [px[i], px[i + 1], px[i + 2]];
-  return { width: image.width, side: ['100', '110', '010', '011', '001', '101', '111'].indexOf(best.map((v) => (v > 190 ? 1 : 0)).join('')) };
+  const colour = ['100', '110', '010', '011', '001', '101', '111'].indexOf(best.map((v) => (v > 217 ? 1 : 0)).join(''));
+  return { width: image.width, side: colour < 6 && Math.min(...best) > 153 ? colour + 7 : colour };
 })), places.map((i) => a.pictures[i]));
 
 test('a new side is studied with its close-up, though the camera shows something else by then', async () => {
@@ -111,12 +116,11 @@ test('three waiting sides all go in one look, newest first, in place of the clos
 
 test('sides that do not fit wait for the next look, and the newest keeps its close-up when it is on camera', async () => {
   const from = await whileBusy('and this face is a bit flatter', async () => {
-    // The first of these were let go of to make room, so they are new again.
-    for (const side of [5, 6, 0, 1, 2]) await show(side);
+    for (const side of [5, 6, 7, 8, 9]) await show(side);
   });
   const look = await nextLook(from);
   assert.deepEqual(labels(look), [MAIN, CUT, MODEL, NEW, NEW, NEW]);
-  assert.deepEqual(await seen(look, [0, 1, 3, 4, 5]), [{ width: 1920, side: 2 }, { width: 960, side: 2 }, { width: 1920, side: 1 }, { width: 1920, side: 0 }, { width: 1920, side: 6 }]);
+  assert.deepEqual(await seen(look, [0, 1, 3, 4, 5]), [{ width: 1920, side: 9 }, { width: 960, side: 9 }, { width: 1920, side: 8 }, { width: 1920, side: 7 }, { width: 1920, side: 6 }]);
   const next = await nextLook(from + 1);
   assert.deepEqual(labels(next), [MAIN, CUT, MODEL, NEW, NEW_CUT]);
   assert.deepEqual(await seen(next, [3, 4]), [{ width: 1920, side: 5 }, { width: 960, side: 5 }]);
@@ -125,10 +129,10 @@ test('sides that do not fit wait for the next look, and the newest keeps its clo
 test('a new side that is still in front of the camera is not sent twice', async () => {
   await idle();
   const from = looks().length;
-  await bench.page.evaluate(() => (window.side = 3));
+  await bench.page.evaluate(() => (window.side = 10));
   const look = await nextLook(from);
   assert.deepEqual(labels(look), [MAIN, CUT, MODEL]);
-  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 3 }, { width: 960, side: 3 }]);
+  assert.deepEqual(await seen(look, [0, 1]), [{ width: 1920, side: 10 }, { width: 960, side: 10 }]);
 });
 
 test('the last side Claude was sure of goes along with a new one, with the seconds between', async () => {
@@ -136,11 +140,11 @@ test('the last side Claude was sure of goes along with a new one, with the secon
   const says = (picture, side, sure) => [{ say: 'I see it.' }, { seen: [{ picture, side, open: false, pieces: ['body'], sure }] }];
   const first = looks().length;
   bench.looks = [says(1, 'front', true), says(4, 'left', false)];
-  await bench.page.evaluate(() => (window.side = 4));
+  await bench.page.evaluate(() => (window.side = 11));
   await nextLook(first);
   await idle();
   const from = await whileBusy('and that side is a bit longer', async () => {
-    await show(5);
+    await show(12);
     await bench.page.evaluate(() => (window.side = 0));
     await wait(600);
   });
@@ -149,7 +153,7 @@ test('the last side Claude was sure of goes along with a new one, with the secon
   assert.match(given(look)[3], TAKEN);
   assert.match(given(look)[5], /^The picture before it, [1-9]\d* s earlier, seen as the front\.$/);
   assert.equal(look.images, 6);
-  assert.deepEqual(await seen(look, [3, 4, 5]), [{ width: 1920, side: 5 }, { width: 960, side: 5 }, { width: 1920, side: 4 }]);
+  assert.deepEqual(await seen(look, [3, 4, 5]), [{ width: 1920, side: 12 }, { width: 960, side: 12 }, { width: 1920, side: 11 }]);
   await idle();
 });
 

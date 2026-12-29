@@ -1532,6 +1532,7 @@ test('a size is changed at once when the wrong number is said along with the rig
     ["it's not 160 mm long, it's 170", 'l', 170],
     ['No, the length is 170 mm, not 160 mm.', 'l', 170],
     ["it's 17 cm long, not 16", 'l', 17, 'cm'],
+    ["it's 17 cm long, not 16, please", 'l', 17, 'cm'],
     ['the hole is 8, not 6 mm', 'd', 8],
     ['the hole is 8 mm in diameter, not 6', 'd', 8],
     ["the hole isn't 6 mm, it's 8", 'd', 8],
@@ -1561,6 +1562,37 @@ test('a size is changed at once when the wrong number is said along with the rig
   for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
   const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60) });
   assert.equal(quickEdits('the arm length is 55, not 50', two), null, 'two sizes fit');
+});
+
+test('a size is changed at once when the old one is said behind "instead of" or "rather than"', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 160), t: size('Wall thickness', 3), d: size('Hole diameter', 6), s: size('Slot width', 0.5, 'in'), n: size('Rib count', 4, '') });
+  const cases = [
+    ['make the wall 4 mm instead of 3', 't', 4],
+    ['make the wall 4 instead of 3 mm', 't', 4],
+    ['the length is 170 instead of 160', 'l', 170],
+    ['I want the hole 8 mm rather than 6', 'd', 8],
+    ['Can you make the wall 4 mm thick instead of 3 mm, please.', 't', 4],
+    ['make it 17 cm long rather than 16', 'l', 17, 'cm'],
+    ['reduce the length to 150 instead of 160', 'l', 150],
+    ['go with 4 mm instead of 3 for the wall', 't', 4],
+    ['make the slot 0.6 inches wide rather than 0.5', 's', 0.6, 'in'],
+    ['there should be 5 ribs instead of 4', 'n', 5, ''],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) {
+    assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source: 'said', label: p.params[param].label }], said);
+  }
+
+  const toClaude = [
+    'make the wall 4 mm instead of 2', 'the length is 170 rather than 150', 'make the hole 8 mm instead of 6 inches', // not the present size
+    'instead of the hole make a 5 mm slot', 'make a slot instead of the hole', 'make a 5 mm slot instead of the 6 mm hole', 'make a 5 mm slot rather than the hole',
+    'make the wall 1 mm thicker instead of 3', 'make the wall 4 mm thicker rather than 3', 'make it 170 instead of 160', // longer than what, or no size named
+    'make the wall 4 mm instead of 3 at the base', 'make the wall 4 mm instead of 3 and add a slot', "don't make the wall 4 mm instead of 3",
+    'make the wall 4 mm instead of 3?', 'should the wall be 4 mm instead of 3', 'why is the wall 4 mm rather than 3', 'is the length 170 instead of 160',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  assert.equal(quickEdits('170 instead of 160', p, 'mm', ['l'])[0].value, 170);
+  assert.equal(quickEdits('170 instead of 150', p, 'mm', ['l']), null);
 });
 
 test('a size is changed at once with "instead", an equals sign, or the size before its name', () => {

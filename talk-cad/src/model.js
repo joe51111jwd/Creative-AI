@@ -1457,7 +1457,7 @@ function inPlaceOf(w, [old, next], [before, after], part, pageUnits, asked) {
 const SHOWN_WITHIN = 0.0501; // sizes are shown to a tenth of a millimetre or degree
 
 // "The length is 170, not 160" and "it's not 160 long, it's 170" as "the length is 170" and "it's 170 long",
-// or null when the size is not 160 now.
+// or null when the size is not 160 now. "Make the length 170 instead of 160" and "170 rather than 160" are the same.
 const DENIES = { not: '', "isn't": ' is', "aren't": ' are' };
 const INSTEAD = /(?:^| )(?:but|(?:but )?(?:it's|its|it is|it should be|that's|they're|they are|make it))$/;
 function corrected(text, w, [first, second], part, fallbackUnit, asked) {
@@ -1465,11 +1465,11 @@ function corrected(text, w, [first, second], part, fallbackUnit, asked) {
   const between = w.slice(first.to, second.from).join(' ');
   const denied = w[first.from - 1];
   const wrongFirst = Object.hasOwn(DENIES, denied ?? '');
-  const joint = wrongFirst ? INSTEAD : /(?:^| )(?:and )?not$/;
+  const joint = wrongFirst ? INSTEAD : /(?:^| )(?:(?:and )?not|instead of|rather than)$/;
   if (!joint.test(between)) return null;
   const before = wrongFirst ? w.slice(0, first.from - 1).join(' ') + DENIES[denied] : w.slice(0, first.from).join(' ');
   // What is said behind either number, such as "long", is about both.
-  const [behind, after] = [between.replace(joint, ''), w.slice(second.to).join(' ')];
+  const [behind, after] = [between.replace(joint, ''), w.slice(second.to).join(' ').replace(/(?:(?:^| )(?:please|now))+$/, '')];
   if (behind.split(' ').some((t) => FILLER.has(t)) || (behind && after && behind !== after)) return null;
   const pageUnits = [fallbackUnit, ...UNITS.filter((unit) => Object.hasOwn(MM, unit) && unit !== fallbackUnit)];
   return inPlaceOf(w, wrongFirst ? [first, second] : [second, first], [before, behind || after], part, pageUnits, asked);

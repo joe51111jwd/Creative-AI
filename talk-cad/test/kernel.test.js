@@ -1,5 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
+import { importSTEP, measureVolume } from 'replicad';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
@@ -1043,6 +1044,50 @@ test('exports hold every body where it is turned to', async () => {
   let top = 0;
   for (let i = 0; i < stl.getUint32(80, true); i++) for (let k = 1; k < 4; k++) top = Math.max(top, stl.getFloat32(84 + i * 50 + k * 12 + 8, true));
   near(top, 35);
+});
+
+const products = (step) => [...step.matchAll(/\bPRODUCT\('([^']*)'/g)].map((m) => m[1]);
+
+test('a STEP file names each moving piece, where it is turned to', async () => {
+  const p = {
+    ...part([
+      block(60, 40, 20, { hollow: { t: 2, open: '+Z' } }),
+      block(60, 40, 4, { id: 'top', group: 'top_lid', at: [0, 0, 20] }),
+    ]),
+    joints: [{ id: 'hinge', group: 'top_lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 45 }],
+  };
+  const out = kernel.build(p);
+  clean(out);
+  for (let i = 0; i < 2; i++) {
+    const file = kernel.step('Box');
+    assert.deepEqual(products(await file.text()).sort(), ['Box', 'top lid']);
+    const back = await importSTEP(file);
+    assert.equal(back.solids.length, 2);
+    boxIs({ box: back.boundingBox.bounds }, out.box);
+  }
+  const again = kernel.build(p);
+  clean(again);
+  near(again.volume, out.volume);
+  boxIs(again, out.box);
+  p.joints[0].now = 0;
+  const closed = kernel.build(p);
+  clean(closed);
+  boxIs(closed, [[-30, -20, 0], [30, 20, 24]]);
+  boxIs({ box: (await importSTEP(kernel.step('Box'))).boundingBox.bounds }, closed.box);
+});
+
+test('a STEP file keeps a spring with its group, and a part with one body keeps its name', async () => {
+  const p = boxed(45, { wire: 1, h: 20, turns: 3 });
+  kernel.build(p);
+  assert.deepEqual(products(await kernel.step('Stapler').text()), ['Stapler']);
+  p.features.push(block(70, 16, 2, { id: 'foot', at: [0, 0, -2] }));
+  const out = kernel.build(p);
+  clean(out);
+  const file = kernel.step('Stapler');
+  assert.deepEqual(products(await file.text()).sort(), ['Stapler', 'arm']);
+  const back = await importSTEP(file);
+  assert.equal(back.solids.length, 3);
+  near(back.solids.reduce((sum, s) => sum + measureVolume(s), 0), out.volume, 1e-3);
 });
 
 // The triangle count, box, volume and normals of a binary STL.

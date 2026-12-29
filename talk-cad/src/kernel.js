@@ -106,6 +106,7 @@ export function createKernel(r) {
   let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
   let shown = null; // every body of the last build, moved on its joint
+  let bodies = []; // the same, one entry for each group: [{ group, solids, springs }]
   let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
 
   // ---------- 2D profiles ----------
@@ -1121,6 +1122,9 @@ export function createKernel(r) {
 
   // ---------- public ----------
 
+  // A compound takes over the shapes it is given, so the cached ones go in as copies.
+  const together = (list) => (list.length > 1 ? r.makeCompound(list.map((s) => s.clone())) : list[0] ?? null);
+
   // Rebuilds each group from its first step that changed. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built.
@@ -1171,10 +1175,13 @@ export function createKernel(r) {
     problems.push(...findSticking(stepSolids));
     const turn = turns(part, num, problems);
     const turned = (group, s) => turn.get(group)?.(s) ?? s;
-    const solids = [...groups].flatMap(([group, { body: b }]) => (b ? [turned(group, b)] : []));
-    const springs = [...groups].flatMap(([group, { springs: list }]) => list.map((s) => turned(group, s)));
-    // A compound takes over the shapes it is given, so the cached ones go in as copies.
-    const together = (list) => (list.length > 1 ? r.makeCompound(list.map((s) => s.clone())) : list[0] ?? null);
+    bodies = [...groups].map(([group, made]) => ({
+      group,
+      solids: made.body ? [turned(group, made.body)] : [],
+      springs: made.springs.map((s) => turned(group, s)),
+    })).filter((b) => b.solids.length || b.springs.length);
+    const solids = bodies.flatMap((b) => b.solids);
+    const springs = bodies.flatMap((b) => b.springs);
     const body = together([...solids, ...springs]);
     const solid = together(solids);
     shown = body;
@@ -1227,9 +1234,18 @@ export function createKernel(r) {
 
   const last = () => shown;
 
+  // One named product for each group, so a CAD program lists the lid as "lid".
+  function named(name) {
+    if (bodies.length < 2) return [{ shape: last(), name }];
+    return bodies.map(({ group, solids, springs }) => ({
+      shape: together([...solids, ...springs]).clone(),
+      name: group ? group.replaceAll('_', ' ') : name,
+    }));
+  }
+
   return {
     build,
-    step: (name) => r.exportSTEP([{ shape: last(), name }], { unit: 'MM', modelUnit: 'MM' }),
+    step: (name) => r.exportSTEP(named(name), { unit: 'MM', modelUnit: 'MM' }),
     stl,
     body: last,
   };

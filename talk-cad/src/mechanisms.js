@@ -324,6 +324,29 @@ Turning kind: each finger turns on its own pin in the housing, the pins parallel
 Moves: each finger is a group with its own joint, "on" the housing's group when that moves too. Parallel: two slides in opposite directions, each 0.05 to 0.2, until the pads just meet. Turning: two hinges, each 30 to 60 degrees. One tie between the two joints closes both together: ratio 1 when their axes point in opposite directions, -1 when they are the same. A gear or screw that drives them gets a joint and a tie to one finger.`,
   },
   {
+    name: 'Steering and suspension',
+    words: [
+      'steering linkage', 'steering knuckle', 'steering mechanism', 'steering system', 'steering rack', 'car steering', 'ackermann steering', 'ackermann', 'car with steering', 'car that steers',
+      'wheel suspension', 'car suspension', 'double wishbone', 'wishbone suspension', 'rc car chassis', 'rover',
+    ],
+    about: `Bodies: a frame, two steering knuckles with their steering arms, a tie rod, a servo with its arm or a rack, and four wheels. With suspension also, for each wheel, a lower arm, an upper arm, a wheel carrier and a spring. Make only the half they ask for: a rover that turns by running its left and right wheels at different speeds has no steering.
+Frame: a flat plate or shallow tub, 0.8 to 0.9 long and 0.2 to 0.3 wide. Front and rear axle are 0.6 to 0.7 apart, the wheels 0.2 to 0.25 across. The frame clears the front wheels when they are turned.
+Knuckles: one for each front wheel, a block on an upright pin, held above and below by the frame or the wheel carrier. The pins are level with the front axle and at most 0.6 of the distance between the axles apart. A stub axle points outward from it and the wheel turns on that, close to the pin.
+Steering arms: each is one body with its knuckle, 0.08 to 0.12 long, and points back from the upright pin straight at the middle of the rear axle, so the two lean toward each other. That makes the inner wheel turn further than the outer one. Parallel arms turn both alike.
+Tie rod: a thin bar across the car behind the front axle, from the pin at the end of one steering arm to the same pin on the other.
+Servo: its shaft is upright, on the middle line, one arm's length in front of the tie rod. The servo arm, as long as a steering arm, points back, and its pin stands in a short slot in the middle of the tie rod that runs along the car.
+Rack, instead of the servo arm and the one tie rod: a bar that slides across the car, with a rod from each of its ends to the steering arm on that side. The rack's two pins are 0.3 to 0.4 of the distance between the upright pins apart and, straight ahead, in one line with the pins of the steering arms, so that the rods lie straight across the car.
+Suspension: seen from the front, the upper and the lower arm lie one above the other, nearly level, each hinged to the frame at its inner end and pinned to the wheel carrier at its outer end. All four pins run along the car. The upper arm is a little shorter. Each arm is a flat A shape, wide at the frame. The spring stands between the lower arm, past its middle, and a post of the frame above, leaning inward and clear of the upper arm.
+Model it with the wheels straight ahead and the car standing level.
+Joints of the steering: the servo arm turns about its shaft, 25 degrees each way, or the rack slides 0.4 of an arm's length each way; this is the one that a person or motor moves. Each knuckle turns about its upright pin. The tie rod turns about its pin on the left steering arm, "on" the left knuckle; with a rack each rod turns about its pin on the rack, "on" the rack. All of these axes are "+Z". Each wheel is a group with a hinge about its stub axle, "on" its knuckle.
+Ties of the steering: groups tie rod and right knuckle, at the pin of the right steering arm; groups tie rod and servo arm, at the servo arm's pin, with "along" the length of the car. With a rack instead: one for each side, groups rod and knuckle, at the pin of that steering arm.
+Joints of the suspension: each lower arm turns about its pin on the frame, 15 to 20 degrees each way. The upper arm turns about its own pin on the frame. The carrier turns about its pin on the lower arm, "on" the lower arm. The spring is a "spring" step in the group of the lower arm with "to" the frame.
+Ties of the suspension: one for each wheel, groups carrier and upper arm, at the pin that joins them.
+Both together: use the rack. Each knuckle is "on" its carrier. The two rods have ball ends, as they also tip when a wheel goes up: put a hinge along the car at the rack's pin on a group without a body, "on" the rack, and the rod's own hinge at the same point "on" that group. The rack's pins lie in line with the arms' pins on the frame, or the wheels steer as they go up.
+Limits: only the servo arm or rack and the lower arms get their real ends. Everything that a tie moves gets wide limits.
+Moves: the servo arm or rack takes the rod sideways and both knuckles turn the same way, the inner one further. Each lower arm swings up on its own, the upper arm with it, and the carrier goes up and down staying nearly upright, while the spring gets shorter.`,
+  },
+  {
     name: 'Linear slide with a screw or belt',
     words: [
       'linear slide', 'linear stage', 'linear motion stage', 'linear axis', 'linear guide', 'linear rail', 'translation stage', 'motorized slide', 'motorised slide',
@@ -370,8 +393,9 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // Whole words, singular or plural, also "gearboxes". Longer names go first, so that "ballpoint pen"
 // is one mention and not two, and "scissors jack" is no mention of scissors.
 // "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm. A gantry crane is no table.
-const ONLY = { robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )' };
-const pattern = (word) => ONLY[word] ?? word;
+// Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
+const ONLY = { robot: '(?<=^ )robot(?=s? $)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover' };
+const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)');
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.

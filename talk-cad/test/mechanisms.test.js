@@ -43,6 +43,9 @@ test('things with linked pieces are found by the names people say', () => {
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     Gripper: ['a gripper with two fingers that close together', 'a robot claw', 'a robotic arm gripper', 'a gripper for a robot arm'],
+    'Steering and suspension': [
+      'a steering linkage', 'the car steering', 'a car with steering', 'an RC car that steers', 'two steering knuckles', 'wheel suspension', 'a double wishbone', 'a double-wishbone suspension', 'an RC car chassis', 'a Mars rover',
+    ],
     'Linear slide with a screw or belt': ['a linear stage', 'a linear slide with a motor', 'a lead screw', 'a belt-driven slide', 'a screw lift', 'a linear slide with a hand crank'],
     'Two-axis table or gantry': ['an XY table', 'an X-Y stage', 'a two-axis table', 'a gantry', 'two gantries', 'a pen plotter', 'an XY table out of two linear stages, each linear stage with a lead screw'],
   };
@@ -55,6 +58,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'lift the table', 'a web cam', 'link the two', 'four bars of soap',
+    'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a toy car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a box with a hinged lid', 'a pencil', 'cover the slide',
@@ -119,6 +123,91 @@ test('the stated tie of a worm drive moves the wheel as the thread does', () => 
   const values = ride(joints, [{ id: 'mesh', joints: ['worm', 'wheel'], ratio: -starts / teeth }], 'worm', 10);
   // A right-handed thread that turns in place moves back along its axis, by all its starts in one turn.
   near(pointAt(joints, values, 'wheel', [0, 0, 0])[0], (-starts * Math.PI * M * 10) / 360);
+});
+
+// A car that points to +X, 100 between its axles, with the pins and lengths that the entry gives. Left is +Y.
+const CAR = 'Steering and suspension';
+const UP = [0, 0, 1];
+const AHEAD = [1, 0, 0];
+const ARM = 15;
+const mirrored = ([x, y, z]) => [x, -y, z];
+const slides = (group, reach) => ({ id: group, group, type: 'slide', dir: [0, 1, 0], min: -reach, max: reach });
+const pin = (a, b, at, more) => ({ id: `${a}_${b}`, groups: [a, b], at, ...more });
+const armEnd = ([x, y, z]) => [x - (ARM * x) / Math.hypot(x, y), y - (ARM * y) / Math.hypot(x, y), z];
+
+// From one side to the other and back to the middle, with the values at both sides.
+function swept(joints, ties, id, reach) {
+  let values = Object.fromEntries(joints.map((j) => [j.id, 0]));
+  const [plus, minus, middle] = [reach, -reach, 0].map((to) => {
+    const moved = drive({ joints, ties }, values, id, to);
+    assert.equal(moved.stuck, null, `${id} to ${to}`);
+    return (values = moved.values);
+  });
+  for (const j of joints) near(middle[j.id], 0, 0.01);
+  return [plus, minus];
+}
+
+function innerTurnsFurther(ends) {
+  for (const { left, right } of ends) {
+    assert.ok(left * right > 0 && Math.min(Math.abs(left), Math.abs(right)) > 15, `${left} and ${right} are one way`);
+    const [inner, outer] = left > 0 ? [left, right] : [-right, -left]; // above 0 is to the left
+    assert.ok(inner - outer > 3, `the inner wheel turns ${inner}, the outer one ${outer}`);
+  }
+  assert.ok(ends[0].left * ends[1].left < 0, 'both directions');
+}
+
+test('the stated steering with a servo arm goes from side to side and turns the inner wheel further', () => {
+  says(CAR, 'straight at the middle of the rear axle', 'at most 0.6 of the distance between the axles', '25 degrees each way', 'groups tie rod and servo arm', '"along" the length of the car');
+  for (const half of [20, 30]) {
+    const left = [100, half, 0];
+    const end = armEnd(left);
+    const joints = [
+      turns('servo', UP, [end[0] + ARM, 0, 0], { min: -25, max: 25 }), turns('left', UP, left), turns('right', UP, mirrored(left)), turns('rod', UP, end, { on: 'left' }),
+    ];
+    const ties = [pin('rod', 'right', mirrored(end)), pin('rod', 'servo', [end[0], 0, 0], { along: AHEAD })];
+    innerTurnsFurther(swept(joints, ties, 'servo', 25));
+  }
+});
+
+test('the stated steering with a rack does so too', () => {
+  says(CAR, '0.4 of an arm\'s length each way', '0.3 to 0.4 of the distance between the upright pins', 'in one line with the pins of the steering arms', 'groups rod and knuckle');
+  for (const half of [20, 30]) for (const part of [0.3, 0.4]) {
+    const left = [100, half, 0];
+    const end = armEnd(left);
+    const inner = [end[0], half * part, 0];
+    const joints = [
+      slides('rack', 0.4 * ARM), turns('left', UP, left), turns('right', UP, mirrored(left)), turns('rod_l', UP, inner, { on: 'rack' }), turns('rod_r', UP, mirrored(inner), { on: 'rack' }),
+    ];
+    innerTurnsFurther(swept(joints, [pin('rod_l', 'left', end), pin('rod_r', 'right', mirrored(end))], 'rack', 0.4 * ARM));
+  }
+});
+
+test('the stated suspension keeps the wheel nearly upright, also with the steering on it', () => {
+  says(CAR, 'groups carrier and upper arm', '"on" the lower arm', 'Each knuckle is "on" its carrier', 'on a group without a body, "on" the rack', '15 to 20 degrees each way');
+  const left = [100, 30, 0];
+  const end = armEnd(left);
+  const inner = [end[0], 10, 0];
+  const side = (s, flip) => ({
+    arms: [turns(`low_${s}`, AHEAD, flip([100, 10, -6])), turns(`up_${s}`, AHEAD, flip([100, 12, 6])), turns(`carrier_${s}`, AHEAD, flip([100, 30, -6]), { on: `low_${s}` })],
+    top: pin(`carrier_${s}`, `up_${s}`, flip([100, 29, 6])),
+    steering: [turns(s, UP, flip(left), { on: `carrier_${s}` }), turns(`tip_${s}`, AHEAD, flip(inner), { on: 'rack' }), turns(`rod_${s}`, UP, flip(inner), { on: `tip_${s}` })],
+    ball: pin(`rod_${s}`, s, flip(end)),
+  });
+  const sides = [side('left', (p) => p), side('right', mirrored)];
+  const lean = (values) => Math.abs(values.low_left + values.carrier_left);
+  for (const values of swept(sides[0].arms, [sides[0].top], 'low_left', 20)) assert.ok(lean(values) < 8, `leans ${lean(values)}`);
+
+  const joints = [slides('rack', 0.4 * ARM), ...sides.flatMap((s) => [...s.arms, ...s.steering])];
+  const ties = sides.flatMap((s) => [s.top, s.ball]);
+  const ends = swept(joints, ties, 'rack', 0.4 * ARM);
+  innerTurnsFurther(ends);
+  for (const values of ends) near(values.low_left, 0, 0.01);
+  for (const to of [20, -20]) {
+    const { values, stuck } = drive({ joints, ties }, Object.fromEntries(joints.map((j) => [j.id, 0])), 'low_left', to);
+    assert.equal(stuck, null);
+    near(values.low_right, 0, 0.01);
+    assert.ok(Math.abs(values.left) < 5 && Math.abs(values.right) < 5, `steers ${values.left} and ${values.right}`);
+  }
 });
 
 test('the second shaft of a universal joint makes a full turn by the stated tie', () => {

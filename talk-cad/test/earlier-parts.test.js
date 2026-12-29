@@ -1,7 +1,7 @@
 // The finished parts that the browser keeps besides the part on screen.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asksLast, asksLastAlone, createEarlierParts, earlierAsked } from '../src/earlier-parts.js';
+import { asksLast, asksLastAlone, asksList, createEarlierParts, earlierAsked } from '../src/earlier-parts.js';
 import { plainWords, withoutStart } from '../src/model.js';
 
 // A browser's storage with room for so many characters.
@@ -165,4 +165,17 @@ test('the name of a step, a piece or a joint of the part on screen is no earlier
   assert.equal(asked('open the phone stand', { features: [lid] }), 4);
   const hinged = { name: 'Phone stand', features: [lid], joints: [{ id: 'lid', group: 'top_lid', type: 'hinge', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
   assert.equal(asked('go back to the phone stand', hinged), 4, 'an older one with the name of the part on screen');
+});
+
+test('the list is asked for by the whole sentence, unless the part on screen has something called that', () => {
+  const sentences = ['show my earlier parts', 'show me my old parts', 'list my parts', 'list my earlier parts', 'open my earlier parts', 'what did i make before', 'show me all my previous models', 'what have i made before'];
+  for (const words of sentences) {
+    assert.equal(asksList(words, EMPTY), true, words);
+    assert.equal(asked(words), null, words);
+  }
+  for (const words of ['open my last part', 'open my earlier part', 'open the phone stand', 'list the parts', 'show me the parts', 'show my earlier parts and make it wider', 'what did i make', 'what did i make before the hole']) assert.equal(asksList(words, EMPTY), false, words);
+  for (const old of [{ id: 'old_part' }, { id: 'c', label: 'Old parts' }, { id: 'c', group: 'old_part' }]) {
+    assert.equal(asksList('show me my old parts', { features: [old] }), false);
+    assert.equal(asksList('show my earlier parts', { features: [old] }), true);
+  }
 });

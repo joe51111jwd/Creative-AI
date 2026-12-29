@@ -510,6 +510,17 @@ test('going on with the last one opens an earlier part, unless it may be a hole 
   assert.equal(commandsWith({ ...STATES[0], asks: 'How deep is the slot?' })('go on with the last one'), 'openEarlier');
 });
 
+test('the list of earlier parts opens in words, and with none kept the page says so', () => {
+  for (const words of ['Show my earlier parts.', 'Can you show me my old parts, please?', 'list my parts', 'list my earlier parts', 'open my earlier parts', 'What did I make before?']) {
+    assert.equal(appWith(STATES[0]).runs(words), 'showEarlier,sayAloud', words);
+    assert.equal(appWith({ ...STATES[0], earlier: [] }).answers(words), 'There is no earlier part in this browser yet.', words);
+    assert.equal(commandsWith({ ...STATES[0], building: false })(words), false, words);
+  }
+  assert.equal(appWith(STATES[0]).answers('list my parts'), 'There is 1 earlier part in this browser. Say “open the” and a name to open one.');
+  assert.equal(commandsWith({ ...STATES[0], part: partWith([{ ...body, id: 'old_part' }]) })('show me my old parts'), false);
+  assert.match(appWith({ part: model.emptyPart(), pieces: 0, lastOne: { part: partWith([body]) } }).answers('show my earlier parts'), /^Only your last part /);
+});
+
 test('on the empty page the part it offers is the last one, also when no other is listed', () => {
   const empty = { part: model.emptyPart(), pieces: 0, lastOne: { part: { ...partWith([body]), name: 'Wall-bracket' } } };
   for (const earlier of [[], [{ name: 'Phone stand' }]]) {

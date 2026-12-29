@@ -8,7 +8,7 @@ import { buySaid, toBuy } from './bought.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, SIG_LENGTH } from './camera.js';
 import { NO_COLOURS, colourAsked } from './colours.js';
-import { asksLast, asksLastAlone, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
+import { asksLast, asksLastAlone, asksList, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { LONGEST_WAIT, createDurations } from './finish.js';
@@ -2321,6 +2321,15 @@ const sayWhereToOpen = () => say(mode === 'idle' ? 'Press “Open a project”, 
 // The last part is not in it while the empty page offers it, and comes before all of them.
 const partsToOpen = () => [...(lastOne ? [{ name: lastOne.part.name, offered: true }] : []), ...earlierParts.besides(s.part)];
 const earlierNamed = (words) => (asksLast(words, s.part) || /^(?:open|go back to) /.test(words) ? earlierAsked(words, partsToOpen(), s.part) : null);
+function sayEarlier() {
+  const { length } = earlierParts.list();
+  if (length) {
+    showEarlier();
+    return sayAloud(`There ${length > 1 ? `are ${length} earlier parts` : 'is 1 earlier part'} in this browser. Say “open the” and a name to open one.`);
+  }
+  // The empty page offers the last part beside the list, so that one is there all the same.
+  sayAloud(lastOne ? 'Only your last part is in this browser. Say “open my last part” to go on with it.' : 'There is no earlier part in this browser yet.');
+}
 // "Go on with the last one" may also answer "which hole do you mean?".
 const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks() && /\b(?:which|last|previous|earlier)\b/i.test(s.ask.text));
 
@@ -2424,6 +2433,7 @@ const WHOLE_COMMANDS = [
   [ASKS_OPEN, viewOnly(sayWhereToOpen), (m) => building && !stepsNamed(m[1], s.part).length],
   [{ exec: (words) => (meansEarlier(words) ? earlierNamed(words) : null) }, (entry) => (entry.offered ? goOnWithLast() : openEarlier(entry))],
   [{ exec: (words) => (meansEarlier(words) && asksLast(words, s.part)) || null }, viewOnly(() => say('There is no earlier part in this browser yet.'))],
+  [{ exec: (words) => asksList(words, s.part) || null }, viewOnly(sayEarlier), () => building],
   [{ exec: (_, text) => nameGiven(text) }, nameAloud],
   // An answer that is still under way would use the old name, so then Claude gets the sentence.
   [{ exec: (_, text) => pieceRenamed(text, s.part) }, onScreen(renamePiece), () => !inFlight().length],
@@ -7288,16 +7298,20 @@ $('save').addEventListener('toggle', () => {
   drawEarlier(); // another tab may have changed them
   if (!$('save').open) beforeSave = null;
 });
-$('earlier-here').onclick = () => {
+// After words the focus stays where it is, so that a name can be typed next.
+function showEarlier(focused = false) {
   const showList = () => {
     $('earlier').open = true;
-    $('earlier-list').querySelector('button')?.focus({ preventScroll: true });
+    if (focused) $('earlier-list').querySelector('button')?.focus({ preventScroll: true });
     $('earlier').scrollIntoView({ block: 'nearest' });
   };
-  beforeSave = $('earlier-here');
   if ($('save').open) return showList();
   $('save').addEventListener('toggle', showList, { once: true }); // opening draws the list anew, which would lose the focus
   $('save').open = true;
+}
+$('earlier-here').onclick = () => {
+  beforeSave = $('earlier-here');
+  showEarlier(true);
 };
 $('open').onchange = $('open-here').onchange = (e) => {
   const [file] = e.target.files;

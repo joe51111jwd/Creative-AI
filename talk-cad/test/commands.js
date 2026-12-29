@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NO_COLOURS, colourAsked } from '../src/colours.js';
-import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
+import { asksLast, asksLastAlone, asksList, earlierAsked } from '../src/earlier-parts.js';
 import { fitsAsked } from '../src/fits.js';
 import { howToAsked, howToSaid } from '../src/how-to.js';
 import { liftAsked } from '../src/load.js';
@@ -28,7 +28,7 @@ export function appWith({ part, pieces, inFlight = [], recording = false, mode =
   const called = [];
   let answer = '';
   const known = {
-    ...model, ...sides, groupsPlayed, aimAsked, liftAsked, reachAsked, asksLast, asksLastAlone, earlierAsked, howToAsked, howToSaid: (...asked) => called.push('howToSaid') && howToSaid(...asked), colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
+    ...model, ...sides, groupsPlayed, aimAsked, liftAsked, reachAsked, asksLast, asksLastAlone, asksList, earlierAsked, howToAsked, howToSaid: (...asked) => called.push('howToSaid') && howToSaid(...asked), colourAsked, NO_COLOURS, earlierParts: { besides: () => earlier, list: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     inFlight: () => inFlight,

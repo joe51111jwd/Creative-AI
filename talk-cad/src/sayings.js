@@ -42,7 +42,7 @@ export const SAYINGS = [
   { group: 'Light', examples: [{ words: 'light on', when: 'dark', does: 'light' }, { words: 'light off', when: 'lit' }] },
   { group: 'Name', examples: [{ words: 'rename it to phone stand', does: 'name the part' }], when: 'steps' },
   { group: 'Saving', examples: [{ words: 'save it as an STL', does: 'file for 3D printing' }, { words: ({ piece }) => `save the ${piece} as an STL`, when: 'piece' }, { words: 'save a film of it moving', when: 'films', does: 'save the animation' }, { words: 'save the project', does: 'save the project' }], when: 'steps' },
-  { group: 'Opening', examples: ['open a project', { words: 'open my last part', when: 'earlier', does: 'open an earlier part' }], when: 'building' },
+  { group: 'Opening', examples: ['open a project', { words: 'open my last part', when: 'earlier', does: 'open an earlier part' }, { words: 'show my earlier parts', when: 'earlier' }], when: 'building' },
   { group: 'Start again', examples: ['new part', 'delete everything'], when: 'started' },
   { group: 'Recording', examples: ['mark that', 'stop and save'], when: 'recording' },
 ];

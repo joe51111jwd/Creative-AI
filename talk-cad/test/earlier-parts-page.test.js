@@ -46,8 +46,12 @@ test('the example is never listed', async () => {
   await bench.page.click('#save > summary');
   await make('Shelf block', 55);
   assert.deepEqual(await listed(), []);
-  await type('go on with the last one');
-  assert.equal(await text('#said'), 'There is no earlier part in this browser yet.');
+  for (const words of ['go on with the last one', 'show my earlier parts']) {
+    await type(words);
+    assert.equal(await text('#said'), 'There is no earlier part in this browser yet.');
+    assert.equal(await bench.page.locator('#save').getAttribute('open'), null);
+    await type('zoom in');
+  }
   await dimsAre('55 mm', '20 mm', '10 mm');
 });
 
@@ -116,6 +120,23 @@ test('the last part and one by its name are opened in words, without Claude, and
   assert.equal(requests(), before);
   await bench.page.click('#new');
   assert.deepEqual((await listed()).map((p) => p.name), ['Door stop', 'Shelf block']);
+});
+
+test('the list opens in words, without Claude, and a name can be typed next', async () => {
+  const requests = () => bench.asked.length + bench.quick.length;
+  const before = requests();
+  await type('show my earlier parts');
+  await bench.page.locator('#earlier-list').waitFor();
+  assert.deepEqual(await names(), ['Door stop', 'Shelf block']);
+  assert.equal(await text('#said'), 'There are 2 earlier parts in this browser. Say “open the” and a name to open one.');
+  assert.equal(await bench.page.evaluate(() => document.activeElement.id), 'words');
+  await bench.page.waitForTimeout(500); // a request would go out after 100 ms
+  assert.equal(requests(), before);
+  await type('open the shelf block');
+  await dimsAre('55 mm', '20 mm', '10 mm');
+  assert.equal(await bench.page.locator('#save').getAttribute('open'), null);
+  await bench.page.click('#undo');
+  await until(() => !document.querySelector('#steps li'));
 });
 
 const rows = () => bench.page.locator('#earlier-list li').evaluateAll((all) => all.map((li) => li.querySelector('span, p').textContent));

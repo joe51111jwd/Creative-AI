@@ -11,6 +11,8 @@ const ASKS_LAST = new RegExp('^(?:(?:open (?:my|the) (?:last|previous|earlier)|g
   + `|(?:${GO_ON}(?: from| with)?|pick up(?: from)?) where (?:i|we) left off)$`);
 const ASKS_NAMED = /^(?:open|go back to) the (.+?)(?: again)?$/;
 
+const ASKS_LIST = /^(?:(?:show(?: me)?|list|open) (?:all )?(?:of )?(?:my|the) ((?:earlier|older|old|previous) (?:part|model)s)|list (?:all )?(?:of )?my (parts)|what (?:(?:parts|models) )?(?:did i make|have i made) (?:before|earlier))$/;
+
 const spoken = (name) => name.replace(/[-_\s]+/g, ' ').trim();
 // "Open the lid" is about the part on screen when that has a lid. The name of that whole part may be an earlier one's too.
 const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || jointsNamed(name, { ...part, name: '' }).length > 0 || (part.joints ?? []).some((j) => spoken(j.id).toLowerCase() === name);
@@ -22,6 +24,13 @@ export const asksLast = (words, part) => ASKS_LAST.test(words) && !isOnPart(word
 
 // Whether such a sentence means that part only when nothing else is said: in "make the first hole 4 mm and go on with the last one" it is a hole.
 export const asksLastAlone = (words) => ASKS_LAST.test(words) && /(?: one| left off)$/.test(words);
+
+// Whether a whole sentence in plain words asks which parts there are to go back to. A step named "old part" is on the part on screen.
+export function asksList(words, part) {
+  const asked = ASKS_LIST.exec(words);
+  const name = asked?.[1] ?? asked?.[2];
+  return Boolean(asked) && !(name && [name, name.slice(0, -1)].some((one) => isOnPart(one, part)));
+}
 
 // The entry of `list`, newest first, that a whole sentence in plain words asks to open, or null. `part` is the one on screen.
 export function earlierAsked(words, list, part) {

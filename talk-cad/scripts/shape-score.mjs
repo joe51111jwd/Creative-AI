@@ -417,10 +417,13 @@ function inTruePose(truth, model, build) {
  * nothing. `truth` and `model` are { part, out }: the part as JSON, and what the kernel built of it with its `body` and
  * `bodies`. `build` makes such an `out` of a part. Beside the scores stand `asLeft`, those of the model as it was
  * left, and `posed`, the { part, out } that was scored. A true part without joints is scored as it was left.
+ * A kernel hands out the bodies of what it built last, so where this built anything it ends by building `model` again.
  */
 export function posedScore(truth, model, build) {
   const asLeft = shapeScore(truth.out, model.out);
-  const posed = inTruePose(truth, model, build);
+  let last = model.part;
+  const posed = inTruePose(truth, model, (part) => build(last = part));
+  if (last !== model.part) build(model.part);
   return { ...(posed === model ? asLeft : shapeScore(truth.out, posed.out)), asLeft, posed };
 }
 

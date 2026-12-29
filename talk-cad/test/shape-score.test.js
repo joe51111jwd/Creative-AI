@@ -318,3 +318,27 @@ test('a true part without joints is scored as before, whatever the model has', (
   assert.deepEqual(whole, before);
   assert.equal(posed.part, model);
 });
+
+// Scored as eval.mjs does: the model is built once, and each score takes the bodies that the kernel holds then.
+const again = (truthPart, modelPart) => {
+  const real = { part: truthPart, out: build(truthPart) };
+  const report = build(modelPart);
+  return [1, 2].map(() => {
+    const out = { ...report, body: kernel.body().clone(), bodies: kernel.bodies() };
+    const { size, shape, form, asLeft, posed, poses } = posedScore(real, { part: modelPart, out }, build);
+    const { pieces, moves } = pieceScore(real.out, posed.out, poses());
+    return { size, shape, form, asLeft: asLeft.shape, pieces: pieces.map((p) => p.score), moves: moves.map((m) => m.score), held: kernel.bodies().map((b) => b.joint?.now ?? null) };
+  });
+};
+for (const [what, joint, now, trueNow] of [
+  ['hinge', {}, 75, 75],
+  ['slide', { type: 'slide', axis: '+X', max: 40 }, 30, 30],
+  ['hinge that is shut in the true part', {}, 75, 0],
+]) {
+  test(`an unchanged model with a ${what} gets the same score each time, and stays in the kernel as it was left`, () => {
+    const [first, second] = again(hingedBox({ now: trueNow, joint }), hingedBox({ now, joint }));
+    assert.deepEqual(second, first);
+    assert.ok(first.shape > 0.99 && first.pieces.every((p) => p > 0.99), JSON.stringify(first));
+    assert.deepEqual(first.held, [null, now]);
+  });
+}

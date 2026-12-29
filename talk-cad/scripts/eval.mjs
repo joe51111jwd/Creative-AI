@@ -327,9 +327,7 @@ async function runCase(c, run) {
     const withBodies = (out) => ({ ...out, body: kernel.body().clone(), bodies: kernel.bodies() });
     const shape = () => {
       if (report.empty) return { size: 0, shape: 0, form: 0, asLeft: { shape: 0 }, posed: { part, out: { ...report, bodies: [] } } };
-      const scores = posedScore(truth, { part, out: withBodies(report) }, (copy) => withBodies(build(copy, { fine: true })));
-      if (scores.posed.part !== part) build(part, { fine: true }); // the kernel goes on with the model as it was left
-      return scores;
+      return posedScore(truth, { part, out: withBodies(report) }, (copy) => withBodies(build(copy, { fine: true })));
     };
     const score = async () => {
       writeFileSync(`${base}${tag}.json`, JSON.stringify(part, null, 1));

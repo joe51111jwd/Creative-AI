@@ -134,6 +134,7 @@ function tick(t) {
 }
 function toggle() {
   playing = !playing;
+  if (playing && now >= length) go(0);
   $('play').textContent = playing ? 'Pause' : 'Play';
   place();
 }

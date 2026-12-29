@@ -25,3 +25,39 @@ test('a side Claude saw is in the list, and its details show the picture', async
   assert.match(await bench.page.locator('#detail figure img').getAttribute('src'), /\/file\/views\/014\.jpg$/);
   assert.match(await text('#detail'), /Claude saw the front/);
 });
+
+test('a recording at its end plays again from the start, and from anywhere else it goes on', async () => {
+  const { page } = bench;
+  const clock = async () => Number((await text('#clock')).split(':')[1]);
+  const free = () => page.evaluate(() => document.activeElement.blur()); // a button or list in focus keeps the keys to itself
+  const speed = async (value) => {
+    await page.locator('#speed').selectOption(value);
+    await free();
+  };
+  const plays = () => until(() => document.querySelector('#play').textContent === 'Pause');
+  const stops = () => until(() => document.querySelector('#play').textContent === 'Play');
+
+  await page.goto(new URL(`/review.html?id=${ID}`, page.url()).href);
+  await until(() => document.querySelectorAll('#story button').length === 4);
+  for (const press of [() => page.locator('#play').click(), () => page.keyboard.press(' ')]) {
+    await speed('0.25');
+    await page.keyboard.press('Shift+ArrowRight');
+    const end = await clock();
+    assert.ok(end >= 4, `the end is at ${end} s`);
+    await press();
+    await plays();
+    assert.ok(await clock() < 1, 'it starts again near 0:00');
+    await free();
+    await page.keyboard.press(' ');
+    await stops();
+
+    await page.locator('#story button', { hasText: 'Asked Claude' }).click();
+    await free();
+    await press();
+    await plays();
+    assert.ok(await clock() >= 2, 'it goes on from where it was');
+    await speed('4');
+    await stops();
+    assert.equal(await clock(), end);
+  }
+});

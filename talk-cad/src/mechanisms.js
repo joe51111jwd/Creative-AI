@@ -268,6 +268,33 @@ Ties: one pin, groups rod and piston, at the wrist pin.
 Moves: turning the crank carries the big eye round and the piston goes down and up once in each turn. Each further cylinder has its own crank pin on the same shaft, and its own rod, piston, joints and tie. A flywheel, a disc with a heavy rim outside the block, is fixed to the shaft and in its group. An older steam engine also has a piston rod that leaves the cylinder through its end cover, to a crosshead sliding in a guide of its own, where the connecting rod begins.`,
   },
   {
+    name: 'Scotch yoke or quick return',
+    words: ['scotch yoke', 'slotted yoke', 'quick return', 'slotted lever', 'shaper mechanism'],
+    about: `Bodies: a base, a crank with a pin, and what the pin moves by a slot: a yoke, or a lever that pushes a ram. Build only the one they ask for: the Scotch yoke goes to and fro evenly, the quick return goes slowly one way and fast back.
+Sizes for both: R is the crank radius, from the shaft's axis to the middle of the crank pin, D the pin's diameter, 0.03 to 0.06, W the wall around a slot, at least 0.8 * D, and G the gap around what moves, 0.3 to 0.5 mm. F = D / 2 + G + W is half the width of a bar with a slot in it. A slot is D + 2 * G wide.
+Crank, in both: a disc of radius R + D on a shaft that turns in a bore in the base, with the pin standing on its face. Shaft, disc and pin are one group.
+SCOTCH YOKE
+Pieces: a base with two guides, the crank and the yoke.
+Sizes: the stroke is 2 * R, with R at most about 0.14.
+Yoke: a plate with a straight slot, square to the way it slides, and a stem on each side along that way, in line with the shaft's axis. The slot is at least 2 * R + D + 2 * G long, with its middle on the line of the stems; a shorter one locks the crank. The plate is F to each side of the slot's middle line and closed at both ends of the slot, W thick.
+Guides: one on each side, a block on the base with a square hole, G larger all round than the square stem, so that the yoke cannot turn. Each begins R + F + 2 * G from the shaft's axis, where neither yoke nor disc reaches it, and is at least 1.5 times as long as the stem is wide, or the stem jams. Each stem ends at least R beyond the outer face of its guide, or it slips out.
+Layers, along the shaft: base, G, disc, G, yoke with its stems. The pin ends level with the far face of the yoke. The guides stand beside the disc and reach past the yoke.
+Model it in the middle of the stroke: the slot's middle line runs through the shaft's axis and the pin is in it at R to the side, at one end of the slot. With the shaft along Z and the stems along X, the pin is at [0, R].
+Joints: the crank is driven, a hinge about the shaft's axis, 0 to 360. The yoke has a slide along its stems, which goes R to each side of 0; give it wide limits.
+Ties: one pin, groups yoke and crank in that order, as the slot is in the first, at the crank pin, "along":"Y", the way of the slot.
+QUICK RETURN
+Pieces: a base with a pivot post and two guides, the crank, a slotted lever and a ram.
+Sizes: C, from the shaft's axis to the lever's pivot, is 2 * R, up to 3 * R. The pivot has to lie outside the crank circle and clear of the disc: C is more than R + D plus the post's radius. L, from the pivot to the pin at the lever's far end, is at least C + R + 2 * F, so that this pin clears the slot. The lever swings by the angle A whose sine is R / C to each side, 30 degrees at C = 2 * R. The stroke is 2 * L * R / C. For a given stroke, R = stroke * C / (2 * L). R is about 0.09, C 0.18 and L 0.36.
+Lever: a flat bar, 2 * F wide with round ends, with a hole at the pivot. Its slot runs along it, from C - R - D / 2 - G to C + R + D / 2 + G from the pivot; a shorter one locks the crank. A pin like the crank's stands on its far end, on the side of the ram.
+Ram: a bar that slides square to the line from pivot to shaft, with a plate in its middle, F to each side, that has a slot for the lever's pin, square to the ram's way. This pin sinks by L * (1 - cos(A)) toward the pivot as the lever swings, so the slot reaches from D / 2 + G beyond its highest place to D / 2 + G below its lowest.
+Guides: as for the yoke, one on each side, but each begins L * R / C + F + 2 * G from the middle, where neither lever nor plate reaches it, and the ram ends at least L * R / C beyond them.
+Layers, along the shaft: base, G, disc, G, lever, G, ram. The crank pin ends level with the lever's far face, or it runs into the ram. The post has a shoulder that carries the lever at its height, and also ends at the lever's far face. The lever's own pin ends level with the ram's far face.
+Model it with pivot, shaft, crank pin and the lever's pin on one straight line, in that order, and the ram in the middle of its stroke. With the shaft at the origin along Z and the ram along X, the pivot is at [0, -C], the crank pin at [0, R] and the lever's pin at [0, L - C].
+Joints: the crank is driven, a hinge about the shaft's axis, 0 to 360. The lever has a hinge at its pivot, on the base and not "on" the crank, and the ram a slide along its way. Give both wide limits.
+Ties: two pins, both "along":"Y". Groups lever and crank, at the crank pin. Groups ram and lever, at the lever's pin. The slot is always in the first group. These pins give the uneven movement by themselves, so send no "ratio" or "follows".
+Moves: the crank goes round and its pin slides up and down the slot. The yoke goes to and fro once in each turn. The quick return's lever swings and pushes the ram. Its slow stroke takes 180 + 2 * A degrees of the crank, the fast one 180 - 2 * A, 240 against 120 at C = 2 * R; the slow one goes the way the crank pin moves where it is farthest from the pivot, so choose the crank's axis, "+Z" or "-Z", for that.`,
+  },
+  {
     name: 'Four-bar linkage',
     words: ['four bar linkage', '4 bar linkage', 'four bar mechanism', '4 bar mechanism', 'linkage', 'rocker linkage', 'crank rocker'],
     about: `Bodies: a fixed base, a crank, a coupler, a rocker and four pins. The base counts as the fourth bar: its length is the distance between its two pivots.

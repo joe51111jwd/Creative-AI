@@ -61,6 +61,8 @@ test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', asyn
   assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
 });
 
+const box = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });
+
 test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () => {
   const [lift, d, roller, axle] = [12, 30, 10, 40];
   const box = (id, y, z, deep, depth) => ({ id, type: 'extrude', at: [0, y, z], depth, shape: { kind: 'rect', w: 30, h: deep } });
@@ -90,7 +92,6 @@ test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () =
 
 // Its hinge is at [0, 0, 9], with R = 100, T = 6 and G = 0.5.
 function foldingStand() {
-  const box = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, ...(group && { group }), at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });
   const rod = (id, group, op, [x1, x2], y, d) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+X', at: [x1, y, 9], d, h: x2 - x1 });
   const notch = (y, i) => box(`notch_${i}`, '', 'cut', [-10.5, 10.5], [y - 4.7, y + 3.5], [2.5, 6]);
   return made({
@@ -139,6 +140,78 @@ test.slow('machine_folding_stand_built_as_told_opens_and_lies_flat', async () =>
   assert.ok(failed(await machineCheck(part)).includes('strut_turn hits nothing on its way'));
 });
 
+// Both turn a crank about Z at the origin and slide along X. R, D, W, G, F, C and L are those of their entry.
+const [R, D, W, G] = [15, 6, 5, 0.5];
+const F = D / 2 + G + W;
+const both = [-1, 1];
+const span = (a, b) => [Math.min(a, b), Math.max(a, b)];
+const post = (id, group, op, [x, y], d, [z1, z2]) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+Z', at: [x, y, z1], d, h: z2 - z1 });
+const slot = (id, group, [y1, y2], z) => box(id, group, 'cut', [-D / 2 - G, D / 2 + G], [y1, y2], z);
+const wide = { min: -360, max: 360 };
+const crankTurn = { id: 'crank_turn', group: 'crank', type: 'hinge', axis: '+Z', at: [0, 0, 0], min: 0, max: 360 };
+
+// A base with the crank on it, and guides from `near` on for a bar at the height `y`, which goes `way` to each side.
+function crankAndBar(group, low, y, near, way, z) {
+  const far = near + 12;
+  return [
+    box('base', '', 'add', [-far, far], [low, 45], [0, 6]),
+    post('bore', '', 'cut', [0, 0], 8 + 2 * G, [-1, 7]),
+    ...both.flatMap((side) => [
+      box(`guide_${side + 1}`, '', 'add', span(side * near, side * far), [y - 9, y + 9], [5, z[1] + 5]),
+      box(`hole_${side + 1}`, '', 'cut', span(side * (near - 1), side * (far + 1)), [y - 3 - G, y + 3 + G], [z[0] - G, z[1] + G]),
+    ]),
+    post('shaft', 'crank', 'add', [0, 0], 8, [0, 7]),
+    post('disc', 'crank', 'add', [0, 0], 2 * (R + D), [6.5, 11.5]),
+    post('crank_pin', 'crank', 'add', [0, R], D, [11, 18]),
+    box('bar', group, 'add', [-far - way - 3, far + way + 3], [y - 3, y + 3], z),
+  ];
+}
+
+function scotchYoke() {
+  const z = [12, 18];
+  const half = R + D / 2 + G;
+  return made({
+    features: [
+      ...crankAndBar('yoke', -45, 0, R + F + 2 * G, R, z),
+      box('plate', 'yoke', 'add', [-F, F], [-half - W, half + W], z),
+      slot('slot', 'yoke', [-half, half], [11, 19]),
+    ],
+    joints: [crankTurn, { id: 'yoke_slide', group: 'yoke', type: 'slide', axis: '+X', ...wide }],
+    ties: [{ id: 'pin', groups: ['yoke', 'crank'], at: [0, R, 15], along: 'Y' }],
+  });
+}
+
+function quickReturn(C, L) {
+  const way = (L * R) / C;
+  const end = L - C;
+  const lowest = Math.sqrt(L ** 2 - way ** 2) - C;
+  const room = D / 2 + G;
+  const z = [18.5, 24.5];
+  return made({
+    features: [
+      ...crankAndBar('ram', -C - 15, (end + lowest) / 2, way + F + 2 * G, way, z),
+      post('shoulder', '', 'add', [0, -C], 10, [5, 11.5]),
+      post('pivot', '', 'add', [0, -C], D, [11, 18]),
+      box('lever_bar', 'lever', 'add', [-F, F], [-C, end], [12, 18]),
+      ...[-C, end].map((y, i) => post(`lever_end_${i}`, 'lever', 'add', [0, y], 2 * F, [12, 18])),
+      post('lever_hole', 'lever', 'cut', [0, -C], D + 2 * G, [11, 19]),
+      slot('lever_slot', 'lever', [-R - room, R + room], [11, 19]),
+      post('lever_pin', 'lever', 'add', [0, end], D, [17, 24.5]),
+      box('plate', 'ram', 'add', [-F, F], [lowest - room - W, end + room + W], z),
+      slot('ram_slot', 'ram', [lowest - room, end + room], [18, 25]),
+    ],
+    joints: [
+      crankTurn,
+      { id: 'lever_turn', group: 'lever', type: 'hinge', axis: '+Z', at: [0, -C, 0], ...wide },
+      { id: 'ram_slide', group: 'ram', type: 'slide', axis: '+X', ...wide },
+    ],
+    ties: [
+      { id: 'crank_pin_tie', groups: ['lever', 'crank'], at: [0, R, 15], along: 'Y' },
+      { id: 'lever_pin_tie', groups: ['ram', 'lever'], at: [0, end, 21], along: 'Y' },
+    ],
+  });
+}
+
 // Every size follows from M, S and P as the entry says, with the shafts along X and the pin along Z.
 function differential() {
   const [M, S, P] = [2, 16, 10];
@@ -185,6 +258,26 @@ function differential() {
     ],
   });
 }
+
+test.slow('machine_scotch_yoke_built_as_told_goes_twice_the_distance_of_its_pin', async () => {
+  const part = scotchYoke();
+  const result = await machineCheck(part, [{ stroke: 2 * R }]);
+  assert.deepEqual(failed(result), []);
+  assert.match(result.lines.find((l) => l.joint === 'crank_turn').reason, /^goes from 0 to 360 degrees/); // it is the one that is driven
+  part.features.find((f) => f.id === 'slot').shape.h -= 6;
+  assert.notDeepEqual(failed(await machineCheck(part)), []);
+});
+
+test.slow('machine_quick_return_built_as_told_swings_its_lever_and_pushes_its_ram', async () => {
+  for (const [C, L] of [[2 * R, 2 * R + R + 2 * F], [3 * R, 3 * R + R + 2 * F]]) {
+    const result = await machineCheck(quickReturn(C, L), [{ stroke: (2 * L * R) / C }]);
+    assert.deepEqual(failed(result), [], `C = ${C}`);
+    assert.match(result.lines.find((l) => l.joint === 'crank_turn').reason, /^goes from 0 to 360 degrees/);
+  }
+  const part = quickReturn(2 * R, 3 * R + 2 * F);
+  part.features.find((f) => f.id === 'crank_pin').h += 6; // into the layer of the ram
+  assert.ok(failed(await machineCheck(part)).includes('no groups run through each other'));
+});
 
 test('machine_differential_built_as_told_shares_the_turn_of_its_carrier', () => {
   const mechanism = mechanismOf(differential());

@@ -20,6 +20,12 @@ const stepsText = () => {
   return prompt.slice(prompt.indexOf('\nSTEPS'), prompt.indexOf('\nLIMITS'));
 };
 
+test('Claude is told to draw a gradual bend as one curve', () => {
+  const path = stepsText().split('\n').find((l) => l.startsWith('{"kind":"path"'));
+  assert.match(path, /\{"curve":\[\[u,v\],\[u,v\],\.\.\.\]\}/);
+  assert.match(path, /for every edge that bends gradually, such as the back of a handle, instead of straight lines with big corner radii/);
+});
+
 test('Claude is told to follow an outline with a band', () => {
   const steps = stepsText();
   assert.match(steps, /"band":\{"w":width,"inset":distance\}/);

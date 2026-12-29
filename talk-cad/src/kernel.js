@@ -74,6 +74,13 @@ function alongArc(a, via, b) {
   });
 }
 
+// A row of points along a curve that goes through `spans` + 1 points.
+function alongCurve(curve, spans) {
+  const steps = spans * 30;
+  const [from, to] = [curve.firstParameter, curve.lastParameter];
+  return Array.from({ length: steps + 1 }, (_, i) => curve.value(from + ((to - from) * i) / steps));
+}
+
 // Refuses an outline whose sides, [{ n, pts }] in order, meet anywhere but at the corner two neighbours share.
 function checkCrossing(sides) {
   const boxes = sides.map(({ pts }) => [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]));
@@ -102,6 +109,105 @@ export function createKernel(r) {
   let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
 
   // ---------- 2D profiles ----------
+
+  // The points a curve goes through, from where the pen stands, without repeats.
+  const curvePoints = (from, points) => points.reduce((kept, p) => {
+    const last = kept.at(-1);
+    return Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-6 ? [...kept, p] : kept;
+  }, [from]);
+
+  // One smooth curve through all points: a cubic spline that ends straight. Its
+  // knots are spaced by the root of the distance, because replicad's own
+  // drawPointsInterpolation bulges far out between points at uneven distances.
+  function smoothCurve(points) {
+    const m = points.length - 1;
+    const t = [0];
+    for (let i = 1; i <= m; i++) t.push(t[i - 1] + Math.sqrt(Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])));
+    const step = (i) => t[i + 1] - t[i];
+    const bend = [0, 1].map((k) => { // the second derivative at each point
+      const slope = (i) => (points[i + 1][k] - points[i][k]) / step(i);
+      const up = [0];
+      const rest = [0];
+      for (let i = 1; i < m; i++) {
+        const pivot = 2 * (step(i - 1) + step(i)) - step(i - 1) * up[i - 1];
+        up[i] = step(i) / pivot;
+        rest[i] = (6 * (slope(i) - slope(i - 1)) - step(i - 1) * rest[i - 1]) / pivot;
+      }
+      const out = Array(m + 1).fill(0);
+      for (let i = m - 1; i > 0; i--) out[i] = rest[i] - up[i] * out[i + 1];
+      return out;
+    });
+    const within = (i, top) => Math.min(Math.max(i, 0), top);
+    // Each pole is the blossom of the cubic next to it, at three knots in a row.
+    const pole = (i, k) => {
+      const j = within(i - 1, m - 1);
+      const h = step(j);
+      const [x, y, z] = [i - 2, i - 1, i].map((n) => t[within(n, m)] - t[j]);
+      const [from, to] = [bend[k][j], bend[k][j + 1]];
+      const slope = (points[j + 1][k] - points[j][k]) / h - (h * (2 * from + to)) / 6;
+      return points[j][k] + (slope * (x + y + z)) / 3 + (from / 2) * ((x * y + y * z + z * x) / 3) + ((to - from) / (6 * h)) * x * y * z;
+    };
+    const oc = r.getOC();
+    const poles = new oc.NCollection_Array1_gp_Pnt2d(1, m + 3);
+    for (let i = 0; i < m + 3; i++) {
+      const p = new oc.gp_Pnt2d(pole(i, 0), pole(i, 1));
+      poles.SetValue(i + 1, p);
+      p.delete();
+    }
+    const knots = new oc.NCollection_Array1_double(1, m + 1);
+    const times = new oc.NCollection_Array1_int(1, m + 1);
+    t.forEach((v, i) => {
+      knots.SetValue(i + 1, v);
+      times.SetValue(i + 1, i === 0 || i === m ? 4 : 1);
+    });
+    const curve = new r.Curve2D(new oc.Geom2d_BSplineCurve(poles, knots, times, 3, false));
+    for (const list of [poles, knots, times]) list.delete();
+    return curve;
+  }
+
+  // Rounds the corner between two lines, arcs or curves; replicad's own rounding
+  // fails next to a curve. Like there, a radius that does not fit leaves it sharp.
+  const roundCorner = (radius) => (first, second) => {
+    const sharp = [first, second];
+    const [a, b] = [first.tangentAt(1), second.tangentAt(0)];
+    const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+    if (Math.abs(turn) < 1e-3) return sharp;
+    const param = (curve, x) => curve.firstParameter + (curve.lastParameter - curve.firstParameter) * x;
+    // Where the centre is when the arc touches the curve at x, from 0 to 1.
+    const centre = (curve, x) => {
+      const p = curve.value(param(curve, x));
+      const [du, dv] = curve.tangentAt(x);
+      const k = (radius * Math.sign(turn)) / Math.hypot(du, dv);
+      return [p[0] - dv * k, p[1] + du * k];
+    };
+    const off = (x, y) => {
+      const [p, q] = [centre(first, x), centre(second, y)];
+      return [p[0] - q[0], p[1] - q[1]];
+    };
+    const back = radius * Math.tan(Math.abs(turn) / 2);
+    const share = (curve, way) => back / (Math.hypot(...way) * (curve.lastParameter - curve.firstParameter));
+    let x = 1 - share(first, a);
+    let y = share(second, b);
+    let miss = Infinity;
+    for (let i = 0; i < 30 && miss > 1e-9; i++) {
+      if (!(x > 0 && x < 1 && y > 0 && y < 1)) return sharp;
+      const e = 1e-6;
+      const at = off(x, y);
+      miss = Math.hypot(...at);
+      const [dx, dy] = [off(x - e, y), off(x, y - e)].map((o) => [(at[0] - o[0]) / e, (at[1] - o[1]) / e]);
+      const det = dx[0] * dy[1] - dx[1] * dy[0];
+      x -= (at[0] * dy[1] - at[1] * dy[0]) / det;
+      y -= (dx[0] * at[1] - dx[1] * at[0]) / det;
+    }
+    if (miss > 1e-6 || !(x > 0 && x < 1 && y > 0 && y < 1)) return sharp;
+    const before = first.splitAt([param(first, x)])[0];
+    const after = second.splitAt([param(second, y)]).at(-1);
+    const c = centre(first, x);
+    const [p, q] = [before.lastPoint, after.firstPoint];
+    const out = [p[0] + q[0] - 2 * c[0], p[1] + q[1] - 2 * c[1]];
+    const k = radius / Math.hypot(...out);
+    return [before, ...r.draw(p).threePointsArcTo(q, [c[0] + out[0] * k, c[1] + out[1] * k]).pendingCurves, after];
+  };
 
   // The outline moved inwards, or null when nothing is left of it. Past the middle
   // the offset may come back flat or inside out, too near the outline it came from.
@@ -177,19 +283,38 @@ export function createKernel(r) {
       }
       case 'path': {
         const pts = s.to ?? s.points;
-        if (!Array.isArray(pts) || pts.length < 2) throw new Error('a path needs a start and at least 2 more points');
-        const list = s.start ? pts : pts.slice(1);
-        const start = (s.start ?? (Array.isArray(pts[0]) ? pts[0] : pts[0].line)).slice(0, 2).map(num);
+        const isCurve = (list) => Array.isArray(list) && list.length > 0 && list.every(Array.isArray);
+        if (Array.isArray(pts) && pts.some((seg) => seg.curve && !isCurve(seg.curve))) throw new Error('a curve needs a list of points');
+        const listed = Array.isArray(pts) ? pts.reduce((sum, seg) => sum + (seg.curve ? seg.curve.length : 1), 0) : 0;
+        if (listed < 2) throw new Error('a path needs a start and at least 2 more points');
+        // Without a "start", a curve that comes first begins at its own first point.
+        const list = s.start || pts[0].curve ? pts : pts.slice(1);
+        const start = (s.start ?? (Array.isArray(pts[0]) ? pts[0] : (pts[0].line ?? pts[0].curve[0]))).slice(0, 2).map(num);
         const pen = r.draw(start);
         let here = start;
         let closing = list.length + 1;
         const sides = []; // numbered as in the list: side 1 runs from the start to the first point
         const moved = (p) => Math.hypot(p[0] - here[0], p[1] - here[1]) > 1e-6;
-        let first = s.start?.[2] ? num(s.start[2]) : 0; // the radius on the corner it starts and ends at
+        const curved = list.some((seg) => seg.curve);
+        const corner = (rad) => (curved ? roundCorner(rad) : rad);
+        const all = curved && s.r !== undefined ? num(s.r) : 0; // the radius on every corner that has none of its own
+        let first = s.start?.[2] ? num(s.start[2]) : all; // the radius on the corner it starts and ends at
         list.forEach((seg, i) => {
-          const end = (Array.isArray(seg) ? seg : (seg.line ?? seg.arc)).slice(0, 2).map(num);
-          const rad = Array.isArray(seg) ? seg[2] : seg.r;
-          const round = rad === undefined ? 0 : num(rad);
+          const to = Array.isArray(seg) ? seg : (seg.line ?? seg.arc ?? seg.curve.at(-1));
+          const end = to.slice(0, 2).map(num);
+          const rad = seg.r ?? (seg.arc ? undefined : to[2]);
+          const round = rad === undefined ? all : num(rad);
+          const through = seg.curve ? curvePoints(here, seg.curve.map((p) => p.slice(0, 2).map(num))) : [];
+          if (through.length > 2) {
+            // Added as one curve, so that it becomes one face.
+            const curve = smoothCurve(through);
+            sides.push({ n: i + 1, pts: alongCurve(curve, through.length - 1) });
+            pen.saveCurve(curve);
+            pen.pointer = here = through.at(-1);
+            if (!moved(start)) first ||= round;
+            else if (round > 0) pen.customCorner(corner(round));
+            return;
+          }
           // The path closes itself, so a repeated first point is dropped.
           if (i === list.length - 1 && !seg.arc && Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-6) {
             first ||= round;
@@ -202,12 +327,15 @@ export function createKernel(r) {
           else pen.lineTo(end);
           sides.push({ n: i + 1, pts: via ? alongArc(here, via, end) : [here, end] });
           here = end;
-          if (round > 0 && (i < list.length - 1 || moved(start))) pen.customCorner(round);
+          if (round > 0 && (i < list.length - 1 || moved(start))) pen.customCorner(corner(round));
         });
-        if (moved(start)) sides.push({ n: closing, pts: [here, start] });
+        const open = moved(start);
+        if (open) sides.push({ n: closing, pts: [here, start] });
+        else pen.pointer = start;
         checkCrossing(sides);
-        d = !moved(start) ? pen.done() : first > 0 ? pen.closeWithCustomCorner(first) : pen.close();
-        if (s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
+        // An outline that is one closed curve has no second edge to round against.
+        d = first > 0 && (open || (curved && pen.pendingCurves.length > 1)) ? pen.closeWithCustomCorner(corner(first)) : pen.close();
+        if (!curved && s.r !== undefined && num(s.r) > 0) d = d.fillet(num(s.r));
         break;
       }
       default:

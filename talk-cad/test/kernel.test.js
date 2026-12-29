@@ -1062,3 +1062,88 @@ test('exports are real files in millimetres', async () => {
   const stl = await kernel.stl().arrayBuffer();
   assert.equal(stl.byteLength, 84 + 50 * new DataView(stl).getUint32(80, true));
 });
+
+// An arm 160 mm long along X whose top is a shallow arch through five points.
+const arch = [[-80, 18], [-40, 26], [0, 30], [40, 27], [80, 18]];
+const over = { curve: arch.slice(1) };
+const archOf = (shape, more = {}, how = {}) => kernel.build(part([{ id: 'arm', type: 'extrude', axis: '+Y', depth: 20, shape, ...more }]), how);
+const archShape = outline([80, 0], [-80, 0], arch[0], over);
+const segments = ({ lines }) => Array.from({ length: lines.length / 6 }, (_, i) => [[...lines.slice(i * 6, i * 6 + 3)], [...lines.slice(i * 6 + 3, i * 6 + 6)]]);
+const fromLine = ([x, z], [a, b]) => {
+  const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+  const k = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(a[0] + dx * k - x, a[2] + dz * k - z);
+};
+
+test('a curve in a path is one smooth face through all its points', () => {
+  const out = archOf(archShape, {}, { fine: true });
+  clean(out);
+  const all = segments(out);
+  const across = all.filter(([a, b]) => Math.abs(a[1] - b[1]) > 1e-3);
+  assert.ok(across.length >= 4 && across.every(([a]) => Math.abs(Math.abs(a[0]) - 80) < 1e-3), 'no edges across the top');
+  const front = all.filter(([a, b]) => Math.abs(a[1]) < 1e-3 && Math.abs(b[1]) < 1e-3);
+  for (const p of arch) assert.ok(Math.min(...front.map((s) => fromLine(p, s))) < 0.05, `misses ${p}`);
+  for (const more of [{ round: 2 }, { hollow: { t: 2, open: ['-Z'] } }, { round: 1, hollow: { t: 2, open: ['-Z'] } }]) {
+    const made = archOf(archShape, more);
+    clean(made);
+    assert.ok(made.volume < out.volume - 1);
+  }
+});
+
+test('a curve may be the first or the last segment, and hold expressions', () => {
+  const { volume } = archOf(archShape);
+  const back = { curve: arch.slice(0, 4).reverse() };
+  near(archOf(outline(arch[0], over, [80, 0], [-80, 0])).volume, volume);
+  near(archOf({ kind: 'path', points: [{ curve: arch }, [80, 0], [-80, 0]] }).volume, volume);
+  near(archOf(outline(arch[0], [-80, 0], [80, 0], [80, 18], back)).volume, volume);
+  const named = part([{ id: 'arm', type: 'extrude', axis: '+Y', depth: 20, shape: outline([80, 0], [-80, 0], arch[0], { curve: [[-40, 26], [0, 'top'], [40, 'top-3'], [80, 18]] }) }], { top: { value: 30, unit: 'mm' } });
+  near(kernel.build(named).volume, volume);
+  const alone = archOf(outline([0, 0], { curve: [[10, 5], [20, 0], [10, -5], [0, 0]] }));
+  clean(alone);
+  assert.equal(alone.pieces, 1);
+});
+
+test('a curve does not bulge out between points at uneven distances', () => {
+  const out = archOf(outline([-80, 0], [-80, 18], { curve: [[-60, 10], [-40, 18], [-20, 10], [0, 18], [80, 18]] }, [80, 0]));
+  clean(out);
+  assert.ok(out.box[1][2] < 23, `${out.box[1][2]} high`);
+});
+
+test('corners before and after a curve can be rounded', () => {
+  const { volume } = archOf(archShape);
+  const ends = (r) => ({ curve: [...arch.slice(1, 4), [80, 18, r]] });
+  const lost = (shape) => {
+    const out = archOf(shape);
+    clean(out);
+    return volume - out.volume;
+  };
+  // What a radius takes off a corner between straight lines, to compare with.
+  const corner = (slope) => { const half = (Math.PI / 2 - Math.atan(slope)) / 2; return 20 * 16 * (Math.tan(half) - half); };
+  const [before, after] = [corner(0.22), corner(0.24)];
+  const left = lost(outline([80, 0], [-80, 0], [-80, 18, 4], over));
+  near(lost(outline([-80, 18, 4], over, [80, 0], [-80, 0])), left, 0.01);
+  const right = lost(outline([80, 0], [-80, 0], arch[0], ends(4)));
+  near(left, before, 0.05);
+  near(right, after, 0.05);
+  near(lost(outline([-80, 0], [-80, 18, 4], ends(4), [80, 0])), left + right, 0.01); // the volume of the whole arm is good to a few parts in a million
+  near(lost(outline([-80, 18, 4], [-80, 0], [80, 0], [80, 18], { curve: arch.slice(0, 4).reverse() })), left, 0.01);
+  near(lost(outline([80, 0], [-80, 0], arch[0], ends(60))), 0); // does not fit, so it stays sharp
+});
+
+test('a curve with too few points is a line, or is reported', () => {
+  near(archOf(outline([0, 0], [10, 0], { curve: [[10, 10]] }, [0, 10])).volume, 2000);
+  near(archOf(outline([0, 0], [10, 0], { curve: [[10, 0], [10, 10], [10, 10]] }, [0, 10])).volume, 2000);
+  near(archOf(outline([0, 0], [10, 0], [10, 10], [0, 10], { curve: [[0, 0]] })).volume, 2000);
+  for (const curve of [[], 'x', [5, 5]]) {
+    assert.equal(archOf(outline([0, 0], [10, 0], { curve }, [0, 10])).problems[0].text, 'a curve needs a list of points');
+  }
+});
+
+test('a curve that crosses another side is refused, and a band follows a curve', () => {
+  const dips = archOf(outline([-80, 0], [-80, 18], { curve: [[-40, 10], [0, -8], [40, 10], [80, 18]] }, [80, 0]));
+  assert.match(dips.problems[0].text, /crosses itself near .* between side 2 and side 4/);
+  const band = archOf({ ...archShape, band: { w: 2, inset: 1 } });
+  clean(band);
+  assert.equal(band.pieces, 1);
+  assert.ok(band.volume > 0 && band.volume < archOf(archShape).volume * 0.25, `${band.volume}`);
+});

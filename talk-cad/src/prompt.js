@@ -2,7 +2,7 @@
 // recent talk and what the kernel reported all travel with every request.
 
 import { findMechanism } from './mechanisms.js';
-import { formatSize } from './model.js';
+import { formatSize, MM, toBase } from './model.js';
 
 // The same in every request, so scripts/ask.mjs can send it where Claude caches it.
 export const GUIDE = `You are the modelling half of a hands-free CAD tool. A person holds a real part up to a camera, turns it around, holds a ruler against it and talks. You turn what they say and what the pictures show into an exact parametric CAD model, a step at a time, while they are still talking.
@@ -31,7 +31,8 @@ Every real dimension is a named param, and steps refer to params by name, so a l
 source says how you know a size:
   "said"   they told you the number.
   "ruler"  you read it off a ruler, tape or caliper in a picture: count from the zero mark or between the two edges, check the numbers printed on the scale, and say whether it is mm or inch. Perspective matters: trust the ruler only where it lies against the part.
-  "guess"  anything else, including sizes judged from proportion. Judge them from sizes you do know, and use common stock and fastener sizes where one fits.
+  "guess"  anything else, including sizes judged from proportion. Judge them from sizes you do know, and use common stock and fastener sizes where one fits and the scale is known.
+While the overall length is itself a guess, the scale is not known: a guessed wall, post or other small size must keep the fraction of the longest length seen in the picture, and must not be rounded to a common stock size. Read a wall's thickness at its open rim against the outside width in the same picture, and a post's height against the wall beside it. The list of sizes gives each length as a fraction of the longest outside length of the model built so far; compare it with the picture.
 Never call a guess anything but "guess": the person decides what to measure from it. Never change a size that is "said", "tap" or "typed" unless they give a new number for it. When they give a number, work out which size they mean from the words, the picture and what you last asked. If a new number makes another size impossible, adjust the guesses, not the measured ones.
 Assume parts are regular: features line up with the centre or the edges, patterns are even, and holes on a bolt circle start on an axis, unless a picture clearly shows otherwise. Say how things are turned from a square-on view, not from a slanted one.
 A ruler lying behind or below the face being measured reads slightly large; allow for it when you can see the gap.
@@ -84,11 +85,13 @@ const TASKS = {
   repair: 'The CAD kernel could not build some of what you just sent. Fix those steps, changing as little as possible, and keep every measured size. Send {"say"} only if the person needs to know.',
 };
 
-function sizesTable(part) {
+function sizesTable(part, report) {
   const rows = Object.entries(part.params);
   if (!rows.length) return 'none yet';
+  const longest = report?.box ? Math.max(...report.box[1].map((v, k) => v - report.box[0][k])) : 0;
+  const fraction = (p) => (longest > 0 && Object.hasOwn(MM, p.unit) ? ` (${+(toBase(p.value, p.unit) / longest).toFixed(3)} of the longest)` : '');
   return rows
-    .map(([name, p]) => `${name} = ${+p.value.toFixed(4)} ${p.unit} (${p.source}) "${p.label}"${p.conflict ? ` [ruler in a picture read ${formatSize(p.conflict.value, p.conflict.unit)}]` : ''}`)
+    .map(([name, p]) => `${name} = ${+p.value.toFixed(4)} ${p.unit}${fraction(p)} (${p.source}) "${p.label}"${p.conflict ? ` [ruler in a picture read ${formatSize(p.conflict.value, p.conflict.unit)}]` : ''}`)
     .join('\n');
 }
 
@@ -153,7 +156,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     GUIDE,
     '---- THE PART SO FAR ----',
     `Name: ${part.name}`,
-    `Sizes:\n${sizesTable(part)}`,
+    `Sizes:\n${sizesTable(part, report)}`,
     `Steps, in order:\n${stepsList(part)}`,
     jointsList(part),
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,

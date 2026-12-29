@@ -62,6 +62,35 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
 });
 
+test('each length is listed with its fraction of the longest outside length', () => {
+  const part = emptyPart();
+  applyLine(part, { param: 'length', value: 9, unit: 'cm', source: 'guess' });
+  applyLine(part, { param: 'wall', value: 2.5, unit: 'mm', source: 'guess' });
+  applyLine(part, { param: 'tilt', value: 30, unit: 'deg', source: 'guess' });
+  applyLine(part, { param: 'vents', value: 3, unit: '', source: 'guess' });
+  const sizes = (report) => {
+    const prompt = buildPrompt({ part, report });
+    return prompt.slice(prompt.indexOf('\nSizes:'), prompt.indexOf('\nSteps, in order'));
+  };
+  const built = sizes({ empty: false, box: [[-45, -28, 0], [45, 28, 24]], volume: 1000, problems: [] });
+  assert.match(built, /\nlength = 9 cm \(1 of the longest\) \(guess\) "length"\n/);
+  assert.match(built, /\nwall = 2\.5 mm \(0\.028 of the longest\) \(guess\) "wall"\n/);
+  assert.match(built, /\ntilt = 30 deg \(guess\) "tilt"\n/);
+  assert.match(built, /\nvents = 3  \(guess\) "vents"\n/);
+  for (const report of [null, { empty: true, problems: [] }]) {
+    assert.match(sizes(report), /\nwall = 2\.5 mm \(guess\) "wall"\n/);
+    assert.doesNotMatch(sizes(report), /of the longest/);
+  }
+});
+
+test('Claude is told to keep small guessed sizes in proportion while the scale is unknown', () => {
+  const prompt = buildPrompt({ part: emptyPart() });
+  const sizes = prompt.slice(prompt.indexOf('\nSIZES'), prompt.indexOf('\nAXES'));
+  assert.match(sizes, /overall length is itself a guess.*must keep the fraction .* seen in the picture, and must not be rounded to a common stock size/);
+  assert.match(sizes, /stock and fastener sizes where one fits and the scale is known/);
+  assert.match(sizes, /wall's thickness at its open rim against the outside width in the same picture, and a post's height against the wall beside it/);
+});
+
 const conversation = (input) => {
   const prompt = buildPrompt({ part: emptyPart(), ...input });
   return prompt.slice(prompt.indexOf('---- THE CONVERSATION'), prompt.indexOf('---- PICTURES'));

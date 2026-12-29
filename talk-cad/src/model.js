@@ -4,7 +4,7 @@
 // the worker and the tests share it.
 
 import { beltBox } from './belt.js';
-import { toBuy } from './bought.js';
+import { kindOf, toBuy } from './bought.js';
 import { gearAcross, rackLong } from './gear.js';
 import { rackAside, rackSize } from './gear-tooth.js';
 import { shadesOf } from './shades.js';
@@ -7145,10 +7145,12 @@ export function gearingSaid({ asks, pairs, rpm }, unit) {
 }
 
 // What people call the parts that are bought, in the plural, with the word before the size in their names in bought.js.
+// boughtNames() calls a kind by the first name here that has it, and tells them in this order.
 const TO_BUY = {
+  motors: ['servo', 'stepper', 'gearmotor'], bearings: ['bearing'],
   screws: ['screw'], bolts: ['screw'], nuts: ['nut', 'lock nut'], 'lock nuts': ['lock nut'], locknuts: ['lock nut'], washers: ['washer'],
   inserts: ['insert'], 'heat-set inserts': ['insert'], 'heat set inserts': ['insert'],
-  'threaded inserts': ['insert'], bearings: ['bearing'], motors: ['servo', 'stepper', 'gearmotor'],
+  'threaded inserts': ['insert'], horns: ['horn'],
   profiles: ['profile'], extrusions: ['profile'],
   pulleys: ['pulley'], 'belt pulleys': ['pulley'], 'timing pulleys': ['pulley'],
   servos: ['servo'], 'servo motors': ['servo'], steppers: ['stepper'], 'stepper motors': ['stepper'], belts: ['belt'],
@@ -7454,13 +7456,16 @@ export const PLA = 1.24 / 1000; // g per mm3
 const GRAMS_PER_OUNCE = 28.349523125;
 const FILAMENT_AREA = Math.PI * (1.75 / 2) ** 2; // mm2
 
-// What the bought parts in some steps, or in what those copy, are called together: "motors and screws". Empty when there are none.
+// What the bought parts in some steps, or in what those copy, are called together: "motors and screws", with "other bought parts" for
+// the kinds that have no name in TO_BUY. Empty when there are none.
 function boughtNames(steps, part) {
   const all = new Set(steps); // grows while it is walked
   for (const f of all) if (f.type === 'copy') for (const x of part.features) if (x.group === f.of && !x.off) all.add(x);
-  const kinds = new Set([...all].filter(isBought).map((f) => String(f.part).split(' ').at(-2)));
-  const names = ['motors', 'bearings', 'screws', 'nuts'].filter((name) => TO_BUY[name].some((kind) => kinds.has(kind)));
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? (kinds.size ? 'bought parts' : '');
+  const known = Object.keys(TO_BUY);
+  const called = new Set([...all].filter(isBought).map((f) => known.find((name) => TO_BUY[name].includes(kindOf(String(f.part))))));
+  const names = known.filter((name) => called.has(name));
+  if (called.has(undefined)) names.push(names.length ? 'other bought parts' : 'bought parts');
+  return new Intl.ListFormat('en-GB').format(names);
 }
 
 // The answer to weightAsked(), from the `masses` that the kernel gives: "About 180 g, printed solid in PLA. The motors and screws come on top."

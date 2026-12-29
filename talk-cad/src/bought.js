@@ -500,9 +500,11 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
-// The kind of a part as buyAsked() names it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut
-// is a kind of its own. A belt has no size in its name.
-const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|\S+) \S+$/)?.[1] ?? part);
+/**
+ * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut
+ * is a kind of its own. A belt has no size in its name.
+ */
+export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|\S+) \S+$/)?.[1] ?? part);
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {

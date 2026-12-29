@@ -731,6 +731,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
   assert.equal(toBuy([{ part: 'horn standard', count: 4 }, { part: 'horn micro', count: 1 }]), '4 round horns for a standard servo, 1 two-armed horn for a micro servo');
+  assert.equal(buySaid([{ part: 'servo micro', count: 1 }, { part: 'horn micro', count: 1 }], buyAsked('what horns do i need')), 'To buy: 1 two-armed horn for a micro servo.');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');

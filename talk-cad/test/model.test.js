@@ -8338,6 +8338,14 @@ test('the weight is that of the printed pieces in grams or ounces, and tells wha
   assert.match(says(bought, { fore: 1000 }, forearm), /PLA\. The screws come on top\.$/);
   const copied = [...bought, { id: 'twin', type: 'copy', group: 'twin', of: 'fore' }];
   assert.match(says(copied, { twin: 1000 }, { name: 'twin', group: 'twin' }), /The screws come on top\.$/);
+  const onTop = (...parts) => says([solid('base'), ...parts.map((part) => buy(part, 'base'))], { base: 1000 }).split('PLA. ')[1];
+  assert.equal(onTop('coupling 5x8', 'servo standard'), 'The motors and couplings come on top.');
+  assert.equal(onTop('heat-set insert M3'), 'The inserts come on top.');
+  assert.equal(onTop('horn micro', 'screw M3', 'servo micro', 'stepper nema17'), 'The motors, screws and horns come on top.');
+  assert.equal(onTop('lead screw T8', 'lead screw nut T8', 'pulley GT2-20 5mm'), 'The nuts, pulleys and lead screws come on top.');
+  assert.equal(onTop('nosuchkind 5x2', 'servo micro'), 'The motors and other bought parts come on top.');
+  assert.equal(onTop('nosuchkind 5x2', 'servo micro', 'coupling 5x8', 'othernosuch 10mm'), 'The motors, couplings and other bought parts come on top.');
+  assert.equal(onTop('nosuchkind 5x2'), 'The bought parts come on top.');
   assert.equal(says([buy('servo micro', 'motor')], {}), 'Nothing in it is printed, so there is no weight to work out.');
 });
 

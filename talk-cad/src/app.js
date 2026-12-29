@@ -6,7 +6,7 @@ import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
-import { createPanel, guesses, stepsUsing } from './panel.js';
+import { createPanel, guesses, stepName, stepsUsing } from './panel.js';
 import { createViewer } from './viewer.js';
 import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
@@ -55,6 +55,7 @@ let s = fresh(); // everything worth keeping over a reload
 let past = [];
 let future = [];
 let report = null;
+let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
 let blocked = ''; // why Claude cannot be asked at all: it stays on screen until a request succeeds
 let nextTry = 0; // when it may be asked again while blocked
@@ -87,15 +88,19 @@ let spoken = { words: new Set(), until: 0 };
 const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims') });
 
 const engine = createEngine({
-  onBuilt(out, part, still) {
+  onBuilt(out, part, still, theirs) {
     viewer.show(out, still || Boolean(document.querySelector('#joints input:active')));
     for (const [id, meshes] of Object.entries(out.ghosts ?? {})) {
       const f = part.features.find((x) => x.id === id);
       viewer.flash(meshes, ['hole', 'fillet', 'chamfer', 'shell'].includes(f?.type) || f?.op === 'cut');
     }
+    const before = report?.problems ?? [];
     report = { empty: out.empty, box: out.box, volume: out.volume, pieces: out.pieces, problems: out.problems };
-    $('engine').textContent = out.empty && !part.features.length ? 'The model appears here.' : '';
+    const repairable = turn && theirs === false; // Claude is still at it, and mends its own steps
+    $('engine').textContent = !out.empty ? '' : !part.features.length ? 'The model appears here.'
+      : out.problems.some(isError) && !repairable ? 'Nothing can be built with these sizes.' : '';
     draw();
+    tellRefused(part, before, theirs);
   },
   onStatus(m) {
     if (m.type === 'progress') $('engine').textContent = `Loading the CAD engine, ${Math.round((m.loaded / m.total) * 100)}%`;
@@ -150,25 +155,25 @@ const micCopy = (reason) => {
 const panel = createPanel({
   unit: () => s.units,
   onSize(name, value, unit) {
-    edit(() => applyLine(s.part, { param: name, value, unit, source: 'typed' }), stepsUsing(s.part, name));
+    edit(() => applyLine(s.part, { param: name, value, unit, source: 'typed' }), stepsUsing(s.part, name), SIZED);
     settleAsk(name);
     save();
   },
   onConflict(name) {
     const p = s.part.params[name];
-    edit(() => applyLine(s.part, { param: name, value: p.conflict.value, unit: p.conflict.unit, source: 'typed' }), stepsUsing(s.part, name));
+    edit(() => applyLine(s.part, { param: name, value: p.conflict.value, unit: p.conflict.unit, source: 'typed' }), stepsUsing(s.part, name), SIZED);
   },
-  onFocus: (name) => rebuild(stepsUsing(s.part, name)),
+  onFocus: (name) => rebuild(stepsUsing(s.part, name), why, false, null),
   onHide: (id) => edit(() => {
     const f = s.part.features.find((x) => x.id === id);
     if (f.off) delete f.off;
     else f.off = true;
   }),
-  onRemove: (id) => edit(() => applyLine(s.part, { remove: id })),
+  onRemove: (id) => edit(() => applyLine(s.part, { remove: id }), [], 'without that step'),
   onTurn(id, angle, first) {
     if (first) remember(clone(s.part));
     s.part.joints.find((j) => j.id === id).now = angle;
-    rebuild([], why, true);
+    rebuild([], why, true, null);
     draw();
     save();
   },
@@ -176,7 +181,24 @@ const panel = createPanel({
 
 // ---------- the part ----------
 
-const rebuild = (ghosts = [], cause = why, still = false) => engine.build(s.part, ghosts, cause, still);
+const rebuild = (ghosts = [], cause = why, still = false, theirs = false) => engine.build(s.part, ghosts, cause, still, theirs);
+
+const isError = (p) => p.level === 'error';
+
+// Says which step the person's own change broke, and takes that back once the step builds again.
+function tellRefused(part, before, theirs) {
+  const errors = report.problems.filter(isError);
+  if (refused && !errors.some((p) => p.id === refused.id)) {
+    if ($('said').textContent === refused.text) say('');
+    refused = null;
+  }
+  if (!theirs) return;
+  const broken = part.features.find((f) => errors.some((p) => p.id === f.id) && !before.some((p) => isError(p) && p.id === f.id));
+  if (!broken) return;
+  const name = stepName(broken).replace(/^(the|an?) /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+  refused = { id: broken.id, text: `The ${name} cannot be built ${theirs}. Undo takes it back.` };
+  say(refused.text);
+}
 
 function remember(before) {
   past.push(before);
@@ -184,11 +206,12 @@ function remember(before) {
   future = [];
 }
 
-function edit(change, ghosts = []) {
+const SIZED = 'with that size';
+function edit(change, ghosts = [], theirs = 'after that change') {
   loose = [];
   remember(clone(s.part));
   change();
-  rebuild(ghosts);
+  rebuild(ghosts, why, false, theirs);
   draw();
   save();
 }
@@ -304,7 +327,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     const dropped = turn?.repairing;
     if (turn) overtake();
     why = trace('edit', { line }, why);
-    edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param));
+    edit(() => applyLine(s.part, line), stepsUsing(s.part, line.param), SIZED);
     s.talk.push({ who: 'person', text, event: why, size: line.param });
     say(`${line.label} is ${formatSize(line.value, line.unit)}.`);
     settleAsk(line.param);
@@ -1020,7 +1043,7 @@ function useReading() {
   // They measured it on purpose, so it replaces whatever was there.
   edit(() => {
     s.part.params[hit[0]] = { label: hit[1].label, value: reading.value, unit: reading.unit, source: 'tap' };
-  }, stepsUsing(s.part, hit[0]));
+  }, stepsUsing(s.part, hit[0]), SIZED);
   s.talk.push({ who: 'person', text: `${hit[1].label} measures ${reading.value} ${reading.unit}.`, size: hit[0] });
   say(`${hit[1].label} is ${reading.value} ${reading.unit}.`);
   settleAsk(hit[0]);

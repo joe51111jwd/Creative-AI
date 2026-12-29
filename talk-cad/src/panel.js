@@ -99,6 +99,10 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
 
   function draw({ part, problems = [], asked = [] }) {
     drawJoints(part.joints ?? []);
+    const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
+    $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
+    $('steps').replaceChildren(...part.features.map((f) => stepRow(f, problems)));
+    $('steps-box').hidden = !part.features.length;
     const list = $('sizes');
     // Leave the list alone while someone is typing in it.
     if (list.contains(document.activeElement)) {
@@ -112,8 +116,6 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
       : [el('li', { className: 'empty', textContent: 'Every size shows up here as you say or measure it. You can type over any of them.' })]));
     const n = guesses(part).length;
     $('guess-count').textContent = n ? `${n} still ${n === 1 ? 'a guess' : 'guesses'}` : '';
-    $('steps').replaceChildren(...part.features.map((f) => stepRow(f, problems)));
-    $('steps-box').hidden = !part.features.length;
     $('notes').replaceChildren(...part.notes.map((n) => el('li', { textContent: n })));
     $('notes-box').hidden = !part.notes.length;
     $('size-names').replaceChildren(...rows.map(([, p]) => el('option', { value: p.label })));

@@ -139,6 +139,7 @@ aside h2 { font: 600 20px/1.2 var(--head); display: flex; justify-content: space
 #sizes .conflict button { border: 0; background: none; text-decoration: underline; padding: 8px 4px; font-weight: 600 }
 #sizes .empty { display: block; padding: 10px 0; color: var(--soft) }
 aside details { border-top: 1px solid var(--line) } aside summary { padding: 11px 0; font-weight: 600 }
+#steps-count { color: var(--guess-ink) }
 #steps li { display: flex; align-items: center; gap: 8px; min-height: 44px; flex-wrap: wrap } #steps li span { flex: 1 }
 #steps li.off span { text-decoration: line-through; opacity: .6 }
 #steps button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; font-size: 14px }

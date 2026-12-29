@@ -71,4 +71,25 @@ test('with "Only record, do not build" they wait until it builds again', async (
   await reloadSendsNothing();
 });
 
+test('words sent before the page is ready are not lost', async () => {
+  const { page } = bench;
+  const ready = gate();
+  await page.route('**/rec/info', async (route) => {
+    await ready.opened;
+    await route.continue();
+  });
+  await page.reload();
+  const { origin } = new URL(page.url());
+  await type('there is a groove around it');
+  await wait(500);
+  assert.equal(page.url(), `${origin}/`, 'the browser did not send the form itself');
+  assert.equal(news('there is a groove around it'), 0);
+  ready.open();
+  await sent('there is a groove around it', 1);
+  await idle();
+  assert.equal(await page.inputValue('#words'), '');
+  await page.unroute('**/rec/info');
+  await reloadSendsNothing();
+});
+
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []));

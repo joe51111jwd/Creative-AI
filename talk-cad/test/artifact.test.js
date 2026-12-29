@@ -14,7 +14,8 @@ openPage(() => {
   window.replies = [];
   const sample = async (prompt, o) => {
     seen.samples.push({ prompt, blobs: (o.images ?? []).map((b) => b.type), effort: o.effort, cache: o.cache });
-    const reply = window.replies.shift() ?? [{ say: 'Nothing new.' }];
+    const quick = prompt.startsWith('You are the quick hand'); // it goes out beside the words, and the reply is for those
+    const reply = (!quick && window.replies.shift()) || [{ say: 'Nothing new.' }];
     if (reply.code) throw reply;
     let out = '';
     for (const line of reply) {

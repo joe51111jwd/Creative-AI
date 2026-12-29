@@ -4138,3 +4138,4 @@ if (asked.get('build')) await buildRecording(asked.get('build'));
 else if (asked.get('open')) await openRecording(asked.get('open'), asked.get('part'));
 showAloud(store.get(`${STORE}-aloud`) === true); // last, or the question that was kept is read out at every reload
 connecting.then(() => building && claude && sendWaiting()); // what the last page was still waiting for
+if ($('type').dataset.early) $('type').requestSubmit(); // sent before the page was ready, and held by the form itself until now

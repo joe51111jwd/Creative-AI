@@ -135,7 +135,7 @@
       <button id="bring-back" hidden>Bring it back</button>
       <p id="invite">Say what you want, or type it</p>
     </div>
-    <form id="type">
+    <form id="type" onsubmit="this.dataset.early = true; return false">
       <button type="button" id="mic" aria-pressed="false">Mic off</button>
       <div id="field">
         <input id="words" placeholder="For example: the hole is 8 mm, 12 from the edge" aria-label="Describe the part" autocomplete="off" enterkeyhint="send">

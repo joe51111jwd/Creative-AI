@@ -1958,6 +1958,41 @@ test('a sweep between two kinds of shape is one solid', () => {
   assert.equal(out.pieces, 1);
 });
 
+test('a round on a sweep softens its ends and keeps it one piece', () => {
+  const s = [[0, 0, 0], [0, 0, 20], [15, 0, 40], [30, 0, 60], [30, 0, 80]];
+  for (const [path, shapes] of [[s, [oval(8, 4), oval(16, 8)]], [quarter, [{ kind: 'rect', w: 12, h: 6 }]]]) {
+    const sharp = swept(path, shapes);
+    const soft = swept(path, shapes, { round: 1 });
+    clean(soft);
+    assert.equal(soft.pieces, 1);
+    assert.ok(soft.volume < sharp.volume - 5 && soft.volume > sharp.volume * 0.97, `${soft.volume} of ${sharp.volume}`);
+  }
+});
+
+test('a round too large for a sweep is made smaller and reported', () => {
+  const out = swept(quarter, [round(10)], { round: 8 });
+  assert.deepEqual(out.problems, [{ id: 's', level: 'warning', text: 'rounded by 4 mm, because 8 mm does not fit' }]);
+  near(out.volume, swept(quarter, [round(10)], { round: 4 }).volume);
+});
+
+test('a round on a sweep that cuts softens its far end and leaves its opening as large', () => {
+  const steps = (more) => [block(60, 40, 50), { id: 'c', type: 'sweep', op: 'cut', at: [0, 0, 50], path: [[0, 0, 0], [0, 0, -15], [10, 0, -30]], sections: [{ t: 0, shape: round(10) }], ...more }];
+  const removed = (more) => {
+    const out = kernel.build(part(steps(more)));
+    clean(out);
+    return 120000 - out.volume;
+  };
+  const [sharp, soft] = [removed(), removed({ round: 1 })];
+  assert.ok(soft < sharp - 5 && soft > sharp * 0.97, `${soft} of ${sharp}`);
+  near(slice(steps({ round: 1 }), 30, 20, 49.98), slice(steps(), 30, 20, 49.98));
+});
+
+test('hollow on a sweep is still left out, and its round stays', () => {
+  const out = swept(quarter, [round(10)], { round: 1, hollow: { t: 1 } });
+  assert.deepEqual(out.problems.map((p) => p.text), ['"hollow" was left out: it only works when adding extrude, cylinder, revolve, loft']);
+  near(out.volume, swept(quarter, [round(10)], { round: 1 }).volume);
+});
+
 test('a sweep that cannot be made is refused in plain words', () => {
   const text = (...args) => {
     const out = swept(...args);

@@ -60,6 +60,8 @@ test('Claude is told to sweep a handle, stem or spout that changes on the way', 
   const sweep = stepsText().split('\n').find((l) => l.startsWith('sweep '));
   assert.match(sweep, /"path":\[\[x,y,z\],\.\.\.\],"sections":\[\{"t":0,"shape":SHAPE\}/);
   assert.match(sweep, /spoon handles, curved grips, stems and spouts/);
+  assert.match(sweep, /goes with "round", but takes no "hollow"/);
+  assert.match(stepsText(), /^round +Optional on an extrude, cylinder, revolve, loft or sweep that adds or cuts/m);
 });
 
 test('Claude is told to turn a gradual bulge as one curve', () => {

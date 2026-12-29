@@ -15,6 +15,7 @@ const SKETCH = {
 const TOL = 1e-3;
 const MESH = 0.1; // how far the mesh that walls are checked with may be off the faces
 const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "round" and "hollow"
+const ROUNDS = [...OWN, 'sweep']; // steps that take "round"
 
 const BLENDS = [...OWN, 'sphere', 'tube', 'sweep']; // steps that take "blend"
 const NOTHING = 'it removes nothing: it does not touch the solid';
@@ -833,9 +834,11 @@ export function createKernel(r) {
     return chosen;
   }
 
+  const sweepPath = (f, num) => (f.path ?? []).map((p) => p.map(num)).filter((p, i, all) => !i || dist(p, all[i - 1]) > 1e-6);
+
   // A solid along one smooth curve, with sections square to it that change on the way.
   function sweepSolid(f, num) {
-    const pts = (f.path ?? []).map((p) => p.map(num)).filter((p, i, all) => !i || dist(p, all[i - 1]) > 1e-6);
+    const pts = sweepPath(f, num);
     if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
     const given = f.sections ?? [];
     if (!given.length) throw new Error('a sweep needs at least 1 section');
@@ -1278,19 +1281,23 @@ export function createKernel(r) {
   function takes(f, what, warn) {
     if (f[what] === undefined || f[what] === null) return false;
     const op = f.op ?? 'add';
-    if (OWN.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
-    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${OWN.join(', ')}`);
+    const types = what === 'round' ? ROUNDS : OWN;
+    if (types.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
+    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${types.join(', ')}`);
     return false;
   }
 
   // Tells which flat faces of a cutting solid lie where the cut starts, or at both
   // ends with "both". Rounding their edges would narrow the opening of the pocket.
+  // A sweep starts square to its path, and one that comes back to that level ends there too.
   function mouth(f, at, num) {
-    const { dir } = axisOf(f.axis);
+    const path = f.type === 'sweep' ? sweepPath(f, num) : null;
+    const dir = path ? unit(smoothCurve(path).tangentAt(0).toTuple()) : axisOf(f.axis).dir;
+    const start = path ? add(at, path[0]) : at;
     const half = f.type === 'extrude' && f.both ? num(f.depth) / 2 : 0;
     return (face) => {
       if (face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), dir)) < 0.999) return false;
-      const level = dot(add(face.center.toTuple(), at, -1), dir);
+      const level = dot(add(face.center.toTuple(), start, -1), dir);
       return Math.abs(Math.abs(level) - Math.abs(half)) < TOL;
     };
   }
@@ -1998,9 +2005,10 @@ export function createKernel(r) {
       const plain = earlier.length === 1 && first.f.type === 'extrude' && !first.f.hollow;
       const again = plain && num(f.t) > 0 && opensCurved(body, f.open) && madeHollow(first, f, num, warn);
       if (again) return again;
-      const rounded = earlier.some((e) => onlyRounded(e.f, num));
-      if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
-      throw new Error('a shell does not work on this body with its rounded edges: put "hollow" on the step that makes the body instead of a shell');
+      const rounded = earlier.filter((e) => onlyRounded(e.f, num));
+      if (!rounded.length || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;
+      const instead = rounded.every((e) => OWN.includes(e.f.type)) ? 'put "hollow" on the step that makes the body instead of a shell' : 'leave out the "round" of its sweep';
+      throw new Error(`a shell does not work on this body with its rounded edges: ${instead}`);
     }
   }
 

@@ -117,6 +117,7 @@ test('after a reload, the saved part can be carried on with', async () => {
   await dimsAre('70 mm', '20 mm', '10 mm');
   await carryOn().click();
   await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  assert.equal(await bench.page.evaluate(() => document.querySelector('#stage').dataset.mode), 'live', 'a filmed part is filmed again');
   assert.equal(await carryOn().isVisible(), false);
   await dimsAre('70 mm', '20 mm', '10 mm');
   assert.equal(await steps(), 2);

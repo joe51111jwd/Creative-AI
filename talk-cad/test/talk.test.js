@@ -21,14 +21,17 @@ const raised = () => bench.page.evaluate(() => {
   return data.filter((v, i) => i % 4 === 3 && v > 0).length;
 });
 
+// Notes in `window.asked` what the page asks the browser for, until it is loaded again.
+const noteAsked = () => bench.page.evaluate(() => {
+  window.asked = [];
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = (want) => (window.asked.push(Object.keys(want).join()), real(want));
+  navigator.mediaDevices.getDisplayMedia = () => (window.asked.push('screen'), Promise.reject(new Error('no')));
+});
+
 test('one press listens, and no camera is asked for', async () => {
   const { page } = bench;
-  await page.evaluate(() => {
-    window.asked = [];
-    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = (want) => (window.asked.push(Object.keys(want).join()), real(want));
-    navigator.mediaDevices.getDisplayMedia = () => (window.asked.push('screen'), Promise.reject(new Error('no')));
-  });
+  await noteAsked();
   await page.click('#talk');
   await until(() => document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
   assert.equal(await mode(), 'talk');
@@ -113,6 +116,23 @@ test('it can be played back with its sound, without an empty camera picture', as
   assert.match(await text('#facts'), /^No camera · \d+ requests$/);
   await page.goBack();
   await until(() => document.querySelectorAll('#steps li').length === 2);
+});
+
+test('both Carry on buttons go on with a part made from words without the camera', async () => {
+  const { page } = bench;
+  await noteAsked();
+  for (const button of ['#carry-on-start', '#carry-on']) {
+    await page.evaluate(() => (window.asked.length = 0));
+    await page.click(button);
+    await until(() => document.querySelector('#stage').dataset.mode !== 'idle' || document.querySelector('#idle-note').textContent);
+    assert.equal(await mode(), 'talk', button);
+    assert.deepEqual(await page.evaluate(() => window.asked), ['audio'], button);
+    assert.equal(await steps(), 2, button);
+    await page.click('#stop-recording');
+    await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).invented), true, button);
+    assert.equal(await text('#guess-count'), '', button);
+  }
 });
 
 test('the mic goes on with the part on screen, and Start talking begins a new one', async () => {

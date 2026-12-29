@@ -2660,6 +2660,7 @@ async function startTalk({ carryOn = false } = {}) {
     if (!carryOn && s.filed) newPart();
     if (recorder && building) {
       mic = await recorder.askMic();
+      if (carryOn) lookAgain();
       resetRecording();
       await recorder.start({ mic, model: $('view'), redraw: viewer.redraw, onPress: pressed });
       trace('build live', { on: building });
@@ -2822,8 +2823,11 @@ function tickSides() {
   for (const side of shown.keys()) if (shownOf(side).length) rec.known(side);
 }
 
+// A part made from words alone needs no camera, and its sizes stay choices instead of guesses to measure.
 function goOn() {
-  if (!$('start').disabled) startCamera({ carryOn: true });
+  if ($('start').disabled) return;
+  if (s.invented) startTalk({ carryOn: true });
+  else startCamera({ carryOn: true });
 }
 
 async function startRecording(carryOn) {

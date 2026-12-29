@@ -4199,6 +4199,42 @@ test('every kind of file can be asked for as "the file", by its format, or with 
   for (const said of ['Save the step', 'Give me the step', 'Give me a step', 'I need a step', 'I need the step on the left', 'I need it to step', 'Give me the file', 'Save it in STEP', 'Save the file in the lid', 'Give me the STL and make it wider', 'I need a project box', 'I need a video camera holder', 'Give me a film on the lid']) assert.equal(fileAsked(plainWords(said)), null, said);
 });
 
+test('a file can be asked for in the words people use for a finished part', () => {
+  const plain = (said) => withoutStart(plainWords(said));
+  const kinds = { step: 'STEP', stl: 'STL', glb: 'GLB', json: 'project', film: 'movie' };
+  for (const [format, name] of Object.entries(kinds)) {
+    for (const start of ['I want', "I'd like", 'I would like', 'Can I get', 'Can I have', 'Could I get', 'Get', 'Get me', 'Send me', 'Okay, can you send me', 'Make', 'Create', 'Generate']) {
+      const makes = /^(?:Make|Create|Generate)$/.test(start);
+      for (const which of ['', 'a ', 'the ', 'my ', 'this ']) {
+        assert.equal(fileAsked(plain(`${start} ${which}${name} file`)), format, `${start} ${which}${name} file`);
+        const bare = format === 'stl' || format === 'glb' || (format !== 'step' && !makes);
+        assert.equal(fileAsked(plain(`${start} ${which}${name}`)), bare ? format : null, `${start} ${which}${name}`);
+      }
+    }
+  }
+  for (const said of ['Make a step', 'I want the step wider', 'I want a step', 'Get the lid', 'Get the file', 'Make a project', 'Make a movie', 'Make a project box', 'I want a video camera holder', 'I want the STL wider', 'Get the STL and make it wider', "I don't want the STL", 'Create a step on the left', 'Make a step file holder', 'Send me the lid']) {
+    assert.equal(fileAsked(plain(said)), null, said);
+    assert.equal(fileRefused(plain(said)), null, said);
+  }
+  assert.deepEqual(filesAsked('i want the stl and the step'), ['stl', 'step']);
+  assert.deepEqual(filesAsked('make step and stl files'), ['step', 'stl']);
+  for (const said of ['make a step and a film', 'make a project and a movie']) assert.equal(filesAsked(said), null, said);
+});
+
+test('a place on the computer in a sentence that saves does not hide the kind of file', () => {
+  const cases = {
+    stl: ['Save it to my desktop as an STL', 'Save it as an STL on my computer', 'Save the STL to my desktop', 'Export it to this laptop in STL format', 'Save it on my Mac for 3D printing'],
+    step: ['Save it as a STEP to the desktop', 'Download the STEP file to my computer', 'Export it for Fusion on my PC'],
+    json: ['Save my work to my computer', 'Save the project on this laptop'],
+    pieces: ['Save each piece to my desktop'],
+  };
+  for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.equal(fileAsked(plainWords(said)), format, said);
+  assert.deepEqual(filesAsked('save it to my desktop as stl and step'), ['stl', 'step']);
+  assert.deepEqual(filesAsked('save it as stl and step on my computer'), ['stl', 'step']);
+  assert.equal(fileRefused('save it to my desktop as a pdf'), fileRefused('save it as a pdf'));
+  for (const said of ['Save it to my desktop', 'Save the step on my desktop', 'Save it as an STL on the lid', 'Save it as an STL on my desktop and make it wider', 'Put the STL on my desktop', 'Make a stand on the desktop']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
 test('what a file is for says which kind to save', () => {
   const cases = {
     stl: ['for printing', 'for 3D printing', 'for 3-D printing.', 'for three d printing', 'for 3 d printing', 'for the printer', 'for the 3D printer', 'for my printer', 'for my three-d printer', 'to print', 'to 3D print'],
@@ -4220,11 +4256,11 @@ test('what a file is for says which kind to save', () => {
 
 test('asking to print the model asks for an STL, and words about the part or a question do not', () => {
   const plain = (said) => withoutStart(plainWords(said));
-  for (const said of ['Print it', 'Print this.', 'print that', 'Print the part', 'print the model', 'Okay, print my model please', '3D print it', '3D print this', '3-D print the part', 'three d print it', 'Can you print it, please?', "Let's print it", 'I want to print it', 'I want to 3D print this', "I'd like to print the part now", 'We need to print this', "I'm ready to print it", 'Get it ready to print', 'get it ready for printing', 'Get the model ready for 3D printing', 'make it ready for the printer', 'I want to get this ready to print']) {
+  for (const said of ['Print it', 'Print this.', 'print that', 'Print the part', 'print the model', 'Okay, print my model please', '3D print it', '3D print this', '3-D print the part', 'three d print it', 'Can you print it, please?', "Let's print it", 'I want to print it', 'I want to 3D print this', "I'd like to print the part now", 'We need to print this', "I'm ready to print it", 'Get it ready to print', 'get it ready for printing', 'Get the model ready for 3D printing', 'make it ready for the printer', 'I want to get this ready to print', 'Send it to my printer', 'send this to the 3D printer', 'I want to send the part to my printer', 'I need a file for my printer', 'Can I get a file for 3D printing?', 'Give me the file to print', 'Make a file for the printer']) {
     assert.equal(fileAsked(plain(said)), 'stl', said);
     assert.equal(printAsked(plain(said)), true, said);
   }
-  for (const said of ['Print the name on the lid', 'Print JAMES on the front', 'Print it on the lid', 'Print this on the front', 'It will be printed in PLA', 'Can I print this?', 'Could I 3D print it?', 'How do I print it?', 'Should I print this?', 'Will it print?', "Don't print it", "I don't want to print it", 'I want to print my name on it', 'I want to print it in one piece', 'Print it and make it wider', 'Print the part number on the back', 'Get it ready for the screws', 'Print', 'The print is on the left']) {
+  for (const said of ['Print the name on the lid', 'Print JAMES on the front', 'Print it on the lid', 'Print this on the front', 'It will be printed in PLA', 'Can I print this?', 'Could I 3D print it?', 'How do I print it?', 'Should I print this?', 'Will it print?', "Don't print it", "I don't want to print it", 'I want to print my name on it', 'I want to print it in one piece', 'Print it and make it wider', 'Print the part number on the back', 'Get it ready for the screws', 'Print', 'The print is on the left', 'Send it to the left', 'Send it to my printer and make it wider', "Don't send it to my printer", 'I need a case for my printer', 'I need a file holder for my printer', 'I need a file', 'Make room for my printer']) {
     assert.equal(fileAsked(plain(said)), null, said);
     assert.equal(printAsked(plain(said)), false, said);
   }
@@ -4281,13 +4317,13 @@ test('a kind of file that cannot be made is answered with the closest one that c
     [`I cannot save a picture. ${all}`]: ['picture', 'image', 'screenshot', 'screen shot', 'PNG', 'p n g', 'JPEG', 'JPG', 'j p g', 'j p e g'],
   };
   for (const [answer, names] of Object.entries(kinds)) for (const name of names) {
-    for (const said of [`Save it as a ${name}`, `Okay, can you export this as an ${name} file, please?`, `Download the model as ${name}`, `Save that in ${name} format`, `Export the part to ${name}`, `Save a ${name}`, `Export the ${name} file`, `Save an ${name} of it`, `Download a ${name} of the part.`]) {
+    for (const said of [`Save it as a ${name}`, `Okay, can you export this as an ${name} file, please?`, `Download the model as ${name}`, `Save that in ${name} format`, `Export the part to ${name}`, `Save a ${name}`, `Export the ${name} file`, `Save an ${name} of it`, `Download a ${name} of the part.`, `I want an ${name}`, `I'd like the ${name} file`, `Can I get a ${name}?`, `Get me the ${name}`, `Send me a ${name} of it`, `Give me the ${name}`, `Make an ${name} file`]) {
       const plain = withoutStart(plainWords(said));
       assert.equal(fileRefused(plain), answer, said);
       assert.equal(fileAsked(plain), null, said);
     }
   }
-  for (const said of ['Add a picture frame', 'Save the drawing area for later', 'Save it as a picture frame', 'Save a picture of the lid on the left', 'Save room for a picture', 'Save the image on the lid', 'Put an image on it', 'A picture', '3MF', "Don't save a picture", 'Save it as a 3MF and make it wider', 'Save 3 mm', 'Save it', 'Save it as an STL', 'Save the project']) assert.equal(fileRefused(withoutStart(plainWords(said))), null, said);
+  for (const said of ['Add a picture frame', 'Save the drawing area for later', 'Save it as a picture frame', 'Save a picture of the lid on the left', 'Save room for a picture', 'Save the image on the lid', 'Put an image on it', 'A picture', '3MF', "Don't save a picture", 'Save it as a 3MF and make it wider', 'Save 3 mm', 'Save it', 'Save it as an STL', 'Save the project', 'Make a drawing', 'Create an image on the lid', 'I want a picture frame', 'I want the drawing bigger', 'Get the picture off the lid']) assert.equal(fileRefused(withoutStart(plainWords(said))), null, said);
 });
 
 test('a kind of file is read from a sentence that names nothing else', () => {

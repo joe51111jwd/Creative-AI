@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted, typedSize, workingJoints } from '../src/model.js';
+import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, formatSize, lineReader, onlyFiller, paramsUsed, quickEdit, readSizes, stillWanted, typedSize, workingJoints } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -303,4 +303,16 @@ test('a slower answer leaves alone what has changed since it was asked for', () 
 
   now.name = 'My clamp';
   assert.deepEqual(stillWanted([{ rename: 'Clamp' }, { say: 'Done.' }], was, now), [{ say: 'Done.' }]);
+});
+
+test('what differs between two versions of a part is named', () => {
+  const was = { ...withParams({ wall: { label: 'Wall', value: 2 }, w: { label: 'Width', value: 9 } }), features: [{ id: 'base', depth: 1 }, { id: 'rim', depth: 1 }] };
+  const now = clone(was);
+  assert.deepEqual(changedNames(was, now), { steps: [], joints: [], sizes: [] });
+  now.features = [{ id: 'base', depth: 2 }, { id: 'lid', depth: 1 }];
+  now.joints.push({ id: 'pivot', now: 0 });
+  delete now.params.wall;
+  assert.deepEqual(changedNames(was, now), { steps: ['base', 'rim', 'lid'], joints: ['pivot'], sizes: ['Wall'] });
+  delete was.joints; // saved before there were joints
+  assert.deepEqual(changedNames(was, now).joints, ['pivot']);
 });

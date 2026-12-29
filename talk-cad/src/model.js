@@ -253,6 +253,18 @@ export function stillWanted(lines, was, now) {
   });
 }
 
+// The names of what was added, removed or changed between two versions of a part.
+export function changedNames(a, b) {
+  const differing = (x, y, name) => [...new Set([...Object.keys(x), ...Object.keys(y)])]
+    .filter((id) => JSON.stringify(x[id]) !== JSON.stringify(y[id])).map(name);
+  const byId = (list = []) => Object.fromEntries(list.map((v) => [v.id, v]));
+  return {
+    steps: differing(byId(a.features), byId(b.features), (id) => id),
+    joints: differing(byId(a.joints), byId(b.joints), (id) => id),
+    sizes: differing(a.params, b.params, (id) => (b.params[id] ?? a.params[id]).label ?? id),
+  };
+}
+
 // Splits a growing answer into complete JSON lines. Tolerates code fences and
 // an object that was pretty-printed over several lines. A line with brackets
 // too many is mended; one that cannot be read goes to `onBad`, never taking the

@@ -126,7 +126,7 @@ function problemText(report) {
 // Too much to take in for a first stand-in, and no help in mending a step.
 function mechanismText(part, talk, task) {
   if (task === 'rough' || task === 'repair') return '';
-  const found = findMechanism(part.name, talk.filter((t) => t.who !== 'claude').map((t) => t.text).join('\n'));
+  const found = findMechanism(part.name, talk.filter((t) => t.who !== 'claude' && t.who !== 'undo').map((t) => t.text).join('\n'));
   if (!found) return '';
   return `---- HOW SUCH THINGS ARE USUALLY MADE ----
 
@@ -151,6 +151,23 @@ function asksText(asks, lastAsk) {
     // The page asks for the next size by itself, and a bare number may be the answer to that.
     lastAsk && plainAsk(lastAsk) !== plainAsk(asks.at(-1) ?? '') ? `The page itself now asks them: ${lastAsk}` : '',
   ].filter(Boolean).join('\n\n');
+}
+
+const NAMED = 6; // more names than this say little
+
+// What Claude is told once they have undone something: the names each undone change touched.
+export function tookBackText(changes) {
+  let left = NAMED;
+  let others = '';
+  const shown = ['steps', 'joints', 'sizes'].flatMap((kind) => {
+    const names = [...new Set(changes.flatMap((c) => c[kind]))];
+    const some = names.slice(0, left);
+    left -= some.length;
+    if (some.length < names.length) others = ' and others';
+    return some.length ? `${kind}: ${some.join(', ')}` : [];
+  }).join('; ');
+  const many = changes.length > 1;
+  return `I took back the last ${many ? `${changes.length} changes` : 'change'} (${shown}${others}). Do not make ${many ? 'them' : 'it'} again unless I ask.`;
 }
 
 const SENTENCES = 60; // how many of their own sentences Claude is reminded of

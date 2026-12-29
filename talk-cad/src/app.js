@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
-import { buildPrompt, talkToKeep } from './prompt.js';
-import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
+import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -226,12 +226,36 @@ function edit(change, ghosts = [], theirs = 'after that change') {
   save();
 }
 
-function step(from, to) {
+// Claude is told what they took back, or its next look would make the same change again.
+// Undos and redos in a row share one line, which says what is still taken back.
+const PUT_BACK = 'I put that change back.';
+const isBlank = (part) => JSON.stringify(part) === JSON.stringify(emptyPart());
+
+function tookBack(before, after) {
+  const names = changedNames(before, after);
+  if (isBlank(before) || !Object.values(names).flat().length) return; // blank: "New part" was undone, which Claude never made
+  let line = s.talk.at(-1);
+  if (!line?.undone) s.talk.push((line = { who: 'undo', undone: [] }));
+  line.undone.push(names);
+  line.text = tookBackText(line.undone);
+}
+
+function putBack(before, after) {
+  if (isBlank(after) || !Object.values(changedNames(before, after)).flat().length) return;
+  const line = s.talk.at(-1);
+  if (!line?.undone?.length) return s.talk.push({ who: 'undo', text: PUT_BACK });
+  line.undone.pop();
+  line.text = line.undone.length ? tookBackText(line.undone) : `${line.text} ${PUT_BACK}`;
+}
+
+function step(from, to, tell) {
   loose = [];
   if (!from.length) return false;
   stopTurn();
-  to.push(clone(s.part));
+  const before = clone(s.part);
+  to.push(before);
   s.part = from.pop();
+  tell(before, s.part);
   if (!s.part.features.length) owed = null;
   setAsk('');
   rebuild();
@@ -240,8 +264,8 @@ function step(from, to) {
   save();
   return true;
 }
-const undo = () => say(step(past, future) ? 'Took that back.' : 'Nothing to undo.');
-const redo = () => say(step(future, past) ? 'Put it back.' : 'Nothing to redo.');
+const undo = () => say(step(past, future, tookBack) ? 'Took that back.' : 'Nothing to undo.');
+const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
 
 function newPart() {
   stopTurn();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, emptyPart } from '../src/model.js';
-import { buildPrompt, talkToKeep } from '../src/prompt.js';
+import { buildPrompt, talkToKeep, tookBackText } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
 test('Claude is told how and when to round a step', () => {
@@ -155,6 +155,22 @@ test('a phrase that changed nothing is read together with the new words', () => 
   assert.match(conversation({ talk, unfinished: ['the circles on the'] }), /read them together:\nthe circles on the\n\nNEW words:\nstaple part\n/);
   assert.doesNotMatch(conversation({ talk }), /read them together/);
   assert.doesNotMatch(conversation({ unfinished: ['the circles on the'] }), /read them together/, 'only new words can finish it');
+});
+
+const touched = (steps, joints = [], sizes = []) => ({ steps, joints, sizes });
+
+test('what they took back is named, at most six names', () => {
+  assert.equal(tookBackText([touched(['lid', 'rim'], [], ['Wall'])]), 'I took back the last change (steps: lid, rim; sizes: Wall). Do not make it again unless I ask.');
+  assert.equal(tookBackText([touched(['lid']), touched(['lid', 'rim'], ['pivot'])]), 'I took back the last 2 changes (steps: lid, rim; joints: pivot). Do not make them again unless I ask.');
+  assert.match(tookBackText([touched(['a', 'b', 'c', 'd'], ['e'], ['F'])]), /\(steps: a, b, c, d; joints: e; sizes: F\)/);
+  assert.match(tookBackText([touched(['a', 'b', 'c', 'd', 'e', 'f'], [], ['G'])]), /\(steps: a, b, c, d, e, f and others\)/);
+});
+
+test('the name of a step they took back does not decide what the part is', () => {
+  const prompt = (who) => buildPrompt({ part: emptyPart(), talk: [{ who, text: tookBackText([touched(['hinge'])]) }] });
+  assert.match(prompt('person'), /HOW SUCH THINGS ARE USUALLY MADE/);
+  assert.doesNotMatch(prompt('undo'), /HOW SUCH THINGS ARE USUALLY MADE/);
+  assert.match(prompt('undo'), /Person: I took back the last change \(steps: hinge\)/);
 });
 
 const person = (text) => ({ who: 'person', text });

@@ -662,6 +662,8 @@ function words(text) {
     .replace(/’/g, "'")
     .replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?!,?\d)/g, (n) => n.replaceAll(',', ''))
     .replace(/[½¼¾⅛⅜⅝⅞]/g, (c) => ` ${{ '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' }[c]} `)
+    .replace(/(\d)\s*%/g, '$1 percent ')
+    .replace(/\bper cent\b/g, 'percent')
     .replace(/thirty[ -]seconds?\b/g, (m) => m.replace(' ', '-'))
     .replace(/(\d)\s*(mm|cm|m|in|ft|deg|"|°)(?=$|[\s,.])/g, '$1 $2')
     .replace(/(\d)-(\d+\/\d+)/g, '$1 $2')
@@ -858,27 +860,68 @@ function sizesNamed(labels, said, mayLack, bare) {
   return [];
 }
 
-// "Make the wall 1 mm thinner" as the new size, when it names exactly one known size that the word fits.
-// The source stays: a guess made longer is still a guess. "Reduce the width to 40 mm" says the size itself.
+// A sentence without the polite words around it, for the patterns of a change.
+const bareSentence = (w) => w.join(' ').replace(/^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/, '').replace(/(?: (?:please|now))+$/, '');
+
+// The one size, as [name, size], that `piece` names and that is of one of the `kinds`, if any are given. Null for none or several.
+function sizeMeant(part, piece, kinds, verb, bare) {
+  const named = piece.split(' ').filter((t) => !['the', 'of'].includes(t));
+  if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
+  const all = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+  // "Cut depth to 5 mm" may name the size "Cut depth".
+  if (verb && all.some(([, , label]) => label.some((t) => sameButPlural(t, verb)))) return null;
+  const labels = all.filter(([, , label]) => !kinds.length || kinds.some((k) => label.includes(k)));
+  const full = sizesNamed(labels, named, () => false, true);
+  const near = full.length ? full : sizesNamed(labels, named, (t) => t === 'overall' || t === 'total' || kinds.includes(t), bare);
+  return near.length === 1 ? near[0] : null;
+}
+
+// The line that changes a size to `value` in its own unit. The source stays: a guess made longer is still a guess.
+// Null when nothing would be left, or when a count such as 3 holes would become a fraction.
+function changedLine([name, p], value) {
+  const now = +value.toFixed(6);
+  if (!(p.value > 0 && now > 0) || (!p.unit && Number.isInteger(p.value) && !Number.isInteger(now))) return null;
+  return { param: name, value: now, unit: p.unit, source: p.source, label: p.label };
+}
+
+const TIMES_AS = /^(?:make )?(?<piece>.+?)(?: should be)? (?<times>twice|# times|#) as (?<word>\w+)$/; // "make the wall twice as thick", "half as thick"
+const MULTIPLY = { double: 2, triple: 3, halve: 0.5 };
+
+// "Make the wall twice as thick" or "halve the width" as the new size, when it names exactly one known size that the word fits.
+function changedByFactor(text, w, sizes, part) {
+  const [size] = sizes;
+  if (text.includes('?') || sizes.length > 1 || size?.unit) return null;
+  const said = bareSentence(size ? [...w.slice(0, size.from), '#', ...w.slice(size.to)] : w);
+  const { piece, times, word } = TIMES_AS.exec(said)?.groups ?? {};
+  if (piece) {
+    const factor = times === 'twice' ? 2 : size?.value;
+    if (!factor || (times === '#' && factor >= 1) || !Object.hasOwn(TOO_MUCH, word)) return null;
+    const kinds = TOO_MUCH[word];
+    const meant = sizeMeant(part, piece, kinds, null, !kinds.length);
+    return meant && changedLine(meant, meant[1].value * factor);
+  }
+  const [verb, ...rest] = said.split(' ');
+  if (!Object.hasOwn(MULTIPLY, verb)) return null;
+  const meant = sizeMeant(part, rest.join(' '), [], verb, true);
+  return meant && changedLine(meant, meant[1].value * MULTIPLY[verb]);
+}
+
+// "Make the wall 1 mm thinner" or "10 percent thinner" as the new size, when it names exactly one known size
+// that the word fits. "Reduce the width to 40 mm" says the size itself.
 function changedBy(text, w, size, part, fallbackUnit) {
   const { value, unit, from, to } = size;
   if (text.includes('?')) return null;
-  const said = [...w.slice(0, from), '#', ...w.slice(to)].join(' ')
-    .replace(/^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/, '').replace(/(?: (?:please|now))+$/, '');
+  const percent = !unit && w[to] === 'percent';
+  const said = bareSentence([...w.slice(0, from), '#', ...w.slice(percent ? to + 1 : to)]);
   for (const [pattern, up, down] of BY_AMOUNT) {
     const { piece, word, verb, how } = pattern.exec(said)?.groups ?? {};
     const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
     if (!kinds) continue;
-    const named = piece.split(' ').filter((t) => !['the', 'of'].includes(t));
-    if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
-    const all = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
-    // "Cut depth to 5 mm" may name the size "Cut depth".
-    if (verb && all.some(([, , label]) => label.some((t) => sameButPlural(t, verb)))) return null;
-    const labels = all.filter(([, , label]) => !kinds.length || kinds.some((k) => label.includes(k)));
-    const full = sizesNamed(labels, named, () => false, true);
-    const near = full.length ? full : sizesNamed(labels, named, (t) => t === 'overall' || t === 'total' || kinds.includes(t), !unit && !kinds.length);
-    if (near.length !== 1) return null;
-    const [name, p] = near[0];
+    // "10 percent too short" may be of the present size or of the right one, and "to 80 percent" is no size.
+    if (percent && (how === 'to' || up === TOO_LITTLE)) return null;
+    const meant = sizeMeant(part, piece, kinds, verb, !unit && !kinds.length);
+    if (!meant) return null;
+    const [name, p] = meant;
     const grows = Object.hasOwn(up, word);
     if (how === 'to') {
       const line = saidLine(name, size, w, part, fallbackUnit);
@@ -886,13 +929,13 @@ function changedBy(text, w, size, part, fallbackUnit) {
       const [now, next] = [toBase(p.value, p.unit), toBase(line.value, line.unit)];
       return (grows ? next > now : next < now) ? line : null;
     }
+    if (percent) return changedLine(meant, p.value * (1 + (grows ? value : -value) / 100));
     const isLength = Object.hasOwn(MM, p.unit);
     if (unit && (isLength ? !Object.hasOwn(MM, unit) : unit !== p.unit)) return null;
     // The present size does not tell whether "3/8 longer" is in inches, as it does for a whole size.
     if (isLength && !unit && fallbackUnit === 'mm' && workshopFraction(w.slice(from, to))) return null;
     const amount = isLength ? toBase(value, unit ?? fallbackUnit) / MM[p.unit] : value;
-    const now = +(p.value + (grows ? amount : -amount)).toFixed(6);
-    return p.value > 0 && now > 0 ? { param: name, value: now, unit: p.unit, source: p.source, label: p.label } : null;
+    return changedLine(meant, p.value + (grows ? amount : -amount));
   }
   return null;
 }
@@ -901,12 +944,14 @@ function changedBy(text, w, size, part, fallbackUnit) {
 // exactly one known size and says nothing else. So can a bare "8 millimeters"
 // when Claude has just asked for one size. "Make the wall 4 mm" will do too, if
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick". A change by an amount
-// is worked out by changedBy(). Anything richer goes to Claude, and so do a question,
+// is worked out by changedBy(), and one by a factor by changedByFactor(). Anything richer goes to Claude, and so do a question,
 // a "half" without a unit, which may mean half of the present size, and a
 // "3/8" that may be inches or millimetres. The answer to Claude's question may
 // have a few more words around it, see readOff().
 export function quickEdit(text, part, fallbackUnit = 'mm', asked = []) {
   const { words: w, sizes } = readSizes(text);
+  const multiplied = changedByFactor(text, w, sizes, part); // first, as "double" and "twice" are no numbers
+  if (multiplied) return multiplied;
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;

@@ -488,7 +488,7 @@ test('a size is changed at once by an amount', () => {
     'make the length 1 mm thinner', 'make the width 5 mm longer', 'the wall is 1 mm too short', 'make the length 5 degrees longer', 'add 5 mm to the tilt angle', // does not fit
     'is the length 10 mm too short', 'the length is 10 mm too short?', 'can you make the length 10 mm longer?', 'should the wall be 1 mm thinner',
     'do not make the length 10 mm longer', "don't add 10 mm to the length", 'the length is not 10 mm too short', 'make the length not 10 mm longer',
-    'the length is 10 mm longer', 'make the length 10 mm longer at the end', 'make the length 10 mm longer and the width 5 mm wider', 'make the length 10 percent longer', 'make the length half longer', 'make the length and width 5 mm bigger',
+    'the length is 10 mm longer', 'make the length 10 mm longer at the end', 'make the length 10 mm longer and the width 5 mm wider', 'make the length half longer', 'make the length and width 5 mm bigger',
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
   const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60) });
@@ -569,7 +569,7 @@ test('a size is changed at once by a verb such as increase or reduce', () => {
     'lower the base by 2 mm', 'raise the base to 10 mm', // may move it
     'increase the slot by 5 mm', 'cut the wall by 1 mm', 'increase it by 5 mm', // no known size
     'increase the length by 10 mm?', 'can you increase the length by 10 mm', 'should I reduce the width by 5 mm', "don't increase the length by 10 mm",
-    'reduce the length by half', 'increase the length by 3/8', 'reduce the length by 10 percent',
+    'reduce the length by half', 'increase the length by 3/8',
     'increase the length by 10 mm at the end', 'increase the length and width by 5 mm', 'increase the length by 10 mm and reduce the width by 5 mm', 'increase the length to 120 mm on the left',
   ];
   for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
@@ -578,6 +578,59 @@ test('a size is changed at once by a verb such as increase or reduce', () => {
   const cut = withParams({ d: size('Depth', 10), c: size('Cut depth', 4) });
   assert.equal(quickEdit('cut depth to 5 mm', cut).param, 'c', 'the name of a size, not a verb');
   assert.equal(quickEdit('cut depth by 5 mm', cut), null);
+});
+
+test('a size is changed at once by a factor or a percentage', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Overall length', 160), w: size('Width', 50, 'mm', 'said'), t: size('Wall thickness', 2), s: size('Slot width', 0.5, 'in', 'measured'), a: size('Tilt angle', 30, 'deg'), h: size('Base height', 8), d: size('Hole diameter', 6), n: size('Hole count', 3, '') });
+  const cases = [
+    ['Make the wall twice as thick.', 't', 4],
+    ['okay, make the walls twice as thick please', 't', 4],
+    ['the wall should be half as thick', 't', 1],
+    ['make the length three times as long', 'l', 480],
+    ['make the length one and a half times as long', 'l', 240],
+    ['make the length 1.5 times as long', 'l', 240],
+    ['make the base a quarter as high', 'h', 2],
+    ['make the hole twice as wide', 'd', 12],
+    ['make the tilt angle twice as big', 'a', 60],
+    ['double the wall thickness', 't', 4],
+    ['double the thickness of the wall', 't', 4],
+    ['halve the wall thickness', 't', 1],
+    ['Halve the width', 'w', 25],
+    ['triple the slot width', 's', 1.5],
+    ['double the hole count', 'n', 6],
+    ['make the length 10 percent longer', 'l', 176],
+    ['make the length 10% longer', 'l', 176],
+    ['make the length ten per cent shorter', 'l', 144],
+    ['make the slot 20 percent wider', 's', 0.6],
+    ['reduce the width by 10 percent', 'w', 45],
+    ['increase the tilt angle by 50%', 'a', 45],
+    ['add 10 percent to the length', 'l', 176],
+    ['take 10% off the width', 'w', 45],
+  ];
+  for (const [said, param, value] of cases) {
+    const { label, unit, source } = p.params[param];
+    for (const shown of ['mm', 'in']) assert.deepEqual(quickEdit(said, p, shown), { param, value, unit, source, label }, said);
+  }
+
+  const toClaude = [
+    'Is the wall twice as thick?', 'is the wall twice as thick', 'should the wall be twice as thick', 'make the wall twice as thick?', 'can you double the width', 'the wall is twice as thick', // a question or a remark
+    'make it twice as big', 'make the part twice as big', 'make the whole thing twice as big', 'double it', 'double', 'make it 10 percent bigger', // the whole part
+    'make the arm twice as long', 'double the slot depth', 'double the wall', 'double the holes', // no known size
+    'make the wall twice as long', 'make the wall 10 percent longer', // does not fit
+    'make the wall twice as thick as the base', 'make the wall twice as thick at the base', 'double the length and width', 'double the width to 80 mm', 'make the length twice the width', "don't double the width", 'make the wall not twice as thick',
+    'make the length three times longer', 'make the wall 2 as thick', 'make the wall 2 mm as thick', 'make the wall # as thick', // not clear
+    'make the wall 2 percent', 'the width is 50%', 'reduce the width to 50 percent', 'the length is 10 percent too short', 'lower the base by 10 percent',
+    'reduce the width by 100 percent', 'halve the hole count', 'increase the hole count by 10 percent', // nothing left, or part of a hole
+  ];
+  for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
+  for (const said of ['2 percent', '2%', 'make it 2 percent', 'make it twice as big']) assert.equal(quickEdit(said, p, 'mm', ['t']), null, `${said} as an answer`);
+
+  const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60) });
+  for (const said of ['make the arm twice as long', 'double the arm length', 'make the arm 10 percent longer']) assert.equal(quickEdit(said, two), null, 'two sizes fit');
+  assert.equal(quickEdit('double wall thickness', withParams({ t: size('Wall thickness', 2), d: size('Double wall gap', 4) })), null, 'the name of a size, not a verb');
+  assert.equal(quickEdit('undo twice', p), null);
+  assert.equal(stepsToUndo('undo twice'), 2);
 });
 
 test('a guess changed by an amount stays a guess and scales nothing', () => {

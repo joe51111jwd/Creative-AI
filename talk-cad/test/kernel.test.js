@@ -8,6 +8,7 @@ import { mechanismOf } from '../src/linkage.js';
 import { clone, longestSide, scaleGuesses, scaleWhole } from '../src/model.js';
 import { shadesOf } from '../src/shades.js';
 import { findTouch } from '../src/touch.js';
+import { minus, now } from '../scripts/stopwatch.mjs';
 
 const kernel = await loadKernel();
 const PI = Math.PI;
@@ -2345,6 +2346,47 @@ for (const [name, list, open, volume] of [
     }
   });
 }
+
+// Smooth bodies whose sections change kind, such as a bottle with a square body and a round neck, rounded by
+// more than their wall. The volumes are what they had before, when each took far longer. `shells` is how often
+// OpenCascade's slow shell may be tried: once for the body, and a rounded one only after that worked.
+const mixedLoft = (secs, t, open, round = 3) => ({ id: 'body', type: 'loft', ruled: false, round, hollow: { t, open }, sections: secs.map(([h, shape]) => ({ h, shape })) });
+const roundNeck = [[0, roundRect(60, 40, 12)], [80, roundRect(56, 36, 14)], [110, { kind: 'circle', d: 24 }]];
+const slotBelow = [[0, { kind: 'slot', len: 50, w: 30 }], [50, roundRect(46, 30, 10)], [80, { kind: 'circle', d: 20 }]];
+for (const [name, f, volume, shells] of [
+  ['a bottle with a round neck', mixedLoft(roundNeck, 2, ['+Z']), 41156.7, 2],
+  ['the same, open below', mixedLoft(roundNeck, 2, ['-Z']), 45443.1, 1],
+  ['the same, closed all round', mixedLoft(roundNeck, 2, []), 49000.1, 1],
+  ['a slot at the bottom', mixedLoft(slotBelow, 1.5, ['+Z']), 19487.4, 1],
+]) {
+  test.slow(`a smooth rounded body with sections of different kinds is hollow without trying twice: ${name}`, async (t) => {
+    const fresh = await loadKernel(() => ({})); // a new one, because a step that stays the same is not built again
+    const { mock: shell } = t.mock.method(_3DShape.prototype, 'shell');
+    const { mock: cut } = t.mock.method(_3DShape.prototype, 'cut');
+    const from = now();
+    const out = fresh.build(part([f]));
+    t.diagnostic(`${(minus(now(), from).processor / 1000).toFixed(2)} s of processor time`);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, volume, 0.01);
+    assert.ok(shell.callCount() <= shells, `${shell.callCount()} shells`);
+    // Only the space inside is cut to its closed ends, never the body itself.
+    const tried = cut.calls.map((call) => measureVolume(call.this));
+    const whole = fresh.build(part([{ ...f, hollow: undefined }])).volume;
+    assert.ok(tried.every((v) => v < whole * 0.97), `cut ${tried} of ${whole}`);
+    // Rods through both side walls and through a closed bottom.
+    const { t: wall, open } = f.hollow;
+    for (const [axis, at, walls] of [['X', [-50, 0, 40], 2], ['Y', [0, -50, 40], 2], ...(open[0] === '-Z' ? [] : [['Z', [0, 0, -5], 1]])]) {
+      const met = fresh.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis: `+${axis}`, at, d: 0.02, h: axis === 'Z' ? 20 : 100 }])).volume / (PI * 1e-4);
+      assert.ok(met > walls * wall * 0.99 && met < walls * wall * 1.5, `${axis} ${at}: ${met}`);
+    }
+  });
+}
+
+test('a smooth rounded body with sections of different kinds that cannot be hollow stays solid', () => {
+  const out = kernel.build(part([mixedLoft(roundNeck, 13, ['+Z'])]));
+  assert.deepEqual(out.problems.map((p) => p.text), ['it was left solid: a wall of 13 mm does not fit']);
+});
 
 test.slow('rounding a sleeve that is open at both ends changes nothing and is no problem', () => {
   const sleeve = (more) => kernel.build(part([{ id: 's', type: 'extrude', depth: 60, shape: { kind: 'ellipse', w: 40, h: 25 }, hollow: { t: 2, open: ['+Z', '-Z'] }, ...more }]));

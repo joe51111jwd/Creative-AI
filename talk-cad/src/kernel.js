@@ -319,9 +319,19 @@ export function createKernel(r) {
   }
 
   // The exact box around a body, measured once for the same reason.
+  // A solid hands out a new object for the same face each time, and rounding one or cutting into it
+  // leaves most faces as they were, so those are looked up by what they are. Only during one build.
   const boxes = new WeakMap();
+  const faceBoxes = new Map(); // hash code -> [{ face, box }]
   const boxFrom = new WeakMap(); // shifted or mirrored copy -> gives its box from that of its original, which is far quicker
   function boxOf(shape) {
+    if (shape instanceof r.Face) {
+      const { hashCode } = shape;
+      const same = faceBoxes.get(hashCode) ?? faceBoxes.set(hashCode, []).get(hashCode);
+      let known = same.find(({ face }) => face.isSame(shape));
+      if (!known) same.push(known = { face: shape, box: shape.boundingBox.bounds });
+      return known.box;
+    }
     if (!boxes.has(shape)) boxes.set(shape, boxFrom.get(shape)?.() ?? shape.boundingBox.bounds);
     return boxes.get(shape);
   }
@@ -2745,13 +2755,13 @@ export function createKernel(r) {
       const top = Math.max(...square.map(({ level }) => level));
       // The exact box of a curved face is slow, so only one that may reach past the flat ones is measured.
       const past = (box) => box[end][k] * ax.sign > top + 0.01;
-      if (square.length && !body.faces.some((face) => past(looseBox(face)) && past(quickBox(face)) && past(face.boundingBox.bounds))) {
+      if (square.length && !body.faces.some((face) => past(looseBox(face)) && past(quickBox(face)) && past(boxOf(face)))) {
         return square.filter(({ level }) => level > top - 0.01).map(({ face }) => face);
       }
       const slanted = flat.filter((face) => slope(face) > 0.7);
       if (slanted.length) return slanted;
       const curved = body.faces.filter((face) => face.geomType !== 'PLANE' && facing(face, ax.dir) > 0.6)
-        .map((face) => ({ face, reach: face.boundingBox.bounds[end][k] * ax.sign }));
+        .map((face) => ({ face, reach: boxOf(face)[end][k] * ax.sign }));
       const furthest = Math.max(...curved.map(({ reach }) => reach));
       return curved.filter(({ reach }) => reach > furthest - 0.01).map(({ face }) => face);
     });
@@ -2828,12 +2838,20 @@ export function createKernel(r) {
 
   // Tells whether a point is at least `away` from all of these triangles, which lie within `box`.
   function clearOf(triangles, [low, high], away) {
-    const boxes = triangles.map((abc) => [0, 1, 2].map((k) => {
-      const [a, b, c] = [abc[0][k], abc[1][k], abc[2][k]];
-      return [Math.min(a, b, c) - away, Math.max(a, b, c) + away];
+    const boxes = new Float64Array(triangles.length * 6); // in one row, as this is asked thousands of times
+    triangles.forEach(([a, b, c], i) => [0, 1, 2].forEach((k) => {
+      boxes[i * 6 + k] = Math.min(a[k], b[k], c[k]) - away;
+      boxes[i * 6 + k + 3] = Math.max(a[k], b[k], c[k]) + away;
     }));
-    return (p) => p.some((v, k) => v < low[k] - away || v > high[k] + away) || boxes.every(([x, y, z], i) => p[0] < x[0] || p[0] > x[1] || p[1] < y[0] || p[1] > y[1] || p[2] < z[0] || p[2] > z[1]
-      || toTriangle(p, triangles[i]) >= away);
+    return (p) => {
+      const [x, y, z] = p;
+      if (p.some((v, k) => v < low[k] - away || v > high[k] + away)) return true;
+      for (let i = 0; i < boxes.length; i += 6) {
+        if (x >= boxes[i] && x <= boxes[i + 3] && y >= boxes[i + 1] && y <= boxes[i + 4] && z >= boxes[i + 2] && z <= boxes[i + 5]
+          && toTriangle(p, triangles[i / 6]) < away) return false;
+      }
+      return true;
+    };
   }
 
   // Points spread over a face, one for each cube of `step`: from its triangles and between the far corners of those.
@@ -3025,12 +3043,14 @@ export function createKernel(r) {
     return { inner, rims, within };
   }
 
-  // Sews faces to a solid, far quicker than a cut. Null unless it is sound and has the volume.
+  // Sews faces to a solid, far quicker than a cut, or takes the solid that `make` gives.
+  // Null unless it is sound and has the volume.
   // `volume` is measured on other faces, and on flat ones with a curved outline that is only right
   // to a few parts in 100,000 of all the space they are around, which is `around`.
   function sewn(make, volume, around = volume) {
     try {
-      const solid = r.makeSolid(make());
+      const made = make();
+      const solid = Array.isArray(made) ? r.makeSolid(made) : made;
       return Math.abs(volumeOf(solid) - volume) < around * 1e-4 && sound(solid) ? solid : null;
     } catch {
       return null;
@@ -3043,14 +3063,14 @@ export function createKernel(r) {
     return rims.flatMap((rim) => rim.wires).filter((w) => w.edges.every((e) => edges.some((x) => x.isSame(e))));
   }
 
-  // Takes the space inside `plain` out of a solid with rounded edges.
-  function without(solid, plain, isOpen) {
+  // Takes the space inside `plain` out of a solid with rounded edges. With `shut` no side is open.
+  function without(solid, plain, isOpen, shut = false) {
     const { parts } = plain;
     // Sewing makes one shell only, and around a space closed all round there are two.
-    if (parts && !solid.faces.some(isOpen)) {
-      const [space, want] = [plain.space(), volumeOf(solid) - parts.volume];
-      const made = space.solids.length === 1 ? around(solid, space) : null;
-      if (made && Math.abs(volumeOf(made) - want) < want * 1e-5 && sound(made)) return made;
+    if (shut || (parts && !solid.faces.some(isOpen))) {
+      const space = plain.space();
+      const made = space.solids.length === 1 ? sewn(() => around(solid, space), volumeOf(solid) - volumeOf(space), volumeOf(solid)) : null;
+      if (made) return made;
     }
     return (parts && sewn(() => {
       const holes = mouths(parts);
@@ -3375,7 +3395,8 @@ export function createKernel(r) {
     if (!domed && !long.length && !soft) {
       try {
         const joined = body.simplify();
-        return hollowed(joined, step.hollow, num);
+        // Where nothing was joined, carve() has tried the shell on this very body.
+        if (joined.faces.length < body.faces.length || joined.edges.length < body.edges.length) return hollowed(joined, step.hollow, num);
       } catch {
         // move the sections instead
       }
@@ -3400,8 +3421,9 @@ export function createKernel(r) {
           // Through an open long side the space reaches out of the body, so there it has to be cut.
           if (long.length || !parts.within || gap < t - TOL) break;
           // The space touches no wall, so its faces and those of the body are the hollow body.
-          const out = without(body, { parts: { ...parts, volume: volumeOf(space) }, space: () => space }, isOpen);
-          return sound(out) ? { out, space: () => space } : null;
+          const made = { parts: { ...parts, volume: volumeOf(space) }, space: () => space };
+          const out = without(body, made, isOpen, isClosed(step.hollow));
+          return sound(out) ? { ...made, out } : null;
         }
         if (!(gap > TOL)) break;
         by = Math.max(t, by * (t / gap));
@@ -4073,7 +4095,7 @@ export function createKernel(r) {
       }
       const made = !long && carveLoft(body, step, at, t, num);
       if (!made) throw tooThick(t);
-      return made;
+      return { ...made, moved: true, unshelled: !coaxial(step) && !domed };
     }
     if (step.type === 'sweep') {
       const layout = once(() => sweepLayout(step, num));
@@ -4640,7 +4662,7 @@ export function createKernel(r) {
       // Two points too close to each other settle it, before anything is cut or measured exactly.
       if (walls.inner.length && gap < t * 0.85 - TOL) throw misfit();
       const volume = volumeOf(inner);
-      const made = without(whole, { parts: parts.within ? { ...parts, volume } : null, space: () => inner }, isOpen);
+      const made = without(whole, { parts: parts.within ? { ...parts, volume } : null, space: () => inner }, isOpen, isClosed(f.hollow));
       // Points don't tell inside from outside: a space that comes out through a wall takes away less than its volume.
       if (openings.every((face) => face.geomType === 'PLANE')) walls.within &&= Math.abs(volumeOf(whole) - volumeOf(made) - volume) < volume * 1e-4;
       else walls.within = leavesWhole(closed, made);
@@ -4714,19 +4736,20 @@ export function createKernel(r) {
     }
   }
 
-  // Hollows a rounded solid. `plain` is what carve() made of the unrounded one.
+  // Hollows a rounded solid. `plain` is what carve() made of the unrounded one: `moved` when its outlines
+  // were moved inwards, and `unshelled` when that was because OpenCascade's shell had failed on it.
   function thinSoft({ solid: s, used }, sharp, at, plain, f, num) {
     const t = num(f.hollow.t);
     const fits = (made) => sound(made) && volumeOf(made) < volumeOf(s) - 1e-6;
     // Rounded edges cannot shrink by their radius or more, but then the space
     // inside the unrounded solid leaves walls that are thick enough.
     if (t >= used) {
-      const made = plain.turned ? carveRounded(s, plain.turned, f.hollow.open, t, used) : without(s, plain, openingOf(s, f, at, num));
+      const made = plain.turned ? carveRounded(s, plain.turned, f.hollow.open, t, used) : without(s, plain, openingOf(s, f, at, num), isClosed(f.hollow));
       if (!fits(made)) throw new Error('the wall does not fit its rounded edges');
       return { whole: s, made };
     }
     const roundSpace = once(() => thinRounded(s, sharp, at, plain, used, f, num));
-    if (plain.moved) { // the shell rarely works on the rounding along a free curve, and is slow to fail
+    if (plain.moved) { // the shell rarely works on the rounding of such a body, and is slow to fail
       try {
         if (roundSpace().used === used) return roundSpace();
       } catch {
@@ -4735,6 +4758,7 @@ export function createKernel(r) {
     }
     try {
       if (plain.turned) return { whole: s, made: carveRounded(s, plain.turned, f.hollow.open, t, used) };
+      if (plain.unshelled) throw new Error('the shell fails without the rounding already');
       // A shell that fails can damage the solid it is given, so it gets a copy.
       const copy = s.clone().translate([0, 0, 0]);
       const open = s.faces.map(openingOf(s, f, at, num)); // the copy has its faces in the same order
@@ -5669,7 +5693,7 @@ export function createKernel(r) {
 
   // The exact box of a face, along the axes `along`. That of a rounded one is slow to find, and that of its edges is not.
   function faceBox(face, along) {
-    if (face.geomType !== 'TORUS' || !endsAtEdges(face, along)) return face.boundingBox.bounds;
+    if (face.geomType !== 'TORUS' || !endsAtEdges(face, along)) return boxOf(face);
     return face.edges.map((edge) => edge.boundingBox.bounds).reduce(join);
   }
 
@@ -6830,6 +6854,7 @@ export function createKernel(r) {
   // The groups in `part.aside` are built only for what is made from them, and are not in the result.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
     check = touch = nothing;
+    faceBoxes.clear();
     pick = () => null;
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);

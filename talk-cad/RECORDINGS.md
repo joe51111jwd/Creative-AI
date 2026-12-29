@@ -60,3 +60,5 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 `node scripts/summary.mjs recordings/<id>` writes the summary again.
 
 `node scripts/replay.mjs recordings/<id> [--runs 3] [--truth file.json]` sends the pictures in `views/` to Claude again without any words, and prints which side it named in each, how many are right, and the pieces each run modelled. The truth file says what each picture shows, such as `{"014":"front","001":"none"}`, with `none` for a picture without the part. The answers go to `.eval/replay` (or `--out`), never into the recording; keep truth files there too, since they are not to be committed either.
+
+`node scripts/sides.mjs recordings/<id> [--truth file.json] [--from 90 --to 150]` plays `camera-1.mp4` through `src/camera.js` in real time, and prints when each picture was kept and the longest gap. The truth file lists moments that must be caught, in seconds of the film, such as `{"front":[215,222]}`. A span starts with nothing kept, so only a whole film gives the true count. The pictures go to `.eval/sides` (or `--out`), never into the recording.

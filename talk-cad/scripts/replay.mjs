@@ -54,7 +54,7 @@ function realPath(file) {
   return existsSync(full) ? realpathSync.native(full) : path.join(realPath(path.dirname(full)), path.basename(full));
 }
 
-function refuseInside(folder, out) {
+export function refuseInside(folder, out) {
   const way = path.relative(realPath(folder), realPath(out));
   if (way !== '..' && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way)) throw new Error(`${out} is inside the recording, which is only read. Choose another --out.`);
 }

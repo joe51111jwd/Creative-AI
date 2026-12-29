@@ -1,4 +1,5 @@
 // Measuring on a picture reads lengths only, so an angle or a count is never offered or changed.
+// Typing a size does not change what kind of size it is either.
 import assert from 'node:assert/strict';
 import { bench, openPage, size, test, text, until } from './page.js';
 
@@ -53,6 +54,37 @@ test('a length is still measured', async () => {
   const { tilt, width } = await params();
   assert.deepEqual([tilt.value, tilt.unit, tilt.source], [30, 'deg', 'guess']);
   assert.deepEqual([width.value, width.unit, width.source], [20, 'mm', 'tap']);
+});
+
+test('a typed unit of another kind changes nothing and says why', async () => {
+  const { page } = bench;
+  const undos = () => page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-undo')).past.length);
+  const type = async (label, value) => {
+    await size(label).fill(value);
+    await size(label).press('Enter');
+  };
+  const [before, steps] = [await params(), await undos()];
+  for (const [label, typed, shown, sentence] of [
+    ['Tilt angle', '30 mm', '30°', 'Tilt angle is an angle. Type it in degrees.'],
+    ['Ramp width', '45 deg', '20 mm', 'Ramp width is a length. Type it in mm or inches.'],
+    ['Peg count', '9 mm', '3', 'Peg count is a number. Type it without a unit.'],
+  ]) {
+    await type(label, typed);
+    await until((w) => document.querySelector('#said').textContent === w, sentence);
+    assert.equal(await size(label).inputValue(), shown);
+    assert.deepEqual(await params(), before);
+    assert.equal(await undos(), steps);
+  }
+
+  await type('Tilt angle', '35');
+  await until(() => document.querySelector('#size-tilt').value === '35°');
+  assert.equal(await text('#said'), '', 'the sentence goes once a size is taken');
+  await type('Ramp width', '2 in');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.width.unit === 'in');
+  const { tilt, width } = await params();
+  assert.deepEqual([tilt.value, tilt.unit, tilt.source], [35, 'deg', 'typed']);
+  assert.deepEqual([width.value, width.unit, width.source], [2, 'in', 'typed']);
+  assert.equal(await undos(), steps + 2, 'the refused ones left no step');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

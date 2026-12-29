@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -217,9 +217,10 @@ const panel = createPanel({
   unit: () => s.units,
   shade: viewer.shade,
   onSize(name, value, unit) {
-    typeSize(name, value, unit);
+    if (!typeSize(name, value, unit)) return false;
     settleAsk(name);
     save();
+    return true;
   },
   onConflict(name) {
     const { value, unit } = s.part.params[name].conflict;
@@ -329,9 +330,19 @@ function setSize(name, change) {
   return scaled.length ? ' The other guesses were scaled to match.' : '';
 }
 
+let misfit = null; // the sentence about a unit that did not fit, until a size is typed that does
+
+// Returns whether the size was taken.
 function typeSize(name, value, unit) {
+  const now = s.part.params[name]; // gone when Claude removed it while they were typing
+  const wrong = now ? wrongKind(now, unit) : null;
+  if (wrong) say(wrong);
+  else if (misfit && $('said').textContent === misfit) say('');
+  misfit = wrong;
+  if (wrong) return false;
   const scaled = setSize(name, () => applyLine(s.part, { param: name, value, unit, source: 'typed' }));
   if (scaled) say(`${s.part.params[name].label} is ${formatSize(value, unit)}.${scaled}`);
+  return true;
 }
 
 // Claude is told what they took back, or its next look would make the same change again.

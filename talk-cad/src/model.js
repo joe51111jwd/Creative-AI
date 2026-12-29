@@ -96,6 +96,12 @@ export const toBase = (value, unit) => value * (MM[unit] ?? 1);
 // Not an angle or a count.
 export const isLength = (p) => Object.hasOwn(MM, p.unit);
 
+// What to say when `unit` is of another kind than the size `p`, or null when it fits.
+export function wrongKind(p, unit) {
+  const kind = (u) => (isLength({ unit: u }) ? 'a length. Type it in mm or inches.' : u === 'deg' ? 'an angle. Type it in degrees.' : 'a number. Type it without a unit.');
+  return kind(unit) === kind(p.unit) ? null : `${p.label} is ${kind(p.unit)}`;
+}
+
 export function scopeOf(part) {
   const scope = {};
   for (const [name, p] of Object.entries(part.params)) scope[name] = toBase(p.value, p.unit);

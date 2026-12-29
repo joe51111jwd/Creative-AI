@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -353,6 +353,19 @@ test('other words around such sizes still go to Claude', () => {
     assert.equal(quickEdit(`wall thickness is ${said}`, p), null, said);
   }
   for (const said of ['a hole', 'a point', 'the point here']) assert.equal(readSizes(said).sizes.length, 0, said);
+});
+
+test('a unit of another kind than the size is refused with a sentence', () => {
+  const kinds = [
+    [['mm', 'cm', 'in'], 'Size is a length. Type it in mm or inches.'],
+    [['deg'], 'Size is an angle. Type it in degrees.'],
+    [[''], 'Size is a number. Type it without a unit.'],
+  ];
+  for (const [units, sentence] of kinds) {
+    for (const unit of units) {
+      for (const [others] of kinds) for (const other of others) assert.equal(wrongKind({ label: 'Size', unit }, other), others === units ? null : sentence);
+    }
+  }
 });
 
 test('typed sizes', () => {

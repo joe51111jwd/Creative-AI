@@ -86,7 +86,7 @@ export function createPanel({ unit, shade, onSize, onConflict, onFocus, onHide, 
     input.onchange = () => {
       const read = typedSize(input.value, { decimalComma: true, size: before.p, shownIn: shown(before.p).unit });
       markUnread(read ? null : input.value);
-      if (read && input.value !== before.text) onSize(name, read.value, read.unit);
+      if (read && input.value !== before.text && !onSize(name, read.value, read.unit)) input.value = text(p);
     };
     const label = el('label', { htmlFor: input.id });
     const from = el('span', { className: 'from' });

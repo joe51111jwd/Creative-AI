@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1501,10 +1501,10 @@ const COMMANDS = [
 
 const SAVE_COMMANDS = [
   [{ exec: printAsked }, () => saveAloud('stl', null, true)],
-  [{ exec: fileAsked }, (format) => saveAloud(format)],
+  [{ exec: (words) => fileAsked(words, s.part) }, (format) => saveAloud(format)],
   [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, (format) => saveAloud(format, whichPiece), () => Date.now() < whichFile],
-  [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null)],
+  [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)|((the|this|my) )?(?<name>design|whole thing|everything|all of it)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null), ({ groups: { name } }) => !name || !hasNamed(name, s.part)],
   [{ exec: (words) => pieceFileAsked(words, s.part) }, ({ format, piece }) => saveAloud(format, piece)],
 ];
 
@@ -1727,7 +1727,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     const refused = fileRefused(command);
     if (refused) askWhichFile(refused);
     else {
-      toSave.push({ format: fileAsked(command), ...pieceFileAsked(command, s.part), toPrint: printAsked(command), words, by: null });
+      toSave.push({ format: fileAsked(command, s.part), ...pieceFileAsked(command, s.part), toPrint: printAsked(command), words, by: null });
       say('I will save it after this.');
     }
   }

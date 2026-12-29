@@ -3623,6 +3623,8 @@ const FILE_USES = {
 };
 const usePatterns = (start) => Object.entries(FILE_USES).map(([format, uses]) => [format, new RegExp(`^${start}(?:${uses})$`)]);
 const SAVE_FOR = usePatterns(`${SAVE_IT} `);
+// The project file is the one to go on with.
+const MY_WORK = /^(?:save|export|download) (?:my|the|our) (work|progress)(?: for later)?$/;
 const WANT_TO = "(?:(?:i|we) (?:want|need|would like)|(?:i'd|we'd) like|(?:i'm|i am|we're|we are) ready) to";
 const PRINT_IT = new RegExp(`^(?:${WANT_TO} )?(?:${THREE_D}print ${THE_MODEL}|(?:get|make) ${THE_MODEL} ready (?:${FILE_USES.stl}))$`);
 const AS_STL = asKind(FILE_KINDS.stl);
@@ -3632,12 +3634,14 @@ const SAVE_PIECES = new RegExp(`^(?:save|export|download) (?:all )?(?:(?:the|my|
 // Not "print the name on the lid", which is about the part, or "can I print this", which is a question.
 export const printAsked = (plain) => PRINT_IT.test(plain);
 
-// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", 'step' for "export it for Fusion" or "give me the STEP file", 'json' for "save the project", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
-// Null for anything else. "Save the step" may be about a step of the part, so there it takes "file".
-export function fileAsked(plain) {
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", 'step' for "export it for Fusion" or "give me the STEP file", 'json' for "save the project" or "save my work", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
+// Null for anything else. "Save the step" may be about a step of the part, so there it takes "file", and "save the work" is about the step or piece of `part` with that very name.
+export function fileAsked(plain, part = null) {
   if (/^save (?:a|the|my|this) step$/.test(plain)) return null;
   if (SAVE_PIECES.test(plain)) return 'pieces';
   if (printAsked(plain)) return 'stl';
+  const [, work] = MY_WORK.exec(plain) ?? [];
+  if (work) return part && hasNamed(work, part) ? null : 'json';
   return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
@@ -3653,9 +3657,10 @@ const SAVE_PIECE_AS = [
 // The one piece that a whole sentence in plain words asks to save, and as what: { piece: 'lid', format: 'stl' } for "save only the lid as an STL".
 // The format is null when none is said, as in "save the lid". Null for anything else, also when the name fits no piece or means the whole part.
 export function pieceFileAsked(plain, part) {
-  if (fileAsked(plain)) return null;
+  if (fileAsked(plain, part)) return null;
   for (const [format, pattern] of SAVE_PIECE_AS) {
     const { piece } = pattern.exec(plain)?.groups ?? {};
+    if (piece === 'design' && !format && !hasNamed(piece, part)) return null; // all of it, also with a piece called "design plate"
     if (piece && !/^(?:model|part|file)$/.test(piece) && aloneNamed(piece, part)) return { piece, format };
   }
   return null;
@@ -3730,6 +3735,9 @@ export function stepsNamed(name, part) {
   const ways = [(f) => f.group && plain(f.group) === said, (f) => f.group && hasWords(f.group, said), (f) => isCalled(f, said)];
   return ways.map((fits) => part.features.filter(fits)).find((steps) => steps.length) ?? [];
 }
+
+// Whether any step or piece of the part has just this name.
+export const hasNamed = (name, part) => part.features.some((f) => isCalled(f, plain(name)) || (f.group && plain(f.group) === plain(name)));
 
 // Whether the part itself or any of its steps or pieces has all of these words in its name.
 export const isNameIn = (said, part) => [part.name, ...part.features.flatMap((f) => [f.id, f.label, f.group])].some((name) => name && hasWords(name, said));

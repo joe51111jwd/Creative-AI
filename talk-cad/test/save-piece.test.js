@@ -69,6 +69,8 @@ test('a hidden piece is saved too, and stays hidden', async () => {
 test('a change in the same sentence is in the file', async () => {
   assert.deepEqual(heightsOf(await saves('make the wall 12 mm and save the lid as an STL', 'box-lid.stl')), [20, 32]);
   await dimsAre('60 mm', '40 mm', '32 mm');
+  const project = JSON.parse(await saves('make the wall 14 mm and save my work', 'box.json'));
+  assert.equal(project.part.params.wall.value, 14);
   await wait(2700); // longer than the page waits before it sends words
-  assert.ok(!bench.asked.some((a) => /save the/.test(a.prompt)));
+  assert.ok(!bench.asked.some((a) => /save (the|my)/.test(a.prompt)));
 });

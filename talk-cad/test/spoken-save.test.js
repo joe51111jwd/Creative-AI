@@ -60,6 +60,24 @@ test('a kind of file alone answers which one to save, and leaves the example on 
   assert.equal(bench.asked.length, 0);
 });
 
+test('"save my work" saves the project file, and "save everything" asks which kind', async () => {
+  const saves = async (words, name) => {
+    const saved = bench.page.waitForEvent('download');
+    await type(words);
+    assert.equal((await saved).suggestedFilename(), name);
+  };
+  await saves('save my work', 'shelf-bracket.json');
+  await said('Saved shelf-bracket.json.');
+  for (const words of ['save the design', 'save my design', 'save this design', 'save all of it', 'save the whole thing', 'save everything']) {
+    await type('zoom in'); // so that the question before is over
+    await type(words);
+    await said('Say which: STEP, STL, GLB or project.');
+  }
+  await saves('STL', 'shelf-bracket.stl');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+});
+
 test('a kind of file that cannot be made is answered at once, and then a kind alone saves it', async () => {
   await type('save a picture of it');
   await said('I cannot save a picture. I can save STEP, STL, GLB or a project.');
@@ -263,6 +281,8 @@ test('a part with two pieces is saved with the pieces side by side, and as a GLB
   await detailed();
   await idle();
   const asked = bench.asked.length;
+  await type('Save the lid');
+  await said('Say which: STEP, STL or GLB.');
   for (const [words, name] of [['Save the pieces side by side', 'block-pieces.stl'], ['Save it as a GLB', 'block.glb']]) {
     const saved = page.waitForEvent('download');
     await type(words);

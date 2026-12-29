@@ -111,5 +111,16 @@ test('for the first words of a new part, the file comes after the sketch was fil
   const file = await saved(2);
   assert.equal(file.suggestedFilename(), 'tray.stl');
   assert.ok(Math.abs((await heightOf(file)) - 8) < 1e-3);
+});
+
+test('"save my work" after a change that Claude makes saves the project with that change', async () => {
+  await idle();
+  bench.answers = [[box('drain', 4, 10, 8, { op: 'cut' })]];
+  await type('add a drain slot in the tray and save my work');
+  const file = await saved(3);
+  assert.equal(file.suggestedFilename(), 'tray.json');
+  assert.ok(JSON.parse(readFileSync(await file.path())).part.features.some((f) => f.id === 'drain'));
+  assert.equal(news('add a drain slot in the tray').length, 1);
+  assert.ok(!bench.asked.some((a) => /save my work/.test(a.prompt)));
   assert.deepEqual(bench.errors.filter((e) => !/502/.test(e)), []); // the request that failed on purpose
 });

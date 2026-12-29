@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3884,6 +3884,32 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
   };
   for (const [format, sentences] of Object.entries(cases)) for (const said of sentences) assert.equal(fileAsked(withoutStart(plainWords(said))), format, said);
   for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project', 'Save the pieces', 'Keep the pieces apart', 'The pieces are side by side', 'Save the pieces apart from the lid', 'Save the pieces side by side and make them wider', 'Save the pieces as a STEP', 'Save it as a GLB and make it wider', 'Save the piece on the left', 'Save the animation and make it wider', 'Save the film on the glass', 'Put a film on the lid', 'Play the animation', 'Stop the animation', 'The video camera sits here', "Don't save the animation", 'Animation']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
+test('"save my work" asks for the project file, unless a step or piece has that very name', () => {
+  const plain = (said) => withoutStart(plainWords(said));
+  const box = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'top', type: 'extrude', group: 'work_top' }] };
+  for (const said of ['Save my work', 'Save my progress.', 'Okay, can you save our work, please?', 'save the progress', 'Save my work for later', 'Save our progress for later, please']) {
+    assert.equal(fileAsked(plain(said)), 'json', said);
+    assert.equal(fileAsked(plain(said), box), 'json', said);
+    assert.equal(pieceFileAsked(plain(said), box), null, said);
+  }
+  for (const said of ['Save my work surface', 'Save the work on the lid', 'Save my work and make it wider', "Don't save my work", 'My work', 'Save the lid', 'Save everything', 'Save the design']) assert.equal(fileAsked(plain(said), box), null, said);
+  for (const named of [{ id: 'work' }, { id: 'top', label: 'Work' }, { id: 'top', group: 'work' }]) {
+    const p = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { type: 'extrude', ...named }] };
+    assert.equal(fileAsked('save my work', p), null);
+    assert.equal(fileAsked('save my progress', p), 'json');
+    assert.deepEqual(pieceFileAsked('save the work', p), { piece: 'work', format: null });
+  }
+});
+
+test('"save the design" means a piece only when that is its whole name', () => {
+  const withPiece = (group) => ({ ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'top', type: 'extrude', group }] });
+  assert.ok(hasNamed('design', withPiece('design')));
+  assert.ok(!hasNamed('design', withPiece('design_plate')));
+  assert.deepEqual(pieceFileAsked('save the design', withPiece('design')), { piece: 'design', format: null });
+  assert.equal(pieceFileAsked('save the design', withPiece('design_plate')), null);
+  assert.deepEqual(pieceFileAsked('save the design plate', withPiece('design_plate')), { piece: 'design plate', format: null });
 });
 
 test('every kind of file can be asked for as "the file", by its format, or with "give me"', () => {

@@ -1589,25 +1589,34 @@ export function jointsNamed(name, part) {
   return named.length || plain(name) !== plain(part.name) ? named : jointsOpened(part);
 }
 
-// "Open the lid halfway", "close it to 20 degrees", "swing it open to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
+const HOW_FAR = /^(?:open|close) (.+?) (?:(?<half>half[ -]?way)|(?<fully>all the way|fully|completely)|(?:a (?:little )?bit|a little)(?: (?:more|further))?|more|further)$/;
+
+// "Open the lid halfway", "open it all the way", "close it a bit more", "close it to 20 degrees", "swing it open to 45 degrees": which piece it names, if any, its joints and where each is to stand, held between its ends.
+// "A bit" is a fifth of the whole way from where the joint stands. `where` is "open" or "closed" when they go as far as they can.
 // Null for anything else, also when the unit does not fit a joint: degrees are for a hinge and lengths for a slide.
 // "Close it 20 degrees" is null too: that is by how much, not where to.
 export function openedPartly(plain, part) {
   const said = plain.replace(/^swing (it|the .+?) (open|closed|shut)\b/, (_, piece, way) => `${way === 'open' ? 'open' : 'close'} ${piece}`).replace(/^shut\b/, 'close');
-  const half = /^(?:open|close) (.+?) half[ -]?way$/.exec(said);
+  const far = HOW_FAR.exec(said);
   const { words: w, sizes } = readSizes(said);
   const size = sizes.at(-1);
-  if (!half && (!size?.unit || size.to < w.length || !(w[0] === 'open' || (w[0] === 'close' && w[size.from - 1] === 'to')))) return null;
-  const piece = half ? half[1] : w.slice(1, size.from).join(' ').replace(/ to$/, '');
+  if (!far && (!size?.unit || size.to < w.length || !(w[0] === 'open' || (w[0] === 'close' && w[size.from - 1] === 'to')))) return null;
+  const piece = far ? far[1] : w.slice(1, size.from).join(' ').replace(/ to$/, '');
   const [, name] = /^(?:it(?: up)?|the (.+))$/.exec(piece) ?? [null, null];
   if (name === null) return null;
   const joints = name ? jointsNamed(name, part) : jointsOpened(part);
-  if (!joints.length || (!half && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
-  return { name, joints, places: joints.map((j) => (half ? middle(j) : held(j, size))) };
+  if (!joints.length || (!far && joints.some((j) => (j.type === 'slide') !== Object.hasOwn(MM, size.unit)))) return null;
+  if (!far) return { name, joints, places: joints.map((j) => held(j, size)) };
+  const { half, fully } = far.groups;
+  if (half) return { name, joints, places: joints.map(middle) };
+  const opens = w[0] === 'open';
+  if (fully) return { name, joints, places: joints.map((j) => (opens ? j.max : j.min)), where: opens ? 'open' : 'closed' };
+  return { name, joints, places: joints.map((j) => within(j, j.now + ((opens ? 1 : -1) * (j.max - j.min)) / 5)) };
 }
 
 const middle = (j) => (j.min + j.max) / 2;
-const held = (j, size) => Math.min(Math.max(toBase(size.value, size.unit), j.min), j.max);
+const within = (j, place) => Math.min(Math.max(place, j.min), j.max);
+const held = (j, size) => within(j, toBase(size.value, size.unit));
 
 // "Slide the tray out", "push it in", "pull the drawer out halfway" or "out 10 mm": the same as openedPartly() gives, for slides only.
 // `where` is "out" or "in" when they go as far as they can. Null for anything else, also when the named piece has a hinge.

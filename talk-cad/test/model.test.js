@@ -1706,6 +1706,27 @@ test('a piece opens halfway or to an angle or distance, held between its ends, w
   for (const said of ['Open it', 'Open it 45', 'Open it half', 'Open it 20 mm', 'Open the drawer 45 degrees', 'Open the door halfway', 'Open it by 10 degrees', 'Open it 10 degrees more', 'Open it 12,5 degrees', 'Close the gap halfway', 'Close it 20 degrees', 'Close the lid by 20 degrees', 'Close the lid to 20 mm', 'Close the drawer to 20 degrees', 'Close the lid halfway and make it red', 'Swing the lid halfway', 'Shut the lid', 'It opens 45 degrees']) assert.equal(opened(said), null, said);
 });
 
+test('a piece opens or closes all the way, or a fifth of its way from where it stands, and never beyond its ends', () => {
+  const part = (lid, tray) => ({ ...emptyPart(), name: 'Box', features: [{ id: 'cover', group: 'lid' }, { id: 'tray', group: 'drawer' }], joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 90, now: lid }, { id: 'drawer_slide', type: 'slide', group: 'drawer', min: 10, max: 60, now: tray }] });
+  const opened = (said, lid = 30, tray = 30) => {
+    const to = openedPartly(plainWords(said), part(lid, tray));
+    return to && [to.joints.map((j) => j.group).join(), ...to.places, ...(to.where ? [to.where] : [])];
+  };
+  const cases = {
+    'Open it a bit more.': ['lid', 48], 'Open it a bit': ['lid', 48], 'Open it a little': ['lid', 48], 'Open the lid a little more, please': ['lid', 48], 'Open it more': ['lid', 48], 'Open the lid further': ['lid', 48], 'Open it up a little bit further': ['lid', 48], 'Swing the lid open a bit more': ['lid', 48],
+    'Close it a bit.': ['lid', 12], 'Close the lid a little more': ['lid', 12], 'Close it further': ['lid', 12],
+    'Open the lid all the way.': ['lid', 90, 'open'], 'Open it fully': ['lid', 90, 'open'], 'Open the box completely': ['lid', 90, 'open'],
+    'Close the lid fully.': ['lid', 0, 'closed'], 'Close it all the way': ['lid', 0, 'closed'], 'Close it completely': ['lid', 0, 'closed'],
+    'Open the drawer a bit more': ['drawer', 40], 'Close the drawer a bit': ['drawer', 20], 'Open the drawer all the way': ['drawer', 60, 'open'], 'Close the drawer fully': ['drawer', 10, 'closed'],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(opened(said), want, said);
+  assert.deepEqual(opened('Open it a bit more', 80), ['lid', 90]);
+  assert.deepEqual(opened('Close it a bit more', 10), ['lid', 0]);
+  assert.deepEqual(opened('Open the drawer more', 0, 55), ['drawer', 60]);
+  assert.deepEqual(opened('Close the drawer more', 0, 15), ['drawer', 10]);
+  for (const said of ['Open the door all the way', 'Open the door a bit more', 'Close the gap a bit', 'Close the gap fully', 'Open it a lot more', 'Open the lid a bit more than that', 'Make the lid open all the way', 'Open the hole all the way through']) assert.equal(opened(said), null, said);
+});
+
 test('a sliding piece goes out, in, halfway or to a length, and a hinge or a longer sentence is left alone', () => {
   const slide = (group, min, max) => ({ id: `${group}_slide`, type: 'slide', group, min, max, now: min });
   const p = { ...emptyPart(), name: 'Box', features: ['lid', 'tray', 'drawer_2'].map((group) => ({ id: `${group}_body`, group })), joints: [{ id: 'lid_hinge', group: 'lid', min: 0, max: 110, now: 0 }, slide('tray', 0, 40)] };

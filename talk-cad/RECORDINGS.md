@@ -1,6 +1,6 @@
 # Recordings
 
-Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`; it is written for people and agents alike. Nothing here is ever committed to git. The app does not upload recordings; when it builds live, the words and pictures in `requests/` are what went to Claude.
+Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`; it is written for people and agents alike. Nothing here is ever committed to git. The app does not upload recordings; when it builds live, the words and pictures in `requests/` are what went to Claude, and the browser may have sent your voice to its maker to turn it into words. With "Only record, do not build" ticked, nothing goes to Claude and the voice is turned into words on this computer.
 
 **Delete** in the list of recordings moves the folder to the Mac's Trash. To put it back, drag it into `recordings/`. If the Trash already held one of the same name, the folder gets a number at the end, and works under that name too.
 

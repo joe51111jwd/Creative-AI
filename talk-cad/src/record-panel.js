@@ -46,17 +46,25 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   async function before() {
     live = null;
-    const only = el('input', { type: 'checkbox', checked: !building(), onchange: () => onBuild(!only.checked) });
+    const only = el('input', { type: 'checkbox', checked: !building(), onchange: () => {
+      onBuild(!only.checked);
+      drawAway();
+    } });
     const list = el('ul', { className: 'sessions' });
     const said = el('p', { className: 'where', role: 'status' });
     const space = el('p', { className: 'where' });
     const drawSpace = () => (space.textContent = `Saved in ${recorder.info.home}. ${bytes(recorder.info.free)} free.`);
+    const away = el('p', { className: 'where', role: 'status' });
+    const drawAway = () => (away.textContent = building()
+      ? 'While it builds, your browser may send your voice to its maker to turn it into words. Your words and some pictures go to Claude.'
+      : 'Your voice is turned into words on this computer.');
     const none = () => el('li', { className: 'none' }, 'None yet.');
     drawSpace();
+    drawAway();
     box.replaceChildren(
       el('div', { className: 'pad' },
         el('h2', {}, 'Recordings'), list, said, space,
-        el('label', { className: 'switch' }, only, el('span', {}, el('b', {}, 'Only record, do not build'), el('small', {}, 'Nothing is sent to Claude. The recording keeps exactly what it would have been sent.')))));
+        el('label', { className: 'switch' }, only, el('span', {}, el('b', {}, 'Only record, do not build'), el('small', {}, 'Nothing is sent to Claude. The recording keeps exactly what it would have been sent.'))), away));
 
     function row(s) {
       const when = new Date(s.started).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

@@ -96,7 +96,7 @@ npm run serve      # http://localhost:4747, in Chrome
 
 Press Start camera or Start talking and it **builds as you talk and records at the same time**. A session made by talking alone has no camera film: it keeps the 3D view with your voice.
 
-- **Building** uses the Claude Code CLI signed in on this computer, and counts toward that plan's usage. Your words and some of the pictures are sent to Claude. The page says so if Claude Code is missing or signed out.
+- **Building** uses the Claude Code CLI signed in on this computer, and counts toward that plan's usage. Your words and some of the pictures are sent to Claude. To turn your voice into words, the browser may send it to its maker; with "Only record, do not build" ticked, that is done on this computer. The page says so if Claude Code is missing or signed out.
 - **Recording** keeps the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, in `recordings/`. The recording itself is not uploaded. [RECORDINGS.md](RECORDINGS.md) explains the files, and `review.html` plays one back.
 - **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved and on the start screen after that, starts another recording with the same model and talk, with the mic alone if the part was made from words alone and with the camera otherwise. Start begins a new part. The name and notes you type after a recording save themselves.
 - Tick "Only record, do not build" to send nothing to Claude. **Build the model from this**, on the page of a recording that has pictures but no model, does it afterwards from what was shown and said.

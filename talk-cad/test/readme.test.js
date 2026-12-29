@@ -29,3 +29,8 @@ test('what the README says you can say to the 3D view, about reading aloud, and 
     for (const words of said) assert.ok(known(plainWords(words)), `${name}: "${words}"`);
   }
 });
+
+test('both notes name the voice among what may leave the computer', () => {
+  const building = read('README.md').split('\n').find((line) => line.startsWith('- **Building**'));
+  for (const text of [building, read('RECORDINGS.md')]) assert.match(text, /voice[^.]* to its maker/);
+});

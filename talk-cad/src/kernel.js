@@ -751,24 +751,135 @@ export function createKernel(r) {
     });
   }
 
-  // The outline moved outwards, or inwards by less than 0. Replicad fails on a loop of a single curve,
+  // An outline made ready to be moved. Replicad fails on a loop of a single curve,
   // so that is moved in three parts: two would meet at both ends, and there it leaves out the arc around
   // a corner. It also guesses which way round a loop runs from a point that can lie next to the start of
   // a curve, and then moves it the wrong way, so that is worked out here.
+  function readyToMove(shape) {
+    if (shape?.blueprints) return new shape.constructor(shape.blueprints.map(readyToMove));
+    if (!shape) return shape;
+    const [first] = shape.curves;
+    const curves = shape.curves.length > 1 ? shape.curves : first.splitAt([1, 2].map((i) => first.firstParameter + ((first.lastParameter - first.firstParameter) * i) / 3));
+    const spots = curves.flatMap((curve) => alongCurve(curve, 1).slice(0, -1));
+    const area = spots.reduce((sum, p, i) => sum + p[0] * spots[(i + 1) % spots.length][1] - p[1] * spots[(i + 1) % spots.length][0], 0);
+    return Object.defineProperty(new r.Blueprint(curves), 'orientation', { value: area < 0 ? 'clockwise' : 'counterClockwise' });
+  }
+
+  // The outline moved outwards, or inwards by less than 0.
   function offsetBy(d, by) {
-    const ready = (shape) => {
-      if (shape?.blueprints) return new shape.constructor(shape.blueprints.map(ready));
-      if (!shape) return shape;
-      const [first] = shape.curves;
-      const curves = shape.curves.length > 1 ? shape.curves : first.splitAt([1, 2].map((i) => first.firstParameter + ((first.lastParameter - first.firstParameter) * i) / 3));
-      const spots = curves.flatMap((curve) => alongCurve(curve, 1).slice(0, -1));
-      const area = spots.reduce((sum, p, i) => sum + p[0] * spots[(i + 1) % spots.length][1] - p[1] * spots[(i + 1) % spots.length][0], 0);
-      return Object.defineProperty(new r.Blueprint(curves), 'orientation', { value: area < 0 ? 'clockwise' : 'counterClockwise' });
-    };
     try {
-      return new r.Drawing(ready(d.innerShape)).offset(by);
+      return new r.Drawing(readyToMove(d.innerShape)).offset(by);
     } catch {
       throw new Error(`this outline cannot be moved ${by < 0 ? 'inwards' : 'outwards'} by ${+Math.abs(by).toFixed(2)} mm`);
+    }
+  }
+
+  // A closed outline moved by `by`, inwards where that is less than 0, or null when it does not come out closed.
+  // For free curves, where replicad's offset is lost: it measures finer than it moves such a curve, and so drops
+  // sides that are right, and it can take two curves that meet at both ends for joined at the wrong one.
+  function movedOutline({ curves, orientation }, by) {
+    const right = orientation === 'clockwise' ? -by : by; // how far to the right of the way each curve runs
+    const at = (curve, x) => curve.value(curve.firstParameter + (curve.lastParameter - curve.firstParameter) * x);
+    const beside = (curve, x) => {
+      const [p, [u, v]] = [at(curve, x), unit(curve.tangentAt(x))];
+      return [p[0] + v * right, p[1] - u * right];
+    };
+    const arc = (a, middle, b) => r.draw(a).threePointsArcTo(b, middle).pendingCurves;
+    const turnAt = (a, b) => Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+    const moved = (curve) => {
+      const [a, middle, b] = [0, 0.5, 1].map((x) => beside(curve, x));
+      if (curve.geomType === 'LINE') return r.draw(a).lineTo(b).pendingCurves;
+      if (curve.geomType === 'CIRCLE') {
+        const adaptor = curve.adaptor();
+        const circle = adaptor.Circle();
+        const left = circle.Radius() + (circle.IsDirect() ? right : -right);
+        for (const one of [circle, adaptor]) one.delete();
+        return left > TOL / 4 ? arc(a, middle, b) : []; // the curves next to it then meet in a corner
+      }
+      const oc = r.getOC();
+      const offset = new oc.Geom2d_OffsetCurve(curve.wrapped, right, true);
+      const adaptor = new oc.Geom2dAdaptor_Curve(offset);
+      const maker = new oc.Geom2dConvert_ApproxCurve(adaptor.ShallowCopy(), TOL / 10, oc.GeomAbs_Shape.GeomAbs_C0, 200, 3);
+      const out = new r.Curve2D(maker.Curve());
+      for (const one of [maker, adaptor, offset]) one.delete();
+      return [out];
+    };
+    // Around a corner that opens as its sides move away from it goes an arc.
+    const around = (curve, next) => {
+      const [a, b] = [unit(curve.tangentAt(1)), unit(next.tangentAt(0))];
+      const turn = turnAt(a, b);
+      if (Math.abs(turn) < 1e-3 || turn * right < 0) return [];
+      const p = curve.lastPoint;
+      const [x, y] = [Math.cos(turn / 2), Math.sin(turn / 2)];
+      const way = [a[0] * x - a[1] * y, a[1] * x + a[0] * y];
+      return arc(beside(curve, 1), [p[0] + way[1] * right, p[1] - way[0] * right], beside(next, 0));
+    };
+    const tooNear = (p) => curves.some((curve) => curve.distanceFrom(p) < Math.abs(by) - TOL);
+    const sides = curves
+      .flatMap((curve, i) => [...moved(curve), ...around(curve, curves[(i + 1) % curves.length])])
+      .filter((side) => ![0, 0.25, 0.5, 0.75, 1].every((x) => tooNear(at(side, x)))); // the others have shrunk to nothing
+    if (sides.length < 2) return null;
+    const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    // From where to where each side is kept: up to where it crosses the next one.
+    const kept = sides.map((side) => [side.firstParameter, side.lastParameter]);
+    for (const [i, side] of sides.entries()) {
+      const k = (i + 1) % sides.length;
+      const next = sides[k];
+      if (apart(side.lastPoint, next.firstPoint) < TOL) continue;
+      const share = (curve, v) => (v - curve.firstParameter) / (curve.lastParameter - curve.firstParameter);
+      const found = crossings(side, next).map((p) => [side, next].map((curve) => curve.parameter(p, TOL / 10)));
+      if (!found.length) return null;
+      const past = ([u, v]) => share(side, u) - share(next, v);
+      [kept[i][1], kept[k][0]] = found.reduce((best, one) => (past(one) > past(best) ? one : best));
+    }
+    if (kept.some(([from, to]) => to - from < 1e-6)) return null;
+    const ends = kept.map((range, i) => range.map((v) => sides[i].value(v)));
+    const joints = ends.map(([, p], i) => p.map((v, k) => (v + ends[(i + 1) % ends.length][0][k]) / 2));
+    return new r.Blueprint(sides.flatMap((side, i) => {
+      const [from, to] = [joints.at(i - 1), joints[i]];
+      const cuts = kept[i].filter((v) => v !== side.firstParameter && v !== side.lastParameter);
+      const parts = cuts.length ? side.splitAt(cuts) : [side];
+      const piece = parts[kept[i][0] !== side.firstParameter && parts.length > 1 ? 1 : 0];
+      if (piece.geomType !== 'BSPLINE_CURVE') return withEnds([piece], [[from, to]]);
+      for (const [pole, p] of [[1, from], [piece.wrapped.NbPoles(), to]]) {
+        const point = new (r.getOC().gp_Pnt2d)(...p);
+        piece.wrapped.SetPole(pole, point);
+        point.delete();
+      }
+      return [piece];
+    }));
+  }
+
+  // The points where two curves in the plane cross.
+  function crossings(a, b) {
+    const finder = new (r.getOC().Geom2dAPI_InterCurveCurve)();
+    finder.Init(a.wrapped, b.wrapped, 1e-9);
+    const found = Array.from({ length: finder.NbPoints() }, (_, i) => {
+      const p = finder.Point(i + 1);
+      const at = [p.X(), p.Y()];
+      p.delete();
+      return at;
+    });
+    finder.delete();
+    return found;
+  }
+
+  // The ways to move an outline without holes by `by`, best first, each made when it is asked for.
+  // What does not close or comes nearer to the outline than that is left out.
+  function* offsets(d, by) {
+    const [outline] = loops(d);
+    const { d: smooth, moved } = smoothed(d);
+    const far = by + Math.sign(by) * moved;
+    const free = loops(smooth)[0]?.curves.some(({ geomType }) => geomType !== 'LINE' && geomType !== 'CIRCLE');
+    const ways = [() => offsetBy(smooth, far), ...(free ? [() => new r.Drawing(movedOutline(readyToMove(loops(smooth)[0]), far))] : [])];
+    for (const way of ways) {
+      try {
+        const made = way();
+        const inner = loops(made);
+        if (made.innerShape && inner.every((loop) => loop.isClosed()) && !comesNearer(inner, outline, Math.abs(by) - TOL)) yield made;
+      } catch {
+        // the next way may still do it
+      }
     }
   }
 
@@ -779,20 +890,21 @@ export function createKernel(r) {
     if (holes.length) { // offset() would make them smaller, but the material around them moves away
       const inner = inwards(new r.Drawing(outer), by);
       const left = inner && cutHoles(inner, holes.map((hole) => {
-        const { d: wider, moved } = smoothed(new r.Drawing(hole));
-        return offsetBy(wider, by + moved);
+        const [wider] = offsets(new r.Drawing(hole), by);
+        if (wider) return wider;
+        const { d: smooth, moved } = smoothed(new r.Drawing(hole));
+        return offsetBy(smooth, by + moved);
       }));
       return left?.innerShape ? left : null;
     }
-    const { d: smooth, moved } = smoothed(d);
-    const sketch = (x) => x.sketchOnPlane('XY');
-    try {
-      const inner = offsetBy(smooth, -by - moved);
-      if (comesNearer(loops(inner), loops(d)[0], by - TOL)) return null;
-      return r.measureVolume(sketch(inner).extrude(1)) > 1e-6 ? inner : null;
-    } catch {
-      return null;
+    for (const inner of offsets(d, -by)) {
+      try {
+        if (r.measureVolume(inner.sketchOnPlane('XY').extrude(1)) > 1e-6) return inner;
+      } catch {
+        // the next way may still do it
+      }
     }
+    return null;
   }
 
   // The strip of width "w" along an outline, starting "inset" inside it.
@@ -3202,6 +3314,24 @@ export function createKernel(r) {
     }
   }
 
+  // The smooth lines that these edges are on, each with those `edges` of it and its whole `length`: OpenCascade
+  // rounds such a line as one, whichever of its edges it is given.
+  function smoothLines(body, list) {
+    const oc = r.getOC();
+    const alone = (e) => ({ edges: [e], length: r.measureLength(e.edge) });
+    const maker = new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
+    try {
+      for (const { edge } of list) maker.Add(1, edge.wrapped);
+      // An edge that cannot be rounded is on line 0, and asking OpenCascade for the length of that breaks it.
+      const { 0: none = [], ...found } = Object.groupBy(list, (e) => maker.Contour(e.edge.wrapped));
+      return [...Object.entries(found).map(([at, edges]) => ({ edges, length: maker.Length(Number(at)) })), ...none.map(alone)];
+    } catch {
+      return list.map(alone);
+    } finally {
+      maker.delete();
+    }
+  }
+
   // Describes edges so that two with the same words take a rounding of `rad` alike: the edge, how its faces stand
   // on it, and what else of those faces is near enough to be in the way. Where on the body it is and which way it
   // is turned make no difference. `near` gives the edges that are in the way.
@@ -3360,14 +3490,35 @@ export function createKernel(r) {
       const quick = quickBox(piece);
       return within(quick, known) || within(quick, box()) || within(boxOf(piece), box());
     });
+    // Whether rounding these edges took off or added more than it can: a few times what it does along straight ones
+    // that meet as squarely, and some for each corner. A smooth line is rounded all along, also past the edges picked.
+    const corners = 10 * rad ** 3 * edges.length;
+    const along = once(() => {
+      const turn = Math.max(...edges.flatMap(({ faces, pts }) => pts.map((p) => (
+        Math.acos(Math.max(-1, Math.min(1, dot(...faces.map((face) => unit(face.normalAt(p).toTuple())))))
+      )))));
+      const long = smoothLines(body, edges).reduce((sum, { length }) => sum + length, 0);
+      return 4 * rad ** 2 * (Math.tan(turn / 2) - turn / 2) * long;
+    });
+    const eats = (v) => {
+      const gone = Math.abs(v - volume);
+      if (gone <= corners) return false; // each normal takes memory that is not free again until the build is over
+      try {
+        return gone > along() + corners;
+      } catch {
+        return false; // the normals cannot be read everywhere
+      }
+    };
     const ok = (s) => {
       const v = volumeOf(s);
       if (!(v > 0 && Math.abs(v - volume) < volume * 0.9)) return false;
+      if (whole && how === 'fillet' && eats(v)) return false;
+      if (whole && !sound(s)) return false; // far quicker to tell than the exact box of a broken face
       const { faces } = s;
       // A face that the body had already needs no look, nor do its edges. On a detailed body those are nearly all.
       const fresh = leftOut(faces, before);
-      if (!faces.length || !inside(ownersOf(fresh).owners.map(({ edge }) => edge)) || !inside(fresh)) return false;
-      return !whole || sound(s);
+      if (!faces.length || !inside(ownersOf(fresh).owners.map(({ edge }) => edge))) return false;
+      return inside(fresh);
     };
     if (whole) {
       try {
@@ -3679,19 +3830,22 @@ export function createKernel(r) {
   }
 
   // Fillets the edges that take it on their own, all at once, by the largest of the same radii
-  // for which those are at least half of the edges. Gives null when there is none.
+  // for which those are at least half of the edges. Gives null when there is none. All of them
+  // together did not go, so neither does a single smooth line.
   function filletSome(body, asked, { edges, skip }, num) {
     const spared = skip(body);
     const all = pickEdges(body, edgeInfo(body), edges, num).filter((e) => !spared(e.edge));
+    const lines = smoothLines(body, all);
+    if (lines.length < 2) return null;
     for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
       const only = (list) => blend(body, { type: 'fillet', r: used, skip: (e) => !list.some((x) => x.edge.isSame(e)) }, num, () => {}, true);
-      const takers = all.filter((e) => {
+      const takers = lines.filter((line) => {
         try {
-          return only([e]);
+          return only(line.edges);
         } catch {
           return false;
         }
-      });
+      }).flatMap((line) => line.edges);
       if (!takers.length || takers.length * 2 < all.length) continue;
       try {
         return { solid: only(takers), used, from: body, some: true, less: `only ${takers.length} of ${all.length} edges could be rounded, by ${+used.toFixed(3)} mm` };

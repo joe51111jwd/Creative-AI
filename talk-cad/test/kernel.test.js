@@ -1575,6 +1575,45 @@ test('a body whose corner radius is no larger than its wall can have rounded edg
   near(thick.volume, kernel.build(part([solid])).volume);
 });
 
+// Outlines with curves whose sharp corners are rounded by `rad`.
+const tipped = {
+  heart: (rad) => ({ kind: 'path', start: [0, -35, rad], to: [{ curve: [[35, 0], [34, 22], [18, 30], [0, 18]] }, { curve: [[-18, 30], [-34, 22], [-35, 0], [0, -35]] }] }),
+  'heart drawn clockwise': (rad) => ({ kind: 'path', start: [0, -35, rad], to: [{ curve: [[-35, 0], [-34, 22], [-18, 30], [0, 18]] }, { curve: [[18, 30], [34, 22], [35, 0], [0, -35]] }] }),
+  leaf: (rad) => ({ kind: 'path', start: [-30, 0, rad], to: [{ curve: [[0, 14], [30, 0, rad]] }, { curve: [[0, -14], [-30, 0]] }] }),
+  'half round': (rad) => ({ kind: 'path', start: [0, -20, rad], to: [{ curve: [[25, -12], [30, 5], [0, 20, rad]] }] }),
+};
+const curved = (shape, more) => kernel.build(part([{ id: 'b', type: 'extrude', depth: 25, shape, ...more }]));
+
+test('a curved outline whose corner radius is no larger than its wall is hollow, with sharp corners inside', () => {
+  const hollow = { t: 2, open: ['+Z'] };
+  for (const [name, shape] of Object.entries(tipped)) {
+    const spaces = [0, 1, 2].map((rad) => {
+      const [solid, out] = [curved(shape(rad)), curved(shape(rad), { hollow })];
+      assert.deepEqual(out.problems, [], `${name}, radius ${rad}`);
+      return solid.volume - out.volume;
+    });
+    for (const space of spaces.slice(1)) near(space, spaces[0], 2e-4); // the space inside does not depend on the radius
+  }
+  for (const rad of [1, 2, 5]) near(curved(tipped.heart(rad), { hollow }).volume, 16750, 3e-3);
+  const thick = curved(tipped.leaf(2), { hollow: { t: 15, open: ['+Z'] } });
+  assert.deepEqual(thick.problems.map((p) => p.text), ['it was left solid: the shape is not possible with these sizes']);
+});
+
+test('a heart with a small tip is hollow with a rounded bottom too, without trying the same rounding over and over', (t) => {
+  const { mock } = t.mock.method(_3DShape.prototype, 'fillet');
+  const out = curved(tipped.heart(2), { hollow: { t: 2, open: ['+Z'] }, round: { r: 3, edges: { face: '-Z' } } });
+  assert.ok(out.volume > 16200 && out.volume < 16800, `got ${out.volume}`);
+  assert.ok(!out.problems.some((p) => p.text.includes('left solid')));
+  assert.ok(mock.callCount() <= 6, `${mock.callCount()} tries`);
+});
+
+test('a rounding that takes a piece off the body is not used', () => {
+  const [sharp, soft] = [undefined, { r: 2, edges: { face: '-Z' } }].map((round) => curved(tipped.heart(1), { round }).volume);
+  assert.ok(sharp - soft > 0 && sharp - soft < 400, `${sharp - soft} mm3 went`); // OpenCascade takes off 2800
+  const out = curved(tipped.heart(1), { hollow: { t: 2, open: ['+Z'] }, round: { r: 3, edges: { face: '-Z' } } });
+  assert.ok(out.volume > 16200 && out.volume < 16800, `got ${out.volume}`);
+});
+
 test('hollow goes before rot', () => {
   const out = kernel.build(part([block(40, 30, 20, { hollow: { t: 2, open: ['+Z'] }, rot: { axis: 'X', deg: 180 } }), { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 0], d: 6 }]));
   clean(out);

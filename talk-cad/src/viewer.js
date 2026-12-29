@@ -30,7 +30,7 @@ export function createViewer({ canvas, ruler, labels }) {
   const body = new T.Mesh(new T.BufferGeometry(), steels[0]);
   const edges = new T.LineSegments(new T.BufferGeometry(), ink);
   const frame = new T.LineSegments(new T.BufferGeometry(), chalk);
-  // Cut open, the front half is left out and the back of each face shows in one flat colour.
+  // Cut open, the half nearest to the eye is left out and the back of each face shows in one flat colour.
   const half = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const lining = new T.Mesh(body.geometry, new T.MeshBasicMaterial({ color: '#e0a458', side: T.BackSide, clippingPlanes: [half], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   renderer.localClippingEnabled = true;
@@ -87,8 +87,11 @@ export function createViewer({ canvas, ruler, labels }) {
       controls.target.lerpVectors(glide.from.target, glide.to.target, e);
       camera.zoom = glide.from.zoom + (glide.to.zoom - glide.from.zoom) * e;
       camera.updateProjectionMatrix();
-      if (k === 1) glide = null;
       controls.update();
+      if (k === 1) {
+        glide = null;
+        faceCut();
+      }
       draw();
     }
     for (const g of ghosts) {
@@ -139,6 +142,7 @@ export function createViewer({ canvas, ruler, labels }) {
   });
   controls.addEventListener('end', () => {
     dragging = false;
+    faceCut();
     if (moved && box) hold();
   });
 
@@ -172,6 +176,7 @@ export function createViewer({ canvas, ruler, labels }) {
       camera.zoom = zoom;
       camera.updateProjectionMatrix();
       controls.update();
+      faceCut();
     } else {
       glide = { t0: performance.now(), ms: GLIDE, from: { pos: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }, to };
     }
@@ -191,13 +196,24 @@ export function createViewer({ canvas, ruler, labels }) {
   function setInside(on) {
     inside = on;
     for (const material of [...steels, ink]) material.clippingPlanes = on ? [half] : null;
+    faceCut();
+  }
+
+  // Turns the cut to the side the eye looks from, or is turning to. Called once a turn or
+  // a drag is over and not during it, so that the cut does not flicker.
+  function faceCut() {
+    const { pos, target } = glide?.to ?? { pos: camera.position, target: controls.target };
+    const eye = pos.clone().sub(target).toArray();
+    const sizes = eye.map(Math.abs);
+    const axis = sizes.indexOf(Math.max(...sizes));
+    half.normal.set(0, 0, 0).setComponent(axis, -Math.sign(eye[axis]) || 1);
     placeCut();
     draw();
   }
 
   function placeCut() {
     lining.visible = inside && Boolean(box) && !(apart || spread > 0);
-    if (box) half.constant = -(box[0][1] + box[1][1]) / 2;
+    if (box) half.constant = -half.normal.dot(new T.Vector3(...box[0]).add(new T.Vector3(...box[1]))) / 2;
   }
 
   // The part of a geometry from `from` on, which shares its points with the whole.

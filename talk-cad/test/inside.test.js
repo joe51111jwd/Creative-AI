@@ -27,17 +27,23 @@ async function picture() {
   }
   throw new Error('the view never came to rest');
 }
-const differing = (a, b) => bench.page.evaluate(async (pictures) => {
-  const [p, q] = await Promise.all(pictures.map(async (data) => {
-    const map = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-    const g = new OffscreenCanvas(map.width, map.height).getContext('2d');
-    g.drawImage(map, 0, 0);
-    return g.getImageData(0, 0, map.width, map.height).data;
-  }));
+const pixels = (...pictures) => bench.page.evaluateHandle((pictures) => Promise.all(pictures.map(async (data) => {
+  const map = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+  const g = new OffscreenCanvas(map.width, map.height).getContext('2d');
+  g.drawImage(map, 0, 0);
+  return g.getImageData(0, 0, map.width, map.height).data;
+})), pictures);
+const differing = async (a, b) => (await pixels(a, b)).evaluate(([p, q]) => {
   let n = 0;
   for (let i = 0; i < p.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(p[i + k] - q[i + k]) > 30)) n++;
   return n;
-}, [a, b]);
+});
+// How much of a picture has the orange of the cut.
+const orange = async (a) => (await pixels(a)).evaluate(([p]) => {
+  let n = 0;
+  for (let i = 0; i < p.length; i += 4) if (p[i] > 180 && p[i] - p[i + 1] > 30 && p[i + 1] - p[i + 2] > 40) n++;
+  return n;
+});
 
 test('"show me the inside" shows the rod in a closed box, and "close the cut" hides it again', async () => {
   bench.answers = [[{ say: 'A closed box.' }, ...BOX.map((feature) => ({ feature }))]];
@@ -65,6 +71,43 @@ test('"show me the inside" shows the rod in a closed box, and "close the cut" hi
   await pressed(false);
   assert.ok(await differing(closed, await picture()) < 20, 'closed as before');
   assert.equal(bench.asked.filter((a) => /NEW words/.test(a.prompt)).length, from, 'none of it went to Claude');
+});
+
+test('the half nearest to the eye is cut away, from whichever side it is seen', async () => {
+  const turn = (view) => bench.page.click(`[data-view="${view}"]`);
+  const inside = async (on) => {
+    await bench.page.click('#inside');
+    await pressed(on);
+  };
+  for (const view of ['back', 'left', 'top', 'front']) {
+    await turn(view);
+    const closed = await picture();
+    await inside(true);
+    const [before, after] = [await orange(closed), await orange(await picture())];
+    assert.ok(after - before > 500, `${view}: the cut shows (${before} to ${after})`);
+    await inside(false);
+    assert.ok(await differing(closed, await picture()) < 20, `${view}: closed as before`);
+  }
+
+  await turn('iso');
+  const none = await orange(await picture());
+  await inside(true);
+  const corner = await picture();
+  await turn('back');
+  assert.ok(await orange(await picture()) - none > 500, 'the cut follows a turn');
+
+  const { x, y, width, height } = await bench.page.locator('#pane canvas').first().boundingBox();
+  const [midX, midY] = [x + width / 2, y + height / 2];
+  await bench.page.mouse.move(midX - height / 4, midY);
+  await bench.page.mouse.down();
+  await bench.page.mouse.move(midX + height / 4, midY, { steps: 8 }); // half way round
+  assert.ok(await orange(await picture()) - none < 100, 'the cut stays where it is during a drag');
+  await bench.page.mouse.up();
+  assert.ok(await orange(await picture()) - none > 500, 'and follows when the drag ends');
+
+  await turn('iso');
+  assert.ok(await differing(corner, await picture()) < 20, 'the corner view is as it was');
+  await inside(false);
 });
 
 test('the button and the other phrases do the same, and a new part is closed', async () => {

@@ -53,7 +53,8 @@ test('each group has its own light shade, and keeps it when another comes or goe
   for (const colour of got.three) assert.ok(colour[3] === 255 && Math.max(...colour.slice(0, 3)) > 150, `light: ${colour}`);
   assert.deepEqual(got.again, got.two, 'and when it goes');
   assert.deepEqual([got.plain[0], got.plain[2]], [grey, grey], 'one grey for a mesh that names no groups');
-  assert.deepEqual([got.cut[0][3], got.cut[2][3]], [0, 0], 'cut open, the front half of every piece is gone');
+  assert.deepEqual(got.cut[0], got.cut[2], 'cut open, every piece shows the one colour of the cut');
+  for (const whole of [grey, shade]) assert.ok(apart(got.cut[0], whole) > 25, `the colour of the cut: ${got.cut[0]}`);
   assert.deepEqual(got.closed, got.two);
 });
 

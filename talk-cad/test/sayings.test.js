@@ -719,14 +719,14 @@ test('asking for units switches them, or says which there are, unless the words 
   const { runs, commandAfter } = appWith(state);
   for (const words of ['in inches please', 'in inches', 'can I see it in inches', 'use inches']) assert.equal(runs(words), 'units', words);
   assert.equal(commandsWith({ ...state, units: 'in' })('in millimetres'), 'units');
-  for (const words of ['use cm', 'show it in centimetres', 'in centimetres please', 'switch to feet']) assert.equal(runs(words), 'say', words);
+  for (const words of ['use cm', 'show it in centimetres', 'in centimetres please', 'switch to feet']) assert.equal(runs(words), 'sayAloud', words);
   for (const words of ['make it 5 cm', 'make it 5 inches', 'use 5 cm']) assert.equal(runs(words), false, words);
 
   for (const other of [{ asks: 'What is the 5 in?' }, { waiting: [{ who: 'person', text: 'a box 5 by 3', fresh: true }] }]) {
     const unsure = commandsWith({ ...state, ...other });
     for (const words of ['in inches please', 'in centimetres', 'use feet']) assert.equal(unsure(words), false, words);
     assert.equal(unsure('show it in inches'), 'units');
-    assert.equal(unsure('show it in centimetres'), 'say');
+    assert.equal(unsure('show it in centimetres'), 'sayAloud');
   }
 
   for (const words of ['make it 5 by 3, in inches', 'make it 5 wide and use cm']) assert.equal(commandAfter(words), null, words);

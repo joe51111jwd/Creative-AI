@@ -680,7 +680,7 @@ function nameAloud(name) {
 function saveNamed(name) {
   if (!hasSteps(s.part)) return say(NOTHING_YET);
   takeName(name);
-  askWhichFile(`Named it ${s.part.name}. Say which file: STEP, STL, GLB or project.`);
+  askWhichFile(`Named it ${s.part.name}. Say which: STEP, STL, GLB or project.`);
 }
 
 // The longest side, by which the first real size sets the scale of the guesses. Pictures show how big things are
@@ -766,7 +766,8 @@ function settleRuler({ use, names }) {
   if (names.length > 1) {
     const example = use ? `use the ruler for the ${labels[0]}` : `keep my ${labels[0]}`;
     const last = labels.pop();
-    return say(`Say for which size, as in "${example}": ${labels.join(', ')} or ${last}.`);
+    const choices = `${labels.join(', ')} or ${last}.`;
+    return sayAloud(`Say for which size, as in "${example}": ${choices}`, `Say for which size: ${choices}`); // with the example read out, echo() would drop that very answer
   }
   const [name] = names;
   if (!use) {
@@ -783,18 +784,18 @@ function sayKnownSize(name) {
   const p = s.part.params[name];
   const { value, unit } = shownSize(p, s.units);
   const unsure = { guess: s.invented ? ', chosen for you' : ', still a guess', ruler: ', read from the ruler' }[p.source] ?? '';
-  say(`The ${p.label.toLowerCase().replace(/^the /, '')} is ${formatSize(value, unit)}${unsure}.`);
+  sayAloud(`The ${p.label.toLowerCase().replace(/^the /, '')} is ${formatSize(value, unit)}${unsure}.`);
 }
 
 // The answer to "how far does the lid open". While the movement plays, a piece is where it is on screen.
 function sayHowFar(asked) {
   const now = (player && playedValues()[asked.joint.id]) ?? asked.joint.now;
-  say(howFarSaid({ ...asked, joint: { ...asked.joint, now } }, s.part, bareUnit()));
+  sayAloud(howFarSaid({ ...asked, joint: { ...asked.joint, now } }, s.part, bareUnit()));
 }
 
 // The answer to "which sizes are still guesses".
 function sayGuesses() {
-  say(hasSteps(s.part) ? guessesSaid(s.part, s.units, s.invented) : NO_MODEL);
+  sayAloud(hasSteps(s.part) ? guessesSaid(s.part, s.units, s.invented) : NO_MODEL);
 }
 
 // The answer to "how big is it", once a change made just before is built.
@@ -802,8 +803,8 @@ async function sayWholeSize(asked) {
   const about = s;
   await engine.caughtUp();
   if (s !== about) return;
-  if (!report?.box) return say(NO_MODEL);
-  say(wholeSizeSaid(asked, built, report.box, bareUnit(), s.invented));
+  if (!report?.box) return sayAloud(NO_MODEL);
+  sayAloud(wholeSizeSaid(asked, built, report.box, bareUnit(), s.invented));
 }
 
 // The answer to "how big is the lid", measured as it is closed, however far open it stands.
@@ -812,8 +813,8 @@ async function sayPieceSize({ asked, name, group }) {
   await engine.caughtUp();
   const box = await engine.sizeOf(group);
   if (s !== about) return;
-  if (!box) return say(`The ${name} could not be measured.`);
-  say(wholeSizeSaid(asked, built, box, bareUnit(), s.invented, name));
+  if (!box) return sayAloud(`The ${name} could not be measured.`);
+  sayAloud(wholeSizeSaid(asked, built, box, bareUnit(), s.invented, name));
 }
 
 // Claude is told what they took back, or its next look would make the same change again.
@@ -1536,7 +1537,7 @@ const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check
 // Plain words have lost the "again" at their end, and "try that" alone means something else.
 const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
 
-const sayUnitsShown = () => say('I can show sizes in millimetres or inches. You can say sizes in centimetres too.');
+const sayUnitsShown = () => sayAloud('I can show sizes in millimetres or inches. You can say sizes in centimetres too.');
 // "In inches" may answer Claude or belong to a size just said, and "use feet" may answer "feet or a flat base?".
 const UNITS_OR_ANSWER = /^(?:in |(?:use|(?:switch|change) to) feet$)/;
 const meansUnits = (words) => !UNITS_OR_ANSWER.test(words) || (!claudeAsks() && !canCancel());
@@ -3383,6 +3384,12 @@ function say(text) {
   $('said').textContent = text;
 }
 
+// For what they asked, or what the page asks them: with Read aloud on, they may not be looking.
+function sayAloud(text, spoken = text) {
+  say(text);
+  speak(spoken);
+}
+
 // Whether a sentence is still being read, or a question or the way out of a broken step stands on that line.
 function lineTaken() {
   const now = $('said').textContent;
@@ -4304,7 +4311,7 @@ const NOTHING_YET = 'There is nothing to save yet.';
 function askWhichFile(words, piece = null) {
   whichFile = Date.now() + WHICH_FILE;
   whichPiece = piece;
-  say(words);
+  sayAloud(words);
 }
 
 function refuseFile(answer) {

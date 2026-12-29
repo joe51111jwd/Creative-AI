@@ -1,6 +1,6 @@
 // Read aloud beside an open mic: the page must not take its own voice for the person's.
 import assert from 'node:assert/strict';
-import { bench, dimsAre, idle, openPage, speak, test, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, test, until, wait } from './page.js';
 
 // A voice that reads until it is cut off, and reports that a moment later, as browsers do.
 openPage(() => {
@@ -133,6 +133,63 @@ test('"stop reading" cuts the sentence off, and it stays off after a reload', as
   await reload();
   await wait(500);
   await pressed(false);
+});
+
+const ANSWERS = [
+  ['how thick is the wall', 'The wall thickness is 3 mm.'],
+  ['how big is it', 'It is 60 mm long, 40 mm wide and 3 mm high.'],
+  ['how big is the lid', 'The lid is 30 mm long, 20 mm wide and 2 mm high.'],
+  ['use cm', 'I can show sizes in millimetres or inches. You can say sizes in centimetres too.'],
+  ['save it', 'Say which: STEP, STL, GLB or project.'],
+];
+const shows = (words) => until((w) => document.querySelector('#said').textContent === w, words);
+const open = async (part) => {
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: { name: 'Box', named: true, joints: [], notes: [], ...part } })) });
+  await size('Wall thickness').waitFor();
+};
+
+test('with Read aloud off, answers are only shown', async () => {
+  const slab = (id, depth, w, h, more) => ({ id, type: 'extrude', depth, shape: { kind: 'rect', w, h }, ...more });
+  await open({
+    params: { wall: { label: 'Wall thickness', value: 3, unit: 'mm', source: 'said' } },
+    features: [slab('block', 'wall', 60, 40), slab('plate', 2, 30, 20, { group: 'lid' })],
+    joints: [{ id: 'lid_hinge', group: 'lid', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 }],
+  });
+  for (const [words, answer] of ANSWERS) {
+    await type(words);
+    await shows(answer);
+  }
+  assert.deepEqual(await bench.page.evaluate(() => window.voiced), []);
+});
+
+test('with it on, the answers to what they ask are read out', async () => {
+  await type('read aloud');
+  await pressed(true);
+  for (const [words, answer] of ANSWERS) {
+    await type(words);
+    await reads(answer);
+  }
+});
+
+test('an answer that the mic hears back is not taken as theirs', async () => {
+  await bench.page.click('#mic');
+  await until(() => document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
+  await type(ANSWERS[1][0]);
+  await reads(ANSWERS[1][1]);
+  await dropped(ANSWERS[1][1]);
+});
+
+test('asked which size the ruler is right about, they can answer in the words shown', async () => {
+  const param = (label, value, conflict) => ({ label, value, unit: 'mm', source: 'said', conflict: { value: conflict, unit: 'mm' } });
+  await open({
+    params: { wall: param('Wall thickness', 3, 4), width: param('Overall width', 60, 62) },
+    features: [{ id: 'block', type: 'extrude', depth: 'wall', shape: { kind: 'rect', w: 'width', h: 40 } }],
+  });
+  await type('use the ruler');
+  await shows('Say for which size, as in "use the ruler for the wall thickness": wall thickness or overall width.');
+  await reads('Say for which size: wall thickness or overall width.');
+  await speak('use the ruler for the wall thickness');
+  await shows('Wall thickness is 4 mm.');
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

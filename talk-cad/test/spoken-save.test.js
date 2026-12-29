@@ -317,7 +317,7 @@ test('"save it as phone stand" names the part and asks which file, and the answe
   assert.equal(await page.inputValue('#part-name'), 'Block');
   await type('save it as phone stand');
   assert.equal(await page.inputValue('#part-name'), 'Phone stand');
-  await said('Named it Phone stand. Say which file: STEP, STL, GLB or project.');
+  await said('Named it Phone stand. Say which: STEP, STL, GLB or project.');
   const saved = page.waitForEvent('download');
   await type('STL');
   assert.equal((await saved).suggestedFilename(), 'phone-stand.stl');

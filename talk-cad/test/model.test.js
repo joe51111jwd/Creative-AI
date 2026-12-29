@@ -495,6 +495,54 @@ test('a size is changed at once by an amount', () => {
   assert.equal(quickEdit('make the arm length 5 mm longer', two), null, 'two sizes fit');
 });
 
+test('a size is changed at once by a verb such as increase or reduce', () => {
+  const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
+  const p = withParams({ l: size('Length', 100), w: size('Width', 40), t: size('Wall thickness', 3), h: size('Overall height', 20), b: size('Base height', 8), r: size('Arm length', 50), a: size('Tilt angle', 30, 'deg') });
+  const cases = [
+    ['increase the length by 10 mm', 'l', 110],
+    ['Reduce the width by 5 mm.', 'w', 35],
+    ['make the width 5 mm less', 'w', 35],
+    ['make the width 5 mm more', 'w', 45],
+    ['shorten the length by 5 mm', 'l', 95],
+    ['okay, lengthen the arm by 1 cm please', 'r', 60],
+    ['extend the length by ten millimeters', 'l', 110],
+    ['raise the height by 5', 'h', 25],
+    ['lower the height of the base by 2 mm', 'b', 6],
+    ['decrease the wall thickness by half a millimeter', 't', 2.5],
+    ['cut the length by 1 inch', 'l', 74.6],
+    ['increase the tilt angle by 5 degrees', 'a', 35, 'deg'],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) {
+    assert.deepEqual(quickEdit(said, p), { param, value, unit, source: 'guess', label: p.params[param].label }, said);
+  }
+  const newSizes = [
+    ['increase the length to 120 mm', 'l', 120],
+    ['reduce the length to 80', 'l', 80],
+    ['increase the length to 5 inches', 'l', 5, 'in'],
+    ['lower the height to 15 mm', 'h', 15],
+  ];
+  for (const [said, param, value, unit = 'mm'] of newSizes) {
+    assert.deepEqual(quickEdit(said, p), { param, value, unit, source: 'said', label: p.params[param].label }, said);
+  }
+
+  const toClaude = [
+    'reduce the length to 120 mm', 'increase the length to 80 mm', 'increase the length to 100 mm', 'reduce the length to 5 inches', // not in that direction
+    'reduce the width by 50 mm', 'reduce the width by 40 mm', // nothing left
+    'lengthen the width by 5 mm', 'shorten the wall thickness by 1 mm', 'lower the width by 5 mm', 'raise the length to 120 mm', 'increase the length by 5 degrees', 'increase the tilt angle to 40 mm', // does not fit
+    'lower the base by 2 mm', 'raise the base to 10 mm', // may move it
+    'increase the slot by 5 mm', 'cut the wall by 1 mm', 'increase it by 5 mm', // no known size
+    'increase the length by 10 mm?', 'can you increase the length by 10 mm', 'should I reduce the width by 5 mm', "don't increase the length by 10 mm",
+    'reduce the length by half', 'increase the length by 3/8', 'reduce the length by 10 percent',
+    'increase the length by 10 mm at the end', 'increase the length and width by 5 mm', 'increase the length by 10 mm and reduce the width by 5 mm', 'increase the length to 120 mm on the left',
+  ];
+  for (const said of toClaude) assert.equal(quickEdit(said, p), null, said);
+  const two = withParams({ a: size('Arm length', 50), b: size('Arm length', 60) });
+  for (const said of ['increase the arm length by 5 mm', 'lengthen the arm by 5 mm', 'increase the arm length to 70 mm']) assert.equal(quickEdit(said, two), null, 'two sizes fit');
+  const cut = withParams({ d: size('Depth', 10), c: size('Cut depth', 4) });
+  assert.equal(quickEdit('cut depth to 5 mm', cut).param, 'c', 'the name of a size, not a verb');
+  assert.equal(quickEdit('cut depth by 5 mm', cut), null);
+});
+
 test('a guess changed by an amount stays a guess and scales nothing', () => {
   const guess = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   const p = withParams({ l: guess('Length', 160), w: guess('Width', 50) });

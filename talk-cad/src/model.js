@@ -824,44 +824,58 @@ const GENERAL = new Set(['overall', 'total', 'thickness', 'diameter']);
 const DESCRIBES = { thick: 'thickness', wide: 'width', high: 'height', tall: 'height', long: 'length', deep: 'depth', across: 'diameter' };
 
 // The kinds of size that a word for a change fits, and which way it goes. Bigger and smaller fit any size.
-const GROWS = { longer: ['length'], wider: ['width', 'diameter'], higher: ['height'], taller: ['height'], thicker: ['thickness'], deeper: ['depth'], bigger: [], larger: [] };
-const SHRINKS = { shorter: ['length', 'height'], narrower: ['width', 'diameter'], lower: ['height'], thinner: ['thickness'], shallower: ['depth'], smaller: [] };
+const GROWS = { longer: ['length'], wider: ['width', 'diameter'], higher: ['height'], taller: ['height'], thicker: ['thickness'], deeper: ['depth'], bigger: [], larger: [], more: [] };
+const SHRINKS = { shorter: ['length', 'height'], narrower: ['width', 'diameter'], lower: ['height'], thinner: ['thickness'], shallower: ['depth'], smaller: [], less: [] };
 const TOO_LITTLE = { short: SHRINKS.shorter, narrow: SHRINKS.narrower, low: SHRINKS.lower, thin: SHRINKS.thinner, shallow: SHRINKS.shallower, small: [] };
 const TOO_MUCH = { long: GROWS.longer, wide: GROWS.wider, high: GROWS.higher, tall: GROWS.taller, thick: GROWS.thicker, deep: GROWS.deeper, big: [], large: [] };
+const INCREASE = { increase: [], extend: [], raise: GROWS.higher, lengthen: GROWS.longer };
+const REDUCE = { reduce: [], decrease: [], cut: [], lower: SHRINKS.lower, shorten: SHRINKS.shorter };
+const MOVES = new Set(['raise', 'lower']); // "lower the shelf by 5 mm" may move it, so the height must be named
 
-// The sentences that change a size by an amount, which is the # in them.
+// The sentences that change a size by an amount, or to a new size in that direction, which is the # in them.
 const BY_AMOUNT = [
-  [/^(?:make )?(.+?)(?: should be)? # (\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
-  [/^(.+) is # too (\w+)$/, TOO_LITTLE, TOO_MUCH],
-  [/^add # to (.+)$/, { undefined: [] }, {}],
-  [/^take # (?:off|from) (.+)$/, {}, { undefined: [] }],
+  [/^(?:make )?(?<piece>.+?)(?: should be)? # (?<word>\w+)$/, GROWS, SHRINKS], // "make the length 10 mm longer"
+  [/^(?<piece>.+) is # too (?<word>\w+)$/, TOO_LITTLE, TOO_MUCH],
+  [/^add # to (?<piece>.+)$/, { undefined: [] }, {}],
+  [/^take # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
+  [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, REDUCE], // "reduce the width by 5 mm", "reduce the width to 40 mm"
 ];
 
 // "Make the wall 1 mm thinner" as the new size, when it names exactly one known size that the word fits.
-// The source stays: a guess made longer is still a guess.
-function changedBy(text, w, { value, unit, from, to }, part, fallbackUnit) {
+// The source stays: a guess made longer is still a guess. "Reduce the width to 40 mm" says the size itself.
+function changedBy(text, w, size, part, fallbackUnit) {
+  const { value, unit, from, to } = size;
   if (text.includes('?')) return null;
   const said = [...w.slice(0, from), '#', ...w.slice(to)].join(' ')
     .replace(/^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/, '').replace(/(?: (?:please|now))+$/, '');
   for (const [pattern, up, down] of BY_AMOUNT) {
-    const [, piece, word] = pattern.exec(said) ?? [];
+    const { piece, word, verb, how } = pattern.exec(said)?.groups ?? {};
     const kinds = piece && (Object.hasOwn(up, word) ? up[word] : Object.hasOwn(down, word) ? down[word] : null);
     if (!kinds) continue;
     const named = piece.split(' ').filter((t) => !['the', 'of'].includes(t));
-    if (!named.length) return null;
-    const fits = Object.entries(part.params)
-      .map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))])
+    if (!named.length || (MOVES.has(verb) && !kinds.some((k) => named.includes(k)))) return null;
+    const labels = Object.entries(part.params).map(([name, p]) => [name, p, words(p.label).filter((t) => !FILLER.has(t))]);
+    // "Cut depth to 5 mm" may name the size "Cut depth".
+    if (verb && labels.some(([, , label]) => label.includes(verb))) return null;
+    const fits = labels
       .filter(([, , label]) => (!kinds.length || kinds.some((k) => label.includes(k))) && named.every((t) => label.includes(t)));
     const full = fits.filter(([, , label]) => label.every((t) => named.includes(t)));
     const near = full.length ? full : fits.filter(([, , label]) => label.every((t) => named.includes(t) || t === 'overall' || t === 'total' || kinds.includes(t)));
     if (near.length !== 1) return null;
     const [name, p] = near[0];
+    const grows = Object.hasOwn(up, word);
+    if (how === 'to') {
+      const line = saidLine(name, size, w, part, fallbackUnit);
+      if (!line || !(p.value > 0)) return null;
+      const [now, next] = [toBase(p.value, p.unit), toBase(line.value, line.unit)];
+      return (grows ? next > now : next < now) ? line : null;
+    }
     const isLength = Object.hasOwn(MM, p.unit);
     if (unit && (isLength ? !Object.hasOwn(MM, unit) : unit !== p.unit)) return null;
     // The present size does not tell whether "3/8 longer" is in inches, as it does for a whole size.
     if (isLength && !unit && fallbackUnit === 'mm' && workshopFraction(w.slice(from, to))) return null;
     const amount = isLength ? toBase(value, unit ?? fallbackUnit) / MM[p.unit] : value;
-    const now = +(p.value + (Object.hasOwn(up, word) ? amount : -amount)).toFixed(6);
+    const now = +(p.value + (grows ? amount : -amount)).toFixed(6);
     return p.value > 0 && now > 0 ? { param: name, value: now, unit: p.unit, source: p.source, label: p.label } : null;
   }
   return null;

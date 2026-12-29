@@ -14,6 +14,8 @@ const WORDS = {
 export const SIDE_NAMES = {
   front: 'The front', back: 'The back', left: 'The left side', right: 'The right side', top: 'The top', bottom: 'The bottom', edge: 'The side profile',
 };
+// The sides the model has too. A side profile can be any of them.
+export const FACES = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 
 const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').trim();
 const THE = '(?:the|our|my|its|your)';

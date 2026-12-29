@@ -1,4 +1,4 @@
-// A side they named while showing it: its picture goes along when they talk about it again.
+// A side they named while showing it, or that Claude saw in a picture: that picture goes along when they talk about it again.
 import assert from 'node:assert/strict';
 import { bench, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
@@ -18,6 +18,9 @@ async function turnTo(side) {
   await bench.page.evaluate((n) => (window.side = n), side);
   await wait(600); // until the video shows it
 }
+
+const seen = (side) => ({ seen: [{ picture: 1, side, open: false, pieces: ['body'], sure: true }] });
+const earlier = (side) => `${side}, as they showed it earlier.`;
 
 let front;
 test('the front is shown and named', async () => {
@@ -57,4 +60,56 @@ test('a new part forgets it', async () => {
   bench.answers = [block];
   await sentWith('It is another block');
   assert.ok(!(await sentWith('the front should be flatter')).prompt.includes(LABEL));
+});
+
+test('a side only seen in a picture goes along too', async () => {
+  await bench.page.click('#new');
+  await turnTo(1);
+  bench.answers = [[...block, seen('front')]];
+  await sentWith('It is a steel block');
+  await turnTo(2);
+  const { prompt } = await sentWith('the front is too flat');
+  assert.ok(prompt.includes(LABEL));
+  assert.ok(!prompt.includes('They said this is'), 'they never named it');
+});
+
+test('a name they say wins over what Claude saw', async () => {
+  await turnTo(1);
+  bench.answers = [[{ say: 'Noted.' }, seen('front')]];
+  await sentWith('This is the back');
+  await turnTo(2);
+  assert.ok(!(await sentWith('the front should be softer')).prompt.includes(LABEL));
+  assert.ok((await sentWith('the back should be softer')).prompt.includes(`${earlier('The back')} They said this is the back.`));
+});
+
+test('a check gets that picture under their name, not the one Claude gave it', async () => {
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'It matches.' }]];
+  await bench.page.click('#compare');
+  for (let i = 0; i < 100 && bench.asked.length === from; i++) await wait(50);
+  await idle();
+  const { prompt } = bench.asked[from];
+  assert.match(prompt, /seen as the back, closed\..* They said this is the back\./);
+  assert.ok(!prompt.includes('seen as the front'));
+});
+
+test('undoing "New part" brings it back, also after a redo', async () => {
+  const steps = (count) => until((n) => document.querySelectorAll('#steps li').length === n, count);
+  const press = async (button, count) => {
+    await bench.page.click(button);
+    await steps(count);
+  };
+  await press('#new', 0);
+  await press('#undo', 1);
+  await press('#redo', 0);
+  assert.ok(!(await sentWith('the back should be wider')).prompt.includes(earlier('The back')));
+  await press('#undo', 1);
+  assert.ok((await sentWith('the back should be longer')).prompt.includes(`${earlier('The back')} They said this is the back.`));
+});
+
+test('undo to an empty part forgets it', async () => {
+  await speak('undo');
+  await until(() => !document.querySelectorAll('#steps li').length);
+  assert.ok(!(await sentWith('the back should be thinner')).prompt.includes(earlier('The back')));
+  assert.deepEqual(bench.errors, []);
 });

@@ -12,7 +12,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
-import { SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
+import { FACES, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,7 +31,7 @@ const JOIN = 5000; // how soon the next phrase must be heard to finish the one b
 const GLIMPSE = 300; // longest that words without a camera wait for the model's own picture
 const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
-const SIDE_PICTURES = 3; // kept of each named side, as the newest may turn out not to show the part
+const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Shine a light on it, or hold it closer to a lamp.';
 const STRIP = 6; // newest kept pictures shown under the camera
@@ -100,7 +100,8 @@ let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
 let adding = 0; // photos still being opened, which are asked about together
-let shown = new Map(); // the last pictures of each side they named while showing it
+let shown = new Map(); // the last pictures of each side, and whether they named it or Claude did
+let named = []; // what each picture they named a side for looks like, with that side
 // steps: how many answers have changed since the last comparison; changed: whether a size or a step has at all
 const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0, steps: 0, changed: false, sideFirst: false });
 let auto = noLooks();
@@ -319,6 +320,7 @@ function step(from, to, tell) {
   setAsk('');
   if (cleared && s.part === cleared.part) bringBack(before);
   else if (cleared && s.part === cleared.blank) clearAgain(before, ask);
+  else if (!s.part.features.length) forgetSides();
   rebuild();
   draw();
   if (owed) sawSomething();
@@ -359,15 +361,16 @@ function bringBack(blank) {
   Object.assign(cleared, { blank, since: s.talk });
   Object.assign(s, { talk: [...talk, ...s.talk], asks: [...asks, ...s.asks].slice(-ASKS), filed });
   shown = new Map([...shown, ...cleared.shown]);
+  named = [...named, ...cleared.named];
   setAsk(ask.text, ask.params);
 }
 
 // And its redo, which leaves only what was said after it.
 function clearAgain(part, ask) {
   const { since } = cleared;
-  cleared = { part, talk: s.talk.filter((t) => !since.includes(t)), asks: s.asks, ask, filed: s.filed, shown };
+  cleared = { part, talk: s.talk.filter((t) => !since.includes(t)), asks: s.asks, ask, filed: s.filed, shown, named };
   Object.assign(s, { talk: since, asks: [], filed: false });
-  shown = new Map();
+  forgetSides();
 }
 
 function newPart() {
@@ -378,13 +381,13 @@ function newPart() {
   else if (s.part.features.length || Object.keys(s.part.params).length) {
     const part = clone(s.part);
     remember(part);
-    cleared = { part, talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, shown };
+    cleared = { part, talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, shown, named };
   }
   s = { ...fresh(), units };
   good.clear();
   shots = [];
   lately = [];
-  shown = new Map();
+  forgetSides();
   owed = null;
   auto = noLooks();
   camera.forget();
@@ -479,7 +482,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
   const side = sideShown(text);
   const now = side && camera.live ? camera.grab() : null;
-  if (now) rememberSide(side, now);
+  if (now) nameSide(side, now);
   // A plain change to one known size happens on the spot, without waiting for Claude.
   const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
@@ -542,6 +545,36 @@ const newPhotos = () => camera.views.filter((v) => v.added && !v.sent);
 // each photo was picked by hand, so one that looks much like another still goes itself.
 const shows = (shot, side) => shot === side || ((camera.stream || !side.added || side.sent) && camera.same(shot, side));
 
+const samePicture = (a, b) => camera.same(a, b) && camera.same(b, a);
+// The side they said a picture shows. It wins over what Claude sees in it.
+const saidSide = (shot) => (camera.shows(shot) ? named.findLast((n) => samePicture(n, shot))?.side : undefined);
+
+function rememberSide(side, shot, said) {
+  const old = shown.get(side) ?? [];
+  if (old.some((o) => o.shot === shot)) return;
+  // By age, as an answer that words overtook can come after one about a newer picture.
+  const same = [...old.filter((o) => o.said === said), { shot, said }].sort((a, b) => a.shot.id - b.shot.id).slice(-SIDE_PICTURES);
+  shown.set(side, [...old.filter((o) => o.said !== said), ...same]);
+}
+
+async function nameSide(side, picture) {
+  const sides = shown; // a new part starts with none
+  const shot = await picture.catch(() => null);
+  if (!shot || sides !== shown || !camera.shows(shot)) return;
+  if (FACES.includes(side)) {
+    named.push({ sig: shot.sig, at: shot.at, side });
+    for (const v of new Set([shot, ...camera.views.filter((o) => samePicture(shot, o))])) v.seen = { pieces: [], ...v.seen, side, sure: true, said: true };
+    for (const [other, old] of shown) if (other !== side) shown.set(other, old.filter((o) => o.said || !samePicture(o.shot, shot)));
+  }
+  rememberSide(side, shot, true);
+}
+
+function forgetSides() {
+  shown = new Map();
+  named = [];
+  for (const v of camera.views) delete v.seen;
+}
+
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. Once a few sides are in and nothing new comes, it
 // waits for a quiet moment and checks the shape against all of them, one time per part.
@@ -571,12 +604,6 @@ function sawSomething() {
   }, owed || due ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
 
-async function rememberSide(side, picture) {
-  const sides = shown; // a new part starts with none
-  const shot = await picture.catch(() => null);
-  if (shot && camera.shows(shot)) sides.set(side, [...(sides.get(side) ?? []), shot].slice(-SIDE_PICTURES));
-}
-
 // A sentence whose picture is known not to show the part gets the last one before it that does.
 async function withPart(taken) {
   const lost = taken.filter((p) => p.main && p.shot && !camera.shows(p.shot));
@@ -604,17 +631,20 @@ function takenAfter(side) {
   const before = !side.added && camera.views.findLast((v) => !v.added && v.kept < side.kept);
   return before ? ` Taken ${seconds(before, side)} s after the side kept before it.` : '';
 }
-const seenAs = ({ side, open, sure }) => `seen as the ${side}, ${open ? 'open' : 'closed'}${sure ? '' : ', but not sure'}`;
+const seenAs = ({ side, open, sure }) => `seen as the ${side}${open === undefined ? '' : open ? ', open' : ', closed'}${sure ? '' : ', but not sure'}`;
 
 async function pictures(task, said) {
   const out = [];
   const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
-  const add = (shot, text) => {
+  const add = (shot, text, side = shot && saidSide(shot)) => {
     if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
-    return out.push({ shot, blob: shot.blob, text });
+    return out.push({ shot, blob: shot.blob, text: side ? `${text} They said this is ${SIDE_NAMES[side].toLowerCase()}.` : text });
   };
-  const addTaken = ({ shot, text, instead }) => {
-    if (add(shot, text) || !shot) return;
+  // Words that name the side are quoted with their own picture already.
+  const sideOf = ({ shot, quote }) => (shot && !(quote && sideShown(quote)) ? saidSide(shot) : null);
+  const addTaken = (p) => {
+    const { shot, text, instead } = p;
+    if (add(shot, text, sideOf(p)) || !shot) return;
     // One picture standing in for a sentence may belong to another one too: it goes once and says both.
     const twin = out.find((o) => o.shot && shows(o.shot, shot));
     if ((instead || twin.instead) && !twin.text.includes(text)) twin.text += ` ${text}`;
@@ -627,7 +657,7 @@ async function pictures(task, said) {
   const cut = main?.shot?.close && task !== 'rough' && (task === 'words' || !photos.length) && { blob: main.shot.close, text: 'A closer cut of that same picture, where the part is being moved, for small details and for reading a ruler.' };
   if (main?.shot) {
     const side = ['look', 'fill', 'check'].includes(task) && camera.views.find((v) => v.seen && shows(main.shot, v));
-    add(main.shot, side ? `${main.text} This side was ${seenAs(side.seen)}.` : main.text);
+    add(main.shot, side ? `${main.text} This side was ${seenAs(side.seen)}.` : main.text, sideOf(main));
     out[0].instead = main.instead;
     if (cut) out.push(cut);
   }
@@ -641,7 +671,9 @@ async function pictures(task, said) {
   let reminders = 0;
   for (const side of new Set(said.flatMap((t) => sidesMentioned(t.text)))) {
     if (reminders === REMINDERS || out.length >= room) break;
-    if (add(shown.get(side)?.findLast(camera.shows), `${SIDE_NAMES[side]}, as they showed it earlier.`)) reminders++;
+    const known = shown.get(side)?.filter((o) => camera.shows(o.shot)) ?? [];
+    const best = known.findLast((o) => o.said) ?? known.at(-1);
+    if (add(best?.shot, `${SIDE_NAMES[side]}, as they showed it earlier.`, best?.said && side)) reminders++;
   }
   if (enough) return out;
   const quick = task === 'rough' || task === 'words';
@@ -1125,14 +1157,20 @@ function take(given, mine) {
       const shot = mine.pics[picture - 1]?.shot;
       if (!shot) continue;
       const kept = camera.views.filter((v) => shows(shot, v));
-      // A line sent again to settle the side may leave out the boxes; the picture is the same, so they still hold.
-      for (const v of new Set([shot, ...kept])) if (seen.sure || !v.seen?.sure) v.seen = { ...(v.seen?.boxes && { boxes: v.seen.boxes }), ...seen };
+      const said = saidSide(shot);
+      for (const v of new Set([shot, ...kept])) {
+        // A line sent again to settle the side may leave out the boxes; the picture is the same, so they still hold.
+        const known = v.seen?.sure && v.seen.open !== undefined && !seen.sure ? v.seen : { ...(v.seen?.boxes && { boxes: v.seen.boxes }), ...seen };
+        const theirs = v.seen?.said ? v.seen.side : said;
+        v.seen = theirs ? { ...known, side: theirs, sure: true, said: true } : known;
+      }
+      if (seen.sure && !said && FACES.includes(seen.side)) rememberSide(seen.side, shot, false);
       // The camera's own picture is often not kept itself, so the event names the kept side it stands for.
       trace('seen', { picture, view: (kept.includes(shot) ? shot : kept[0])?.id ?? null, ...seen }, mine.event);
       if (!seen.sure) continue;
-      rec?.seen(seen.side, mine.event);
+      rec?.seen(said ?? seen.side, mine.event);
       // By the time an older picture is answered they may be holding the part another way.
-      if (shot === latest || shows(shot, latest)) turnTo(seen.side);
+      if (shot === latest || shows(shot, latest)) turnTo(said ?? seen.side);
     }
   }
   if (res.kind === 'stop') {
@@ -1453,7 +1491,7 @@ function lookAgain() {
   auto = { ...noLooks(), changed: auto.changed };
   shots = [];
   lately = [];
-  shown = new Map();
+  forgetSides();
 }
 
 async function startRecording(carryOn) {

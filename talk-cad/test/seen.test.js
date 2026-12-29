@@ -110,9 +110,12 @@ test('an older picture ticks its side but leaves the view, and an unsure one doe
   assert.ok(await bench.page.evaluate(facesBack));
 });
 
-test('a side a picture ticked is not counted again when they name it', async () => {
+test('a side a picture ticked is not counted again when they name it, and their name wins', async () => {
+  const count = of('seen').length;
+  bench.answers = [[{ say: 'I see the right.' }, { seen: [{ ...front, side: 'right' }] }]];
   await speak('This is the left side');
   await until(() => ![...document.querySelectorAll('.dim')][1].hidden); // the view does turn
+  await written('seen', count + 1);
   await idle();
   assert.equal(await bench.page.locator('[data-side=left]').textContent(), 'Left side, seen');
   assert.deepEqual(sides().map(([side]) => side), ['front', 'back', 'left', 'inside']);

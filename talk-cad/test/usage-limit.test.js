@@ -40,6 +40,24 @@ test('once the limit is over, what they said is answered without a press', async
   await until(() => document.querySelector('#problem').hidden);
 });
 
+test('saying "try again" asks at once, like the button', async () => {
+  bench.down = usedUp();
+  await speak('It has a rib on top.');
+  await bench.page.locator('#retry').waitFor();
+  const sent = requests();
+  await speak('try again');
+  for (let i = 0; i < 20 && requests() === sent; i++) await wait(50); // well within the pause
+  assert.equal(requests(), sent + 1);
+  assert.ok((await text('#problem')).includes(`It is back at ${time}.`));
+  const from = bench.asked.length;
+  bench.down = null;
+  await speak('try again');
+  for (let i = 0; i < 20 && bench.asked.length === from; i++) await wait(50);
+  assert.match(bench.asked[from].prompt, /NEW words:\nIt has a rib on top\./);
+  assert.doesNotMatch(bench.asked[from].prompt.split('NEW words:')[1], /try again/i);
+  await until(() => document.querySelector('#problem').hidden);
+});
+
 test('New part ends the tries', async () => {
   bench.down = usedUp();
   await speak('It has a hole in the middle.');

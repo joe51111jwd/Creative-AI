@@ -89,6 +89,7 @@ const store = {
 let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
 let unkept = ''; // that the browser could not keep the part: it stays on screen until a save works
 let passing = { text: '', retry: false }; // the message that the next sentence clears
+let mayRetry = false; // whether the Try again button was on offer when the sentence being heard came in
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false, invented: false });
@@ -1038,6 +1039,7 @@ function drawSayings() {
     waiting: unanswered().length > 0,
     steps: hasSteps(s.part),
     model: ownModel(),
+    retry: retryOffered(),
     started: s.example || hasSteps(s.part) || Object.keys(s.part.params).length > 0 || s.talk.length > 0,
   };
   $('sayings').firstElementChild.replaceChildren(...sayingsFor(now).map(({ group, examples }) => {
@@ -1122,6 +1124,9 @@ const SAVE_COMMANDS = [
 const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
+// Plain words have lost the "again" at their end, and "try that" alone means something else.
+const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
+
 // These count only as the whole sentence.
 const WHOLE_COMMANDS = [
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
@@ -1144,6 +1149,7 @@ const WHOLE_COMMANDS = [
   [/^(read (it )?aloud|read it to me|turn on read aloud)$/, () => setAloud(true)],
   [/^(stop reading( aloud)?|turn off read aloud)$/, () => setAloud(false)],
   [{ exec: unitsAsked }, viewOnly((unit) => setUnits(unit))],
+  [{ exec: retryAsked }, viewOnly(() => tryAgain()), () => mayRetry], // like the button, it leaves the example only when it asks Claude something
 ];
 
 const stillRecording = () => finishing || say('Still recording. Say "stop and save" to end it.');
@@ -1206,7 +1212,8 @@ function resizesExample(text) {
   return Boolean(wholeFactor(text, s.part) || quickEdits(text, s.part, bareUnit(), s.ask.params));
 }
 
-function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
+function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered() } = {}) {
+  mayRetry = retry; // before anything below hides the button
   why = trace('heard', { text, via }, cause);
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
   // Asking what there is to say, or looking at the example, trying things out on it or changing its size, is no start on a part of their own, and the example can be saved, as from the menu.
@@ -1230,7 +1237,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     command.run(via);
     if (rest === null) return;
     phrase = pictures;
-    return heard(rest, { picture, via, cause });
+    return heard(rest, { picture, via, cause, retry });
   }
   if (recorder?.on && WRONG.test(plain)) rec.mark(why);
   if (!filler) passJudge();
@@ -1241,7 +1248,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const halves = commandAfter(text);
   if (halves && changeNow(halves[0])) {
     phrase = pictures;
-    return heard(halves[1], { picture, via, cause });
+    return heard(halves[1], { picture, via, cause, retry });
   }
   if (filler) {
     // They are still thinking, so the next phrase may yet finish the one before.
@@ -2655,6 +2662,8 @@ function problem(text, retry = false) {
   drawProblem();
 }
 
+const retryOffered = () => !$('problem').hidden && !$('retry').hidden;
+
 function drawProblem() {
   const { text, retry } = passing;
   const lasting = lastingBlock();
@@ -2663,6 +2672,7 @@ function drawProblem() {
   $('problem').hidden = !shown;
   if (line.textContent !== shown) line.textContent = shown; // or it is read aloud again at every sentence
   $('retry').hidden = !(retry || blocked);
+  drawSayings();
 }
 
 function drawOther() {

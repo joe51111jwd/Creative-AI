@@ -15,7 +15,7 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, building = true, whichFile = 0, out = [], inside = false, retry = false }) {
   const called = [];
   const known = {
     ...model, ...sides, part, round, player, why: null, finishing, building, whichFile,
@@ -28,6 +28,8 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     recorder: { on: recording },
     mode,
     lit: () => lit,
+    mayRetry: retry,
+    retryOffered: () => retry,
     bareUnit: () => units,
     unanswered: () => waiting,
     hasSteps: (p) => p.features.length > 0,
@@ -60,7 +62,7 @@ const STATES = [
   { part: partWith([body]), pieces: 1 },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
   { part: partWith([body, lid]), pieces: 2, units: 'in' },
-  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true },
+  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true },
   { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, mode: 'live', waiting: [{ who: 'person', text: 'add a hole', fresh: true }] },
   { part: model.emptyPart(), pieces: 0 },
   { part: model.emptyPart(), pieces: 0, example: true },
@@ -331,4 +333,14 @@ test('the ruler is settled by a whole sentence, only while a size is open', () =
   }
   for (const said of ['use the ruler to see how long it is', 'keep mine and add a hole', 'keep my lid']) assert.equal(commandsWith(STATES[11])(said), false, said);
   assert.deepEqual(having('use the ruler'), [11]);
+});
+
+test('"try again" is listed and counts only while the button is on offer, and only as the whole sentence', () => {
+  assert.deepEqual(having('try again'), [3]);
+  const offered = commandsWith({ ...STATES[0], retry: true });
+  for (const words of ['try again', 'Try that again.', 'please try again', 'Okay, try again please.', 'Retry']) {
+    assert.equal(offered(words), 'tryAgain', words);
+    assert.equal(commandsWith(STATES[0])(words), false, words);
+  }
+  for (const words of ['try', 'try that', 'try a bigger hole again', 'try again with a bigger hole', 'try again and add a hole']) assert.equal(offered(words), false, words);
 });

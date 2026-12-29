@@ -148,7 +148,8 @@ test('pictures alone tick the whole list, and a side profile or holes join it on
 
 test('New part clears the ticks in the row and in the list, and a side can be ticked again', async () => {
   assert.deepEqual(await glance(), ['Front, seen', 'Back, seen', 'Left, seen', 'Right, seen', 'Top, seen', 'Bottom, seen', 'Inside, seen']);
-  assert.ok((await bench.page.locator('.glance').boundingBox()).height <= 32, 'one line');
+  assert.equal(await bench.page.locator('.glance li').evaluateAll((all) => new Set(all.map((li) => li.getBoundingClientRect().top)).size), 1, 'one line');
+  assert.ok(await bench.page.locator('.glance li').evaluateAll((all) => all.every((li) => li.clientHeight < 2 * parseFloat(getComputedStyle(li).lineHeight))), 'no name is broken over two lines');
   assert.equal(await bench.page.locator('.glance :is(button, a, input)').count(), 0);
   await bench.page.click('#new');
   assert.deepEqual(await glance(), ['Front', 'Back', 'Left', 'Right', 'Top', 'Bottom']);

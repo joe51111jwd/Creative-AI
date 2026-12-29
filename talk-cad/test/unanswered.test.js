@@ -10,7 +10,7 @@ const news = (words) => bench.asked.filter((a) => a.prompt.split('NEW words:\n')
 const total = () => bench.asked.length + bench.begun.length + bench.judged.length;
 const type = async (words) => {
   await bench.page.fill('#words', words);
-  await bench.page.click('#type button');
+  await bench.page.press('#words', 'Enter');
 };
 async function sent(words, times) {
   for (let i = 0; i < 100 && news(words) < times; i++) await wait(50);

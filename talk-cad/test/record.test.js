@@ -173,8 +173,8 @@ test('the notes can be read and changed while watching back', async () => {
   assert.deepEqual(await titles(), want);
 
   await page.reload();
-  await until(() => document.querySelector('#name').value === 'Left shelf bracket');
-  assert.equal(await page.inputValue('#notes'), 'Both holes go right through.');
+  await until(() => /^Left shelf bracket /.test(document.querySelector('#title').textContent)); // written after the notes, once the events are read
+  assert.deepEqual([await page.inputValue('#name'), await page.inputValue('#notes')], ['Left shelf bracket', 'Both holes go right through.']);
   assert.deepEqual(await titles(), want);
 });
 

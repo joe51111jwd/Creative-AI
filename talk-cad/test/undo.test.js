@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bench, dimsAre, idle, openPage, size, speak, test, text, until, wait } from './page.js';
+import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until, wait } from './page.js';
 
 openPage();
 const spoken = () => bench.asked.filter((a) => /NEW words/.test(a.prompt));
@@ -529,6 +529,8 @@ test('"undo everything" stops at the start of this part, also in an opened proje
     await told('there is a boss on it', [{ say: 'A boss.' }, cylinder('boss', 10)]);
     await count(have + 2);
   };
+  const before = await steps(); // of the part that is on screen from the test before
+  assert.ok(before > 0);
   await page.click('#new');
   await count(0);
   await twoChanges(0);
@@ -536,7 +538,7 @@ test('"undo everything" stops at the start of this part, also in an opened proje
   await undone('Undo everything', 0, 'Took back the last 2 changes.');
   await undone('Undo everything', 0, 'Nothing to undo.');
   await page.click('#undo'); // one at a time, "New part" itself can still be undone
-  await count(2);
+  await count(before);
   for (const left of [0, 1, 2]) {
     await page.click('#redo');
     await count(left);

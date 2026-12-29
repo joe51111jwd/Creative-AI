@@ -7,7 +7,7 @@ import { ballSides } from './egg.js';
 import { unknownFields, wrongFields } from './fields.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
-import { layOut, unknownChars } from './letters.js';
+import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, jointAxis, limitFault, paramsUsed, scopeOf } from './model.js';
 import { driversIn, restOf, roundOf } from './motion.js';
@@ -928,10 +928,10 @@ export function createKernel(r) {
   }
 
   // Letters side by side never overlap, so their loops go into one drawing as they are.
-  const drawLetters = (letters) => new r.Drawing(new r.Blueprints(letters.flatMap(({ outer, inner }) => {
-    const [first, ...rest] = [...outer, ...inner].map((loop) => polyline(loop).innerShape);
-    return inner.length ? [new r.CompoundBlueprint([first, ...rest])] : [first, ...rest];
-  })));
+  const drawLetters = (letters) => new r.Drawing(new r.Blueprints(letters.flatMap(({ outer, inner }) => outer.map((loop) => {
+    const [around, ...holes] = [loop, ...inner.filter(([corner]) => isWithin(corner, loop))].map((l) => polyline(l).innerShape);
+    return holes.length ? new r.CompoundBlueprint([around, ...holes]) : around;
+  }))));
 
   function laidOut(s, num) {
     if (!isGiven(s.text)) throw new TypeError('text needs "text"');

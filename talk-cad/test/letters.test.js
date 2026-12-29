@@ -7,7 +7,7 @@ import { paramsUsed, scaleWhole } from '../src/model.js';
 import { piecesOf } from '../src/pieces.js';
 import { loadKernel } from './load-kernel.js';
 
-const EVERY = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.,/&+#:()';
+const EVERY = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.,/&+#:()!?\'"%@=*_°';
 const kernel = await loadKernel();
 const part = (features, params = {}) => ({ name: 't', params, features, notes: [] });
 const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-3 * Math.max(1, Math.abs(want)), `got ${got}, wanted ${want}`);
@@ -37,6 +37,37 @@ test('every character is drawn with its holes open', () => {
   for (const char of EVERY) near(build(words(char)).volume, inkOf(char));
   assert.deepEqual(['A', 'B', '8', 'C'].map((char) => layOut(char, 10).letters[0].inner.length), [1, 2, 2, 0]);
   assert.deepEqual(unknownChars(`${EVERY} ${EVERY.toLowerCase()}`), []);
+});
+
+test('names and notes with signs are raised and engraved without a warning', () => {
+  for (const text of ["DAD'S", '50%', 'HI!', 'WHY?']) {
+    near(build(plate, words(text)).volume, 80 * 30 * 5 + inkOf(text));
+    near(build(plate, words(text, { op: 'cut', axis: '-Z' })).volume, 80 * 30 * 5 - inkOf(text));
+  }
+  assert.deepEqual(kernel.build(part([plate, words('50% @?', { round: 0.2 })])).problems, []);
+});
+
+test('curly quotes and long dashes are written as the straight signs', () => {
+  assert.equal(build(plate, words('Dad’s')).volume, build(plate, words("Dad's")).volume);
+  assert.deepEqual(layOut('‘A’ “B” 1–2—3', 10), layOut('\'A\' "B" 1-2-3', 10));
+});
+
+test('the loops of a character keep clear of each other', () => {
+  const sides = (loop) => loop.map((a, i) => [a, loop[(i + 1) % loop.length]]);
+  const away = ([x, y], [[ax, ay], [bx, by]]) => {
+    const [dx, dy] = [bx - ax, by - ay];
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  };
+  for (const char of EVERY) {
+    const [{ outer, inner }] = layOut(char, 10).letters;
+    const all = [...outer, ...inner];
+    for (const loop of all) {
+      const others = all.filter((l) => l !== loop).flatMap(sides);
+      const gap = Math.min(...loop.flatMap((corner) => others.map((side) => away(corner, side))));
+      assert.ok(gap > 1, `${char}: ${gap}`);
+    }
+  }
 });
 
 test('text reads the right way round from outside on every face, raised and cut in', () => {
@@ -79,11 +110,11 @@ test('a raised letter can be hollow on every face, with the space inside turned 
 });
 
 test('a character that is not drawn is left out with one warning', () => {
-  const { volume, problems } = kernel.build(part([plate, words('J@M@S!', { at: [[-20, 0, 5], [20, 0, 5]] }, 5)]));
-  assert.deepEqual(problems, [{ id: 'words', level: 'warning', text: '"@", "!" cannot be drawn, so they were left out of the text' }]);
+  const { volume, problems } = kernel.build(part([plate, words('J$M$S~', { at: [[-20, 0, 5], [20, 0, 5]] }, 5)]));
+  assert.deepEqual(problems, [{ id: 'words', level: 'warning', text: '"$", "~" cannot be drawn, so they were left out of the text' }]);
   near(volume, 80 * 30 * 5 + 2 * inkOf('JMS', 5));
   const wrong = (shape) => kernel.build(part([plate, words('', { shape })])).problems.filter((p) => p.level === 'error').map((p) => p.text);
-  assert.deepEqual(wrong({ kind: 'text', text: '@', h: 5 }), ['its "text" has no letters or numbers that can be drawn']);
+  assert.deepEqual(wrong({ kind: 'text', text: '$', h: 5 }), ['its "text" has no letters or numbers that can be drawn']);
   assert.deepEqual(wrong({ kind: 'text', h: 5 }), ['"text" in "shape" is missing']);
   assert.deepEqual(wrong({ kind: 'text', text: 'A' }), ['"h" in "shape" is missing']);
 });

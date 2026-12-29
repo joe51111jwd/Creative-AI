@@ -136,9 +136,11 @@ test('what each picture shows is passed on without broken entries, and changes n
   const good = { picture: 2, side: 'front', open: false, pieces: ['base', 'arm'], sure: true };
   const inside = { picture: 3, side: 'inside', open: true, pieces: [], sure: false };
   assert.deepEqual(applyLine(p, { seen: [good, { ...inside, extra: 1 }] }), { kind: 'seen', pictures: [good, inside] });
-  const broken = [null, 2, 'front', [], {}, { picture: 0 }, { picture: 1.5 }, { picture: '2' }, { side: 'edge' }, { side: undefined }, { open: 'no' }, { pieces: 'base' }, { pieces: [1] }, { sure: undefined }]
+  const broken = [null, 2, 'front', [], {}, { picture: 0 }, { picture: 1.5 }, { picture: '2' }, { side: 'edge' }, { side: undefined }, { open: 'no' }, { pieces: 'base' }, { pieces: [1] }, { sure: 'yes' }, { sure: null }, { sure: 1 }]
     .map((b, i) => (i < 5 ? b : { ...good, ...b }));
   assert.deepEqual(applyLine(p, { seen: [...broken, good] }).pictures, [good]);
+  const { sure, ...unsaid } = good;
+  assert.deepEqual(applyLine(p, { seen: [unsaid, inside] }).pictures, [{ ...good, sure: false }, inside], 'left out is not sure');
   for (const seen of [3, 'front', null, good]) assert.equal(applyLine(p, { seen }).kind, 'ignored');
   assert.deepEqual(p, emptyPart());
 });

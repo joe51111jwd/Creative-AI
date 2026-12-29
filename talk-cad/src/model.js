@@ -270,12 +270,13 @@ export function applyLine(part, line) {
   if (typeof line.stop === 'string') return { kind: 'stop', text: line.stop.slice(0, 400) };
   // Pictures without the part, by number. Nothing in the part changes.
   if (Array.isArray(line.empty)) return { kind: 'empty', numbers: line.empty.filter((n) => Number.isInteger(n) && n > 0) };
-  if (Array.isArray(line.seen)) return { kind: 'seen', pictures: line.seen.filter(isSeen).map(({ picture, side, open, pieces, sure, boxes }) => ({ picture, side, open, pieces, sure, ...goodBoxes(boxes) })) };
+  if (Array.isArray(line.seen)) return { kind: 'seen', pictures: line.seen.filter(isSeen).map(({ picture, side, open, pieces, sure = false, boxes }) => ({ picture, side, open, pieces, sure, ...goodBoxes(boxes) })) };
   return { kind: 'ignored' };
 }
 
+// An entry that leaves out `sure` still names a side, and counts as not sure.
 const isSeen = (p) => Number.isInteger(p?.picture) && p.picture > 0 && SEEN_SIDES.includes(p.side) &&
-  typeof p.open === 'boolean' && typeof p.sure === 'boolean' && Array.isArray(p.pieces) && p.pieces.every((name) => typeof name === 'string');
+  typeof p.open === 'boolean' && ['boolean', 'undefined'].includes(typeof p.sure) && Array.isArray(p.pieces) && p.pieces.every((name) => typeof name === 'string');
 
 // Where pieces are in a picture, as [x, y, w, h] in fractions of it. Broken boxes are left out, and `boxes` itself when none is good.
 function goodBoxes(boxes) {

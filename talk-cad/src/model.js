@@ -137,6 +137,8 @@ export function applyLine(part, line) {
   }
   if (typeof line.say === 'string') return { kind: 'say', text: line.say.slice(0, 400) };
   if (typeof line.stop === 'string') return { kind: 'stop', text: line.stop.slice(0, 400) };
+  // Pictures without the part, by number. Nothing in the part changes.
+  if (Array.isArray(line.empty)) return { kind: 'empty', numbers: line.empty.filter((n) => Number.isInteger(n) && n > 0) };
   return { kind: 'ignored' };
 }
 

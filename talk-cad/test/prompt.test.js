@@ -78,6 +78,12 @@ test('Claude is told to make one body hollow, and to model an inside it was show
   assert.match(steps, /shown the inside of something, model it.*\n?.*A note about it is not enough/);
 });
 
+test('Claude is asked which photos do not show the part, except when it has to be quick', () => {
+  const now = (task) => buildPrompt({ part: emptyPart(), task }).split('---- NOW ----')[1];
+  for (const task of ['fill', 'look', 'check']) assert.match(now(task), /list their numbers in an \{"empty"\} line/, task);
+  for (const task of ['rough', 'words', 'repair']) assert.doesNotMatch(now(task), /"empty"/, task);
+});
+
 test('each length is listed with its fraction of the longest outside length', () => {
   const part = emptyPart();
   applyLine(part, { param: 'length', value: 9, unit: 'cm', source: 'guess' });

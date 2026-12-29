@@ -7,6 +7,7 @@ const SIG_W = 40;
 const SIG_H = 30;
 const MOST_VIEWS = 6;
 const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
+const SAME = 8; // two pictures closer than this show the same scene; a small part held up can add as little as this
 const MOVED = 6; // average change in the window; camera noise stays well below
 
 // Which picture to let go of: the oldest Claude has seen, or else the oldest.
@@ -54,6 +55,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   let facing = 'environment';
   let timer = 0;
   let views = [];
+  let empty = []; // signatures of scenes known to show no part
   let previous = null;
   const change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
   let still = 0;
@@ -79,6 +81,8 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
     return s / a.length;
   };
+
+  const same = (a, b) => differ(a.sig, b.sig) < SAME;
 
   const jpeg = (canvas, q = 0.88) => new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', q));
 
@@ -146,7 +150,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     }
     previous = now;
     // Held steady for half a second, and unlike every side already kept.
-    if (still === 2 && views.every((v) => differ(v.sig, now) > 13)) keep(await grab());
+    if (still === 2 && views.every((v) => differ(v.sig, now) > 13) && empty.every((sig) => differ(sig, now) >= SAME)) keep(await grab());
   }
 
   return {
@@ -190,8 +194,18 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       keep(shot);
       return shot;
     },
-    same: (a, b) => differ(a.sig, b.sig) < 8,
+    same,
+    // The picture shows no part: its side goes, and the same scene is not kept again.
+    drop(shot) {
+      const gone = views.filter((v) => same(v, shot));
+      empty.push(shot.sig, ...gone.map((v) => v.sig));
+      if (!gone.length) return;
+      gone.forEach((v) => URL.revokeObjectURL(v.url));
+      views = views.filter((v) => !gone.includes(v));
+      onViews(views);
+    },
     forget() {
+      empty = [];
       views.forEach((v) => URL.revokeObjectURL(v.url));
       views = [];
       onViews(views);

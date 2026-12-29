@@ -39,7 +39,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `mark` | the person marked a problem. Look at the seconds before it |
 | `request` | Claude was asked, or would have been (`sent: false`). `task` is what for: `rough`, `words`, `fill`, `look`, `check`, `repair`, or `talk` when only recording. `causes` lists every phrase and picture behind it |
 | `overtaken`, `landed` | the person spoke while the pictures were being worked out, so that went on to the side, and later its result began to go in (`lines` is how many were waiting). With `task` `repair`, a repair that had changed nothing yet was dropped |
-| `line` | one line of Claude's answer, and whether it was applied |
+| `line` | one line of Claude's answer, and whether it was applied. `empty` lists the pictures of that request, by number, that do not show the part: those sides were dropped, though their files stay in `views/` |
 | `reply` | the whole answer, with `first_ms` and `ms` |
 | `build` | the CAD engine rebuilt the part: time, volume, size, problems, and the whole part as data |
 | `model` | the model as it stood after a request |

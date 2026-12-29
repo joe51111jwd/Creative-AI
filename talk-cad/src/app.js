@@ -437,6 +437,7 @@ async function pictures(task) {
 // One request. When only recording, everything Claude would have been given is
 // written down exactly as it would have been sent, and goes nowhere.
 async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [] }) {
+  mine.pics = pics; // by number, for the answer to point at
   const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, asks: s.asks, units: bareUnit() };
   const prompt = buildPrompt(input);
   if (recording()) {
@@ -450,7 +451,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   let first = null;
   const gone = () => mine !== turn && mine !== aside;
   const lineIn = lineReader((line) => {
-    if (mine === aside && !line.stop) {
+    if (mine === aside && !line.stop && !line.empty) { // which pictures are empty holds whatever was said since
       mine.held.push(line);
       freeAside();
     } else if (mine === aside || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
@@ -716,6 +717,10 @@ function take(line, mine) {
     s.talk.push({ who: 'claude', text: res.text });
   }
   if (res.kind === 'ask') mine.ask = res;
+  if (res.kind === 'empty') {
+    // The MODEL picture and the closer cuts have no shot, so they are passed over.
+    for (const n of res.numbers) if (mine.pics[n - 1]?.shot) camera.drop(mine.pics[n - 1].shot);
+  }
   if (res.kind === 'stop') {
     if (mine === aside) stopTurn();
     else dropAside();

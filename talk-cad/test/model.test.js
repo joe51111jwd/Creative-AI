@@ -40,6 +40,15 @@ test('an unlabelled source is treated as a guess', () => {
   assert.equal(p.params.w.source, 'guess');
 });
 
+test('pictures without the part are passed on by number, and change nothing', () => {
+  const p = emptyPart();
+  assert.deepEqual(applyLine(p, { empty: [3, 4] }), { kind: 'empty', numbers: [3, 4] });
+  assert.deepEqual(applyLine(p, { empty: [0, -1, 1.5, '2', null, NaN, [3], 5] }).numbers, [5]);
+  assert.deepEqual(applyLine(p, { empty: [] }).numbers, []);
+  for (const empty of [3, '3', null, { 0: 3 }]) assert.equal(applyLine(p, { empty }).kind, 'ignored');
+  assert.deepEqual(p, emptyPart());
+});
+
 test('bad lines are refused without damage', () => {
   const p = emptyPart();
   for (const line of [null, 5, [], {}, { param: 'pi', value: 3 }, { param: 'a b', value: 1 }, { param: 'w', value: 'wide' }, { feature: { id: 'x', type: 'laser' } }, { feature: { type: 'hole' } }, { remove: 'ghost' }, { param: '__proto__', value: 1 }]) {

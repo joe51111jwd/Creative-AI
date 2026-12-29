@@ -159,6 +159,19 @@ test('Claude is told how to read a movement', () => {
   assert.match(TASKS.words(EVERYTHING), /MOVEMENT picture.* send its \{"joint"\} line, after moving its steps into a group/);
 });
 
+test('Claude is told to give a slanted hinge or slide a direction as its axis, and the letters to any other', () => {
+  for (const real of [true, false]) {
+    const prompt = buildPrompt({ part: emptyPart(), real, talk: [{ text: 'a box with a flap on a slanted hinge', fresh: true }] });
+    assert.match(prompt, /clearly stands at an angle to X, Y and Z, and only then, "axis" is a direction \[x,y,z\] of any length: one point on the line minus another, or from the angle they gave/);
+  }
+  assert.match(MOVING, /square to the plane the piece turns in, a direction \[x,y,z\] if that is clearly slanted\./);
+
+  const example = JSON.parse(/from the angle they gave, as (\[.*?\])/.exec(MOVING)[1]);
+  const part = emptyPart();
+  assert.equal(applyLine(part, { joint: { id: 'pivot', group: 'arm', axis: example, at: [0, 0, 0] } }).kind, 'joint');
+  assert.deepEqual(part.joints[0].axis, example);
+});
+
 test('Claude is told to tie pieces that move each other only when a movement goes along', () => {
   const photo = 'The camera as they finished saying "it goes like this".';
   const movement = 'A MOVEMENT picture, for "it goes like this": the frames of one movement in order.';

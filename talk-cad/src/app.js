@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, saysWrong, scaleGuesses, stepsToUndo, stillWanted, toBase, typedSize, workingJoints, withoutStart, wrongKind } from './model.js';
 import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
@@ -372,26 +372,35 @@ function putBack(before, after) {
   line.text = line.undone.length ? tookBackText(line.undone) : `${line.text} ${PUT_BACK}`;
 }
 
-function step(from, to, tell) {
+// Moves up to `times` versions from one list to the other, and returns how many there were.
+function step(from, to, tell, times = 1) {
   loose = [];
-  if (!from.length) return false;
+  const many = Math.min(times, from.length);
+  if (!many) return 0;
   stopTurn();
+  for (let i = 0; i < many; i++) stepOnce(from, to, tell);
+  rebuild();
+  draw();
+  if (owed) sawSomething();
+  save();
+  return many;
+}
+
+function stepOnce(from, to, tell) {
   const before = clone(s.part);
   const { ask } = s;
   to.push(before);
   s.part = from.pop();
+  const { partEnds } = s.part;
+  delete s.part.partEnds;
   good.clear();
   tell(before, s.part);
+  if (partEnds) before.partEnds = true; // the way back crosses the same "New part"
   if (!s.part.features.length) owed = null;
   setAsk('');
   if (cleared && s.part === cleared.part) bringBack(before);
   else if (cleared && s.part === cleared.blank) clearAgain(before, ask);
   else if (!s.part.features.length) forgetSides();
-  rebuild();
-  draw();
-  if (owed) sawSomething();
-  save();
-  return true;
 }
 
 // Their own words that have changed nothing yet: still waiting, or in the request in flight.
@@ -411,13 +420,20 @@ function cancel(words) {
   save();
 }
 
-function undo() {
+// The changes made since the last "New part".
+const changesHere = () => past.length - 1 - past.findLastIndex((p) => p.partEnds);
+
+// Words without an answer yet count as the first step. Infinity is everything, back to the start of this part.
+function undo(steps = 1) {
   const words = unanswered();
-  if (words.length) {
-    cancel(words);
-    return say('Cancelled that.');
-  }
-  say(step(past, future, tookBack) ? 'Took that back.' : 'Nothing to undo.');
+  if (words.length) cancel(words);
+  const cancelled = words.length ? 1 : 0;
+  const done = cancelled + step(past, future, tookBack, steps === Infinity ? changesHere() : steps - cancelled);
+  const changes = done === 1 ? '1 change' : `${done} changes`;
+  if (!done) say('Nothing to undo.');
+  else if (Number.isFinite(steps) && done < steps) say(`Took back ${changes}, there was nothing more to undo.`);
+  else if (done > 1) say(`Took back the last ${changes}.`);
+  else say(cancelled ? 'Cancelled that.' : 'Took that back.');
 }
 const redo = () => say(step(future, past, putBack) ? 'Put it back.' : 'Nothing to redo.');
 
@@ -456,6 +472,10 @@ function newPart() {
     const part = clone(s.part);
     remember(part);
     cleared = { part, talk: s.talk, asks: s.asks, ask: s.ask, filed: s.filed, shown, named };
+  }
+  if (past.length) {
+    past.at(-1).partEnds = true; // "undo everything" stops here
+    stored = []; // it was changed in place
   }
   s = { ...fresh(), units };
   showInside(false);
@@ -543,7 +563,7 @@ const moves = (m) => jointsNamed(m[1], s.part).length > 0;
 
 // What is said, what it does, and when it counts, if not always.
 const COMMANDS = [
-  [/^(undo|undo (it|(that|this)( change)?)|undo the last (one|change|thing|step)|undo what you just did|go back( one( step)?)?|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/, undo],
+  [{ exec: stepsToUndo }, (steps) => undo(steps)],
   [/^(redo|redo (it|that( change)?|the last one)|put (it|that( change)?) back)$/, redo],
   [/^(check it|check the model|compare( it| them)?|compare (it )?(with|to) the part|does (it|that|the model) (match|look right)|is (it|that|the model) right)$/, () => ask('check')],
   [/^(new part|next part|start (over|again)|start a new part)$/, newPart],
@@ -2359,7 +2379,7 @@ $('type').onsubmit = (e) => {
   if (mode === 'playing') endExample();
   heard(text, { via: 'typed' });
 };
-$('undo').onclick = undo;
+$('undo').onclick = () => undo();
 $('redo').onclick = redo;
 $('new').onclick = () => {
   if (mode === 'playing') endExample();

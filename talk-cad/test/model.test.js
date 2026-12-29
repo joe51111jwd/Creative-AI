@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, faults, forgetNotes, formatSize, gotWorse, hasInside, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, readSizes, saysWrong, scaleGuesses, stepsToUndo, stillWanted, typedSize, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -886,6 +886,17 @@ test('a "no" or "wait" before a command is taken off', () => {
     'No': 'no',
   };
   for (const [said, left] of Object.entries(cases)) assert.equal(withoutStart(plainWords(said)), left, said);
+});
+
+test('how many steps a sentence asks to undo is read from the whole of it', () => {
+  const cases = {
+    'Undo': 1, 'Undo that, please.': 1, 'Undo the last one': 1, 'Go back one step': 1, 'Revert that': 1, 'Go back to the previous version.': 1, 'Undo once': 1,
+    'Undo the last two changes': 2, 'Undo the last 2 changes.': 2, 'Can you undo the last three things?': 3, 'Undo twice': 2, 'Undo that twice': 2, 'Undo three times': 3,
+    'Go back two steps': 2, 'Go back 4': 4, 'Undo the last two': 2, 'Take back the last two changes': 2, 'Undo the last twenty-one steps': 21, 'Undo the last two things you did': 2,
+    'Undo everything': Infinity, 'Undo all changes': Infinity, 'Undo all of that': Infinity,
+  };
+  for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToUndo(plainWords(said)), steps, said);
+  for (const said of ['Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
 });
 
 test('a moving piece is found by its joint, its group or the name of the whole part', () => {

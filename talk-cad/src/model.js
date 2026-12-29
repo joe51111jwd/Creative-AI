@@ -933,6 +933,22 @@ export function withoutStart(plain) {
   return plainWords(plain.replace(/^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so) )+/, ''));
 }
 
+const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|(that|this)( change)?)|(undo|revert) the last (one|change|thing|step)|undo what you just did|go back( one( step)?)?|(go back|revert) to the (previous|last) version|revert|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/;
+const UNDO_ALL = /^((undo|revert) (everything|it all|all( of)? (it|that|this)|all( of)?( the| my| your)? changes)|take (everything|it all) back)$/;
+const UNDO_MANY = /^((undo|revert|take back) ((the )?(last|previous) )?#( (changes?|things?|steps?|edits?))?( you( just)? (made|did))?|(undo|revert)( it| that)? # times?|go back # ?(steps?|changes?|versions?|times?)?)$/;
+
+// How many steps a whole sentence in plain words asks to undo: 2 for "undo the last two changes", Infinity for "undo everything".
+// Null for anything else, such as "undo the two holes on the left".
+export function stepsToUndo(plain) {
+  if (UNDO_ONE.test(plain)) return 1;
+  if (UNDO_ALL.test(plain)) return Infinity;
+  const { words: w, sizes } = readSizes(plain.replace(/\btwice$/, 'two times'));
+  if (sizes.length !== 1) return null;
+  const [{ value, unit, from, to }] = sizes;
+  if (unit || !Number.isInteger(value) || value < 1) return null;
+  return UNDO_MANY.test([...w.slice(0, from), '#', ...w.slice(to)].join(' ')) ? value : null;
+}
+
 // Whether a sentence says that something came out wrong: "the top is wrong", "that doesn't look right".
 // "Not right at the edge" and "not the right side" are about a place.
 export function saysWrong(text) {

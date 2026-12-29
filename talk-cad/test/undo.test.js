@@ -244,6 +244,74 @@ test('an undo before the answer only cancels the request, and a second one takes
   await count(0);
 });
 
+const undone = async (words, left, sentence) => {
+  await speak(words);
+  await count(left);
+  await saidIs(sentence);
+};
+
+test('several changes are undone at once, and Redo brings them back one by one', async () => {
+  const { page } = bench;
+  await page.click('#new');
+  await count(0);
+  for (const [i, id] of ['knob', 'peg', 'rod'].entries()) {
+    await told(`there is a ${id} on it`, [{ say: `A ${id}.` }, cylinder(id, i * 10)]);
+    await count(i + 1);
+  }
+  const asked = spoken().length;
+  await undone('Undo the last two changes', 1, 'Took back the last 2 changes.');
+  assert.equal(await page.locator('#steps li').getAttribute('data-step'), 'knob');
+  await page.click('#redo');
+  await count(2);
+  await page.click('#redo');
+  await count(3);
+  assert.equal(await page.locator('#redo').isDisabled(), true);
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+
+  const words = 'Undo the two holes on the left';
+  await told(words, [{ say: `Heard: ${words}.` }]);
+  assert.equal(spoken().length, asked + 1);
+  assert.ok(spoken().at(-1).prompt.includes(`NEW words:\n${words}\n`));
+  await count(3);
+
+  bench.answers = [slowPeg];
+  await speak('there is another peg on it');
+  await undone('Undo twice', 2, 'Took back the last 2 changes.'); // the words without an answer are the first
+});
+
+test('"undo everything" stops at the start of this part, also in an opened project', async () => {
+  const { page } = bench;
+  const twoChanges = async (have) => {
+    await told('there is a rib on it', [{ say: 'A rib.' }, cylinder('rib', 0)]);
+    await told('there is a boss on it', [{ say: 'A boss.' }, cylinder('boss', 10)]);
+    await count(have + 2);
+  };
+  await page.click('#new');
+  await count(0);
+  await twoChanges(0);
+  const asked = spoken().length;
+  await undone('Undo everything', 0, 'Took back the last 2 changes.');
+  await undone('Undo everything', 0, 'Nothing to undo.');
+  await page.click('#undo'); // one at a time, "New part" itself can still be undone
+  await count(2);
+  for (const left of [0, 1, 2]) {
+    await page.click('#redo');
+    await count(left);
+  }
+  await undone('Undo everything', 0, 'Took back the last 2 changes.');
+  await wait(2000);
+  assert.equal(spoken().length, asked);
+
+  const part = { name: 'Box', params: {}, features: [{ id: 'base', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 40, h: 20 } }] };
+  await twoChanges(0);
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await count(1);
+  await twoChanges(1);
+  await undone('Undo everything', 1, 'Took back the last 2 changes.');
+  assert.equal(await page.inputValue('#part-name'), 'Box');
+});
+
 const keptSteps = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-undo')));
 const nameIs = (name) => until((want) => document.querySelector('#part-name').value === want, name);
 const rename = async (name) => {
@@ -280,6 +348,30 @@ test('Undo and Redo still work after a reload, and the saved project holds none 
   const project = JSON.parse(readFileSync(await (await saved).path(), 'utf8'));
   assert.equal(project.part.features.length, 2);
   for (const key of ['past', 'future', 'mark']) assert.ok(!Object.hasOwn(project, key), key);
+});
+
+test('after a reload "undo everything" still stops at "New part", and asking for more than there is takes back what there is', async () => {
+  const { page } = bench;
+  const type = (words) => page.evaluate((said) => {
+    const form = document.querySelector('#type');
+    form.querySelector('input').value = said;
+    form.requestSubmit();
+  }, words);
+  await page.reload();
+  await count(2);
+  await type('Undo everything');
+  await count(0);
+  await saidIs('Took back the last 2 changes.');
+  for (const left of [1, 2]) {
+    await page.click('#redo');
+    await count(left);
+  }
+  const { past } = await keptSteps();
+  await type(`Undo the last ${past.length + 5} changes`);
+  await saidIs(`Took back ${past.length} changes, there was nothing more to undo.`);
+  assert.equal(await undoOff(), true);
+  for (let i = 0; i < past.length; i++) await page.click('#redo');
+  await count(2);
 });
 
 test('the newest 20 undo steps are kept', async () => {

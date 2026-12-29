@@ -197,3 +197,89 @@ test('a link to a recording has the last part beneath it, as before', async () =
   assert.equal(await goOn().isVisible(), false);
   assert.deepEqual(bench.errors.filter((e) => !/404/.test(e)), []);
 });
+
+const picture = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-picture')));
+const pictureKept = () => until(() => JSON.parse(localStorage.getItem('talk-cad-picture'))?.time === JSON.parse(localStorage.getItem('talk-cad')).time);
+const LONG = 'Wall bracket for the long garden hose with a hook on the left and a tray below';
+
+test('once the part rests, a new tab has a small picture of it on the button', async () => {
+  await make('Bracket', 52);
+  assert.equal(await picture(), null, 'not at once');
+  await pictureKept();
+  const { image } = await picture();
+  assert.match(image, /^data:image\/jpeg;/);
+  assert.ok(image.length <= 20000, `${image.length} characters`);
+  await newTab();
+  await isEmpty();
+  const seen = await goOn().locator('img').evaluate(async (img) => {
+    await img.decode();
+    const g = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext('2d');
+    g.drawImage(img, 0, 0);
+    const { data } = g.getImageData(0, 0, img.naturalWidth, img.naturalHeight);
+    const drawn = data.filter((v, i) => i % 4 === 0 && v < 230).length / (data.length / 4);
+    return { alt: img.getAttribute('alt'), width: img.getBoundingClientRect().width, drawn };
+  });
+  assert.equal(seen.alt, '');
+  assert.equal(seen.width, 120);
+  assert.ok(seen.drawn > 0.1 && seen.drawn < 0.9, `${seen.drawn} of it is the part`);
+});
+
+test('the picture and a long name fit in a narrow window', async () => {
+  await goOn().click();
+  await bench.page.fill('#part-name', LONG);
+  await bench.page.press('#part-name', 'Enter');
+  await pictureKept();
+  await newTab();
+  await bench.page.setViewportSize({ width: 360, height: 780 });
+  const fits = await bench.page.evaluate(() => {
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const [pane, button, img, name, engine] = ['#pane', '#go-on', '#go-on img', '#go-on span', '#engine'].map(box);
+    const inside = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+    return { button: inside(button, pane), img: inside(img, button) && img.width === 120, name: inside(name, button), beside: img.right <= name.left, below: !engine.height || engine.top >= button.bottom };
+  });
+  assert.deepEqual(fits, { button: true, img: true, name: true, beside: true, below: true });
+  await bench.page.setViewportSize({ width: 1360, height: 850 });
+});
+
+test('without a picture, or with one of another version, the button has the name alone', async () => {
+  const other = { ...(await picture()), time: 1 };
+  for (const kept of [null, other]) {
+    await bench.page.evaluate((p) => (p ? localStorage.setItem('talk-cad-picture', JSON.stringify(p)) : localStorage.removeItem('talk-cad-picture')), kept);
+    await newTab();
+    assert.equal(await goOn().innerText(), `Go on with ${LONG}`);
+    assert.equal(await goOn().locator('img').isVisible(), false);
+  }
+});
+
+test('in a full storage the picture makes room for the part, its undo steps and the earlier parts', async () => {
+  await goOn().click();
+  await pictureKept();
+  const list = await earlier();
+  const undos = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad-undo')).past.length);
+  const before = await undos();
+  await bench.page.evaluate(() => {
+    let filler = '';
+    for (let more = 2 ** 22; more >= 1; more /= 2) {
+      try {
+        localStorage.setItem('filler', filler + 'x'.repeat(more));
+        filler += 'x'.repeat(more);
+      } catch {} // half as much may still fit
+    }
+  });
+  await size('Width').fill('53');
+  await size('Width').press('Enter');
+  await until(() => JSON.parse(localStorage.getItem('talk-cad')).part.params.w.value === 53);
+  assert.equal(await undos(), before + 1);
+  assert.deepEqual(await earlier(), list);
+  assert.equal(await bench.page.locator('#problem').isVisible(), false);
+  await bench.page.evaluate(() => localStorage.removeItem('filler'));
+});
+
+test('the picture goes with its part', async () => {
+  await size('Width').fill('54');
+  await size('Width').press('Enter');
+  await pictureKept();
+  await bench.page.click('#new');
+  await until(() => !document.querySelector('#steps li'));
+  assert.equal(await picture(), null);
+});

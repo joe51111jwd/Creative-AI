@@ -823,19 +823,14 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     rule.measure({ zero, perMm: (w * camera.zoom) / (camera.right - camera.left), inch: units === 'in' });
   }
 
-  // Six labelled views in one picture, so Claude can see its own model from all round.
-  // The right side has no view of its own: it is the one the first view shows too.
-  // With `inside`, two more show the model cut open. The picture stays as large:
-  // a larger one is shrunk on its way to Claude.
-  // It is of the model on show, or of `other`, one that was built without being shown.
   let studio = null;
   const linesOf = (built) => new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(built.lines, 3));
   const onShow = () => ({ box, groups, solid: body.geometry, lines: edges.geometry });
   const drawn = (built) => (built.empty ? {} : { box: built.box, groups: built.groups ?? [], solid: geometry(built), lines: linesOf(built) });
-  async function sheet(inside = false, other = null) {
-    const { box, groups, solid: shape, lines } = other ? drawn(other) : onShow();
-    if (!box) return null;
-    const [columns, w, h] = inside ? [4, 390, 390] : [3, 520, 390];
+
+  // Sets a model up on white, apart from the live view. take() draws it from one side, `w` by `h` pixels, on the
+  // canvas it returns, and leaves `head` pixels free for a label.
+  function setUp(w, h, { box, groups, solid: shape, lines }, head = 0) {
     studio ??= new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     studio.localClippingEnabled = true;
     studio.setSize(w, h, false);
@@ -860,11 +855,49 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
     fit(w, h, 1);
     const around = new T.Mesh(whole, dark);
     set.add(new T.Mesh(whole, groups.length ? skins : skins[0]), new T.LineSegments(lines, line), filling, around);
+    const centre = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
+    return {
+      take(name, cut = false) {
+        const dir = new T.Vector3(...VIEWS[name]).normalize();
+        // The half nearest the eye is taken away.
+        const planes = cut ? [new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(), centre)] : null;
+        for (const material of [...skins, line, solid]) material.clippingPlanes = planes;
+        filling.visible = cut;
+        around.visible = !cut;
+        const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
+        cam.up.set(0, 0, 1);
+        cam.position.copy(centre).addScaledVector(dir, 100);
+        cam.lookAt(centre);
+        cam.updateMatrixWorld();
+        const pts = corners(box).map((p) => p.applyMatrix4(cam.matrixWorldInverse));
+        const r = Math.max(...pts.map((p) => Math.max(Math.abs(p.x) / w, Math.abs(p.y) / (h - head)))) * 2.2;
+        Object.assign(cam, { left: (-r * w) / 2, right: (r * w) / 2, top: (r * h) / 2, bottom: (-r * h) / 2 });
+        cam.updateProjectionMatrix();
+        sun.position.copy(cam.position).add(new T.Vector3(-40, -30, 90));
+        sun.target.position.copy(centre);
+        studio.render(set, cam);
+        return studio.domElement;
+      },
+      dispose() {
+        for (const used of [whole, dark, ...skins]) used.dispose();
+      },
+    };
+  }
+
+  // Six labelled views in one picture, so Claude can see its own model from all round.
+  // The right side has no view of its own: it is the one the first view shows too.
+  // With `inside`, two more show the model cut open. The picture stays as large:
+  // a larger one is shrunk on its way to Claude.
+  // It is of the model on show, or of `other`, one that was built without being shown.
+  async function sheet(inside = false, other = null) {
+    const model = other ? drawn(other) : onShow();
+    if (!model.box) return null;
+    const [columns, w, h] = inside ? [4, 390, 390] : [3, 520, 390];
+    const scenery = setUp(w, h, model, 50);
     const page = document.createElement('canvas');
     page.width = w * columns;
     page.height = h * 2;
     const g = page.getContext('2d');
-    const centre = new T.Vector3().addVectors(new T.Vector3(...box[0]), new T.Vector3(...box[1])).multiplyScalar(0.5);
     const cells = [
       ['iso', 'MODEL from front right above (shows the right side, +X)'],
       ['front', 'MODEL front (seen from -Y, underside at bottom)'],
@@ -877,34 +910,27 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
         ['right', 'MODEL cut through the middle, seen from the right', true],
       ] : []),
     ];
-    cells.forEach(([name, label, cut = false], i) => {
-      const dir = new T.Vector3(...VIEWS[name]).normalize();
-      // The half nearest the eye is taken away.
-      const planes = cut ? [new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(), centre)] : null;
-      for (const material of [...skins, line, solid]) material.clippingPlanes = planes;
-      filling.visible = cut;
-      around.visible = !cut;
-      const cam = new T.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
-      cam.up.set(0, 0, 1);
-      cam.position.copy(centre).addScaledVector(dir, 100);
-      cam.lookAt(centre);
-      cam.updateMatrixWorld();
-      const pts = corners(box).map((p) => p.applyMatrix4(cam.matrixWorldInverse));
-      const r = Math.max(...pts.map((p) => Math.max(Math.abs(p.x) / w, Math.abs(p.y) / (h - 50)))) * 2.2;
-      Object.assign(cam, { left: (-r * w) / 2, right: (r * w) / 2, top: (r * h) / 2, bottom: (-r * h) / 2 });
-      cam.updateProjectionMatrix();
-      sun.position.copy(cam.position).add(new T.Vector3(-40, -30, 90));
-      sun.target.position.copy(centre);
-      studio.render(set, cam);
+    cells.forEach(([name, label, cut], i) => {
       const [x, y] = [(i % columns) * w, Math.floor(i / columns) * h];
-      g.drawImage(studio.domElement, x, y);
+      g.drawImage(scenery.take(name, cut), x, y);
       g.fillStyle = '#000';
       g.font = `600 ${inside ? 14 : 17}px sans-serif`;
       g.fillText(label, x + 12, y + 24, w - 24);
       g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     });
-    for (const used of [whole, dark, ...skins, ...(other ? [shape, lines] : [])]) used.dispose();
+    scenery.dispose();
+    if (other) for (const used of [model.solid, model.lines]) used.dispose();
     return new Promise((ok) => page.toBlob(ok, 'image/jpeg', 0.88));
+  }
+
+  // The model on show in one small picture, as text of at most `most` characters, or null.
+  function thumbnail(most) {
+    if (!box) return null;
+    const scenery = setUp(240, 180, onShow()); // twice as large as it is shown, for sharp screens
+    const picture = scenery.take('iso');
+    const image = [0.8, 0.5].map((quality) => picture.toDataURL('image/jpeg', quality)).find((text) => text.length <= most);
+    scenery.dispose();
+    return image ?? null;
   }
 
   // Draws the pieces as they stand at any moment of a movement, on a canvas of its own, from where the
@@ -1038,7 +1064,7 @@ export function createViewer({ canvas, ruler, labels, onTurn, onLift, onGrab = (
   }
 
   return {
-    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, closeUp, fit, sheet, movie, setInside, setApart, putBack,
+    show, pose, flash, look, lookAtMoves, turn, turnBy, zoomBy, closeUp, fit, sheet, thumbnail, movie, setInside, setApart, putBack,
     get apart() {
       return apart;
     },

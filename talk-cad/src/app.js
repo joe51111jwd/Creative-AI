@@ -81,6 +81,10 @@ const SHOW_WAITED = 10000; // how long a request runs before the time since it w
 const LONG_WAIT = 30000; // and before that says how long it can take
 const BRING_BACK = 20000; // how long a picture they took out can be brought back
 
+const PICTURE_STORE = `${STORE}-picture`; // a small picture of the part, with the `time` of the part it shows
+const PICTURE_REST = 3000; // how long nothing changes before it is made
+const PICTURE_MOST = 20000; // characters, which hold 15 KB
+
 const store = {
   get: (k) => {
     try {
@@ -90,11 +94,25 @@ const store = {
     }
   },
   set: (k, v) => {
+    const write = () => {
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+        return true;
+      } catch {
+        return false; // full, or a private window: the session simply is not kept
+      }
+    };
+    // The small picture is the first to make room for anything else.
+    return write() || (k !== PICTURE_STORE && store.remove(PICTURE_STORE) && write());
+  },
+  // Whether there was anything to remove.
+  remove: (k) => {
     try {
-      localStorage.setItem(k, JSON.stringify(v));
-      return true;
+      const had = localStorage.getItem(k) !== null;
+      localStorage.removeItem(k);
+      return had;
     } catch {
-      return false; // full, or a private window: the session simply is not kept
+      return false;
     }
   },
 };
@@ -137,6 +155,8 @@ let inStore = null; // the part in the browser's storage as this tab last read o
 let changedAt; // when the part last became another one, if that is known
 let lastPart = null; // the part this page brought back, as asFiled() has it, until they go on with it or begin something else
 let lastOne = null; // what is stored of the last part while this page is empty and only offers it
+let pictured; // the `changedAt` of the part whose small picture this tab last read or wrote
+let pictureTimer = 0;
 let otherPart = null; // that other one, from when its tab saved it until this tab saves
 let cleared = []; // what each "New part" and each opened project put away besides the part, which is in `past`, for when that is undone
 let report = null;
@@ -3995,7 +4015,7 @@ function drawStartNote() {
 // They did not ask for the part that is there when the page opens, so it says what it is.
 function drawLastPart() {
   $('go-on').hidden = !lastOne || s.example || stage.dataset.mode !== 'idle';
-  if (lastOne) $('go-on').textContent = `Go on with ${lastOne.part.name || 'your last part'}`;
+  if (lastOne) $('go-on').lastElementChild.textContent = `Go on with ${lastOne.part.name || 'your last part'}`;
   if (lastPart && (stage.dataset.mode !== 'idle' || asFiled(s.part) !== lastPart)) lastPart = null;
   $('last-tag').hidden = !lastPart || !$('rough-tag').hidden; // they stand in the same place
   if (!lastPart) return;
@@ -4903,6 +4923,10 @@ function lastStored() {
 function offerLast(kept) {
   lastOne = kept;
   inStore = asFiled(kept.part);
+  const small = store.get(PICTURE_STORE);
+  const picture = $('go-on').firstElementChild;
+  picture.hidden = !kept.time || small?.time !== kept.time;
+  if (!picture.hidden) picture.src = small.image;
 }
 
 function showEmpty() {
@@ -4919,6 +4943,8 @@ function showKept(kept) {
   changedAt = time;
   if (hasSteps(s.part)) lastPart = asFiled(s.part);
   thisTab.keepsPart();
+  pictured = store.get(PICTURE_STORE)?.time;
+  if (pictured !== changedAt) pictureSoon();
   showTalk();
   loadPictures(kept.part);
   setAsk(s.ask.text, s.ask.params);
@@ -4942,6 +4968,21 @@ function leaveLast() {
   store.set(UNDO_STORE, null); // they are replaced too, and their room may be needed for the list
   inStore = listEarlier(kept) ? asFiled(kept.part) : null; // without room for the list, keepOther() makes it an undo step
   drawLastPart();
+}
+
+function pictureSoon() {
+  clearTimeout(pictureTimer);
+  pictureTimer = setTimeout(keepPicture, PICTURE_REST);
+}
+
+// Only of the part as it is stored, which another tab may have replaced, and as the view shows it.
+function keepPicture() {
+  if (lastOne || s.example || !changedAt || !hasSteps(s.part)) return;
+  if (engine.busy() || player || viewer.dragging || document.querySelector('#joints input:active')) return pictureSoon();
+  if (store.get(STORE)?.time !== changedAt || JSON.stringify([built?.features, built?.params]) !== stepsAndSizes()) return;
+  const image = viewer.thumbnail(PICTURE_MOST);
+  if (image) store.set(PICTURE_STORE, { time: changedAt, image });
+  pictured = changedAt; // without room for it, the next change tries again
 }
 
 // ---------- keeping and saving ----------
@@ -4991,6 +5032,10 @@ function save() {
   inStore = asFiled(s.part);
   otherPart = null;
   drawOther();
+  if (pictured !== changedAt) {
+    store.remove(PICTURE_STORE); // it shows the part as it was, or one that is gone
+    pictureSoon();
+  }
   if (!changed) return;
   stored = steps;
   saveSteps();
@@ -5637,7 +5682,7 @@ document.addEventListener('keydown', (e) => {
 
 // The browser tells only the other tabs of what one of them saves.
 addEventListener('storage', (e) => {
-  if (e.key !== STORE) return;
+  if (e.key !== STORE && !(lastOne && e.key === PICTURE_STORE)) return;
   if (lastOne) {
     offerLast(lastStored());
     return drawLastPart();

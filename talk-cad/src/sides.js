@@ -16,18 +16,19 @@ export const SIDE_NAMES = {
 };
 
 const tidy = (sentence) => sentence.toLowerCase().replace(/’/g, "'").replace(/[-\s]+/g, ' ').trim();
+const THE = '(?:the|our|my|its|your)';
 const OPENING = '^(?:(?:oh|ok|okay|also|and|so|now|well|um|uh) )*';
 const SHOWN = Object.entries(WORDS).map(([id, words]) => [
   id,
   new RegExp(
     OPENING +
     "(this is |here is |here'?s |that is |that'?s |showing |(?:let'?s )?(?:look at|check out) |(?:look at (?:this|that|it) )?(?:(?:and|so|now) )?you can (?:also |now )?see )?" +
-    `((?:more )?the )?(?:${words.source})( side| view| face| up)?` +
+    `((?:more )?${THE} )?(?:${words.source})( side| view| face| up)?` +
     // Only words that start something new: "the back hinge" is a hinge, not the back.
     "( (?:of|look|see|and|but|so|now|then|here|there|where|which|with|it|it'?s|that|that'?s|this|there'?s|you|i|we|is|has|okay)(?: .*)?)?$",
   ),
   // "This is what the front looks like". With more after it, it says what is wrong instead.
-  new RegExp(`${OPENING}(?:(?:this is|that is|that'?s|here'?s) )?(?:what |how )?the (?:${words.source})(?: side| view| face)?(?: of (?:it|(?:the|this|my) \\w+))? looks? like(?: this| that)?(?: now| here| right here)?$`),
+  new RegExp(`${OPENING}(?:(?:this is|that is|that'?s|here'?s) )?(?:what |how )?${THE} (?:${words.source})(?: side| view| face)?(?: of (?:it|(?:${THE}|this) \\w+))? looks? like(?: this| that)?(?: now| here| right here)?$`),
 ]);
 
 // The side a sentence says is being shown, or null. A side that is only
@@ -54,12 +55,13 @@ const AFTER = "of|and|or|but|so|to|at|on|in|from|with|where|which|that|than|then
   'too|more|less|still|also|just|really|actually|again|now|' +
   'rounder|flatter|longer|shorter|thicker|thinner|wider|narrower|taller|higher|lower|bigger|larger|smaller|deeper|sharper|straighter|steeper|softer|smoother';
 const TALKED = { ...WORDS, edge: /side profile|profile|edge on/ }; // "the edge" can be any edge
-const MENTIONED = Object.keys(SIDE_NAMES).map((id) => [id, new RegExp(`\\bthe (?:${TALKED[id].source})(?: (?:sides?|view|face)\\b|(?=$|[.,!?;:]| (?:${AFTER})(?![\\w'])))`)]);
+// "Your right" is how "you're right" is often written down, so that one needs "side" after it.
+const MENTIONED = Object.keys(SIDE_NAMES).map((id) => [id, new RegExp(`\\b${THE} (?:${TALKED[id].source})(?: (?:sides?|view|face)\\b|(?<!\\byour right)(?=$|[.,!?;:]| (?:${AFTER})(?![\\w'])))`)]);
 
 // The sides a sentence talks about by name, in the order they come.
 export function sidesMentioned(sentence) {
   const plain = tidy(sentence)
-    .replace(/\bthe (front|back|rear|top|bottom|left|right) (and|or) (?=(?:front|back|rear|top|bottom|left)\b)/g, 'the $1 $2 the ')
-    .replace(/\bthe left (and|or) (?=right\b)/g, 'the left $1 the ');
+    .replace(new RegExp(`\\b(${THE}) (front|back|rear|top|bottom|left|right) (and|or) (?=(?:front|back|rear|top|bottom|left)\\b)`, 'g'), '$1 $2 $3 the ')
+    .replace(new RegExp(`\\b(${THE}) left (and|or) (?=right\\b)`, 'g'), '$1 left $2 the ');
   return MENTIONED.map(([id, pattern]) => [id, plain.search(pattern)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }

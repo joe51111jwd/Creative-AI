@@ -76,3 +76,33 @@ test('a side they talk about is known by its name', () => {
     ['the front, right, that one', 'front'],
   ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
 });
+
+test('our, my, its and your count like the', () => {
+  check([
+    ["Okay um here's our bottom", 'bottom'],
+    ["here's our bottom", 'bottom'],
+    ['This is my front', 'front'],
+    ["That's its back", 'back'],
+    ['this is your left side', 'left'],
+    ['This is what our front looks like', 'front'],
+    ["Here's our top hinge", null],
+    ['our top hinge', null],
+    ["That's my right size", null],
+    ['Your right', null],
+    ["You're right", null],
+    ["It's back there", null],
+  ]);
+  for (const [sentence, ...sides] of [
+    ["Okay um here's our bottom", 'bottom'],
+    ['This is my front.', 'front'],
+    ["That's its back", 'back'],
+    ['your left side is too flat', 'left'],
+    ['our top and bottom are flat', 'top', 'bottom'],
+    ['its left and right are flat', 'left', 'right'],
+    ['your right side is too flat', 'right'],
+    ['our top hinge is loose'],
+    ['Your right, that is better'],
+    ["you're right"],
+    ["it's back again"],
+  ]) assert.deepEqual(sidesMentioned(sentence), sides, sentence);
+});

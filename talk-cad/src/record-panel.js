@@ -95,6 +95,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
     if (!live) return;
     live.select.replaceChildren(...cameras.map((c) => el('option', { value: c.deviceId }, c.label || 'Camera')));
+    live.select.hidden = building() && cameras.length < 2;
     live.select.value = live.device; // none is chosen when it is not there, so any of them can be picked
   }
   // The camera in use is only preferred, so another one starts when it no longer exists.
@@ -122,13 +123,14 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.mark = el('button', { id: 'mark', title: 'Or press M, or say “mark that”', onclick: () => mark() }, 'Mark a problem');
     live.again = el('button', { id: 'reconnect', hidden: true, onclick: reconnect }, 'Reconnect camera');
     live.listen = el('button', { id: 'listen-again', hidden: true, onclick: onListen }, 'Turn the mic on');
-    live.select = el('select', { ariaLabel: 'Camera', onchange: () => onDevice(live.select.value) });
+    live.select = el('select', { ariaLabel: 'Camera', hidden: building(), onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
     live.list = el('ul', { className: 'sides' });
     live.glance = el('ul', { className: 'glance', ariaLabel: 'Sides seen so far' });
     noneSeen();
+    // While the model builds only the bar is shown, so the choice of camera moves there.
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), ...(building() ? [live.select] : []), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       live.glance,
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), live.list,
         el('h2', {}, 'Being recorded'), facts));

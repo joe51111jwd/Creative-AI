@@ -746,6 +746,69 @@ test('bent tube follows its path', () => {
   near(out.volume, PI * (25 - 16) * (40 + 60 + (PI / 2) * 20), 2e-3);
 });
 
+const pipe = (more = {}) => kernel.build(part([{ id: 't', type: 'tube', d: 10, wall: 1, path: [[0, 0, 0], [0, 0, 40], [30, 0, 40]], ...more }]));
+const RING = PI * (25 - 16);
+const boxNear = (out, want) => out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - want.flat()[i]) < 0.1, `box ${JSON.stringify(out.box)}`));
+
+test('a pipe with a sharp bend gets a wider one, and says so', () => {
+  const widened = [{ id: 't', level: 'warning', text: 'its bends were widened to 5.5 mm, because a pipe this thick cannot bend tighter' }];
+  for (const more of [{}, { bend: 3 }]) {
+    const out = pipe(more);
+    assert.deepEqual(out.problems, widened);
+    boxNear(out, [[-5, -5, 0], [30, 5, 45]]);
+    near(out.volume, RING * (34.5 + 24.5 + (PI / 2) * 5.5), 2e-3);
+  }
+  const out = pipe({ path: [[0, 0, 0], [0, 0, 40], [30, 0, 70]] });
+  assert.deepEqual(out.problems, widened);
+  const lean = 5 * Math.SQRT1_2;
+  boxNear(out, [[-5, -5, 0], [30 + lean, 5, 70 + lean]]);
+  near(out.volume, RING * (40 + 30 * Math.SQRT2 - 11 * Math.tan(PI / 8) + (PI / 4) * 5.5), 2e-3);
+});
+
+test('a pipe with room for its bend and a solid rod stay as they were', () => {
+  let out = pipe({ bend: 6 });
+  clean(out);
+  near(out.volume, RING * (34 + 24 + (PI / 2) * 6), 2e-3);
+  out = pipe({ wall: undefined });
+  clean(out);
+  near(out.volume, 5497.45, 1e-4);
+  out = pipe({ wall: undefined, bend: 3 });
+  clean(out);
+  near(out.volume, 5396.66, 1e-4);
+});
+
+test('a pipe with legs too short to bend keeps sharp corners, or is refused', () => {
+  let out = pipe({ path: [[0, 0, 0], [0, 0, 40], [8, 0, 40], [8, 0, 0]] });
+  assert.equal(out.problems.length, 1);
+  assert.match(out.problems[0].text, /^its corners were left sharp/);
+  boxNear(out, [[-5, -5, 0], [13, 5, 45]]);
+  near(out.volume, 2165.5, 1e-3);
+  out = pipe({ path: [[0, 0, 0], [0, 0, 40], [4, 0, 40]] });
+  assert.equal(out.empty, true);
+  assert.deepEqual(out.problems, [{ id: 't', level: 'error', text: 'its first and last legs must be longer than 5 mm, half its diameter' }]);
+});
+
+test('a bend shrunk to fit its legs never gets tighter than the pipe allows', () => {
+  const path = (gap) => [[0, 0, 0], [0, 0, 40], [gap, 0, 40], [gap, 0, 0]];
+  let out = pipe({ bend: 20, path: path(16) });
+  assert.deepEqual(out.problems.map((p) => p.text), ['its bends were made 8 mm instead of 20 mm, because the legs are too short']);
+  near(out.volume, RING * (64 + PI * 8), 2e-3);
+  out = pipe({ bend: 20, path: path(8) });
+  assert.deepEqual(out.problems.map((p) => p.text), ['its corners were left sharp, because its legs are too short to bend a pipe this thick']);
+  boxNear(out, [[-5, -5, 0], [13, 5, 45]]);
+  out = pipe({ path: path(10.4) });
+  assert.deepEqual(out.problems.map((p) => p.text), ['its bends were widened to 5.2 mm, because a pipe this thick cannot bend tighter']);
+  near(out.volume, RING * (2 * 34.8 + PI * 5.2), 2e-3);
+});
+
+test('a tube that comes out without end is refused', async () => {
+  const endless = { boundingBox: { bounds: [[-5, -5, -1.8e308], [30, 5, 1.8e308]] } };
+  const broken = await loadKernel(() => ({ genericSweep: () => endless }));
+  const out = broken.build(part([{ id: 't', type: 'tube', d: 10, path: [[0, 0, 0], [0, 0, 40]] }]));
+  assert.equal(out.empty, true);
+  assert.match(out.problems[0].text, /impossible sizes/);
+});
+
 const rod = (bend, path = [[0, 0, 0], [0, 0, 40], [30, 0, 40], [30, 0, 0]]) => kernel.build(part([{ id: 't', type: 'tube', d: 6, bend, path }]));
 
 test('bends that fit their legs are made as asked', () => {
@@ -1094,6 +1157,7 @@ test('the outer box follows a group that slides, and is measured once for each p
   const p = hinged(0);
   p.joints = [{ id: 'j', type: 'slide', group: 'arm', axis: '+X', min: 0, max: 50, now: 0 }];
   k.build(p);
+  kernel.build(p);
   for (const now of [40, 50]) {
     p.joints[0].now = now;
     assert.equal(count(() => boxIs(k.build(p), kernel.build(p).box)), 2); // once in each kernel

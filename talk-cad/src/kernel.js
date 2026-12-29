@@ -458,7 +458,9 @@ export function createKernel(r) {
   function tubeSolid(f, num, warn) {
     const pts = (f.path ?? []).map((p) => p.map(num));
     if (pts.length < 2) throw new Error('a tube needs at least 2 path points');
-    const bend = f.bend === undefined ? 0 : num(f.bend);
+    const od = num(f.d) / 2;
+    const id = f.wall === undefined ? 0 : od - num(f.wall);
+    if (f.wall !== undefined && !(id > 0)) throw new Error('tube wall is thicker than its radius');
     const corners = [];
     for (let i = 1; i < pts.length - 1; i++) {
       const a = unit(add(pts[i - 1], pts[i], -1));
@@ -467,10 +469,38 @@ export function createKernel(r) {
       if (half > Math.PI / 2 - 1e-4) continue; // straight on
       corners.push({ at: pts[i], a, b, half });
     }
-    const asked = Math.max(bend, 0.01);
+    const bend = Math.max(f.bend === undefined ? 0 : num(f.bend), 0.01);
+    // Bent tighter than its own radius, a pipe folds into itself: cutting the
+    // inside out of that quietly gives a solid without end.
+    const widen = id > 0 && bend < od;
+    const asked = widen ? od * 1.1 : bend;
     const stops = [pts[0], ...corners.map((c) => c.at), pts.at(-1)];
     const legs = stops.slice(1).map((p, i) => dist(stops[i], p));
     const radii = fitBends(legs, corners.map((c) => 1 / Math.tan(c.half)), asked);
+    let solid;
+    if (id && radii.some((rad) => rad < od)) {
+      solid = mitred(stops, od).cut(mitred(stops, id));
+      warn('its corners were left sharp, because its legs are too short to bend a pipe this thick');
+    } else {
+      const spine = bentWire(pts, corners, radii);
+      const start = unit(add(pts[1], pts[0], -1));
+      const sweep = (rad) => r.genericSweep(r.assembleWire([r.makeCircle(rad, pts[0], start)]), spine, { forceProfileSpineOthogonality: true });
+      solid = sweep(od);
+      if (id) solid = solid.cut(sweep(id));
+      if (!widen) reportBends(radii, asked, warn);
+      else if (radii.length) {
+        const sizes = [...new Set(radii.map((rad) => +rad.toFixed(2)))].join(' and ');
+        warn(`its bends were widened to ${sizes} mm, because a pipe this thick cannot bend tighter`);
+      }
+    }
+    const reach = 2 * (od + legs.reduce((sum, length) => sum + length, 0));
+    if (!solid.boundingBox.bounds.every((p) => p.every((v, k) => Math.abs(v - pts[0][k]) < reach))) {
+      throw new Error('the tube came out with impossible sizes: give it a wider bend or longer legs');
+    }
+    return solid;
+  }
+
+  function bentWire(pts, corners, radii) {
     const edges = [];
     let from = pts[0];
     corners.forEach(({ at, a, b, half }, i) => {
@@ -485,18 +515,17 @@ export function createKernel(r) {
       from = p2;
     });
     if (dist(from, pts.at(-1)) > 1e-6) edges.push(r.makeLine(from, pts.at(-1)));
-    const spine = r.assembleWire(edges);
-    const start = unit(add(pts[1], pts[0], -1));
-    const sweep = (rad) => r.genericSweep(r.assembleWire([r.makeCircle(rad, pts[0], start)]), spine, { forceProfileSpineOthogonality: true });
-    const od = num(f.d) / 2;
-    let solid = sweep(od);
-    if (f.wall !== undefined) {
-      const id = od - num(f.wall);
-      if (!(id > 0)) throw new Error('tube wall is thicker than its radius');
-      solid = solid.cut(sweep(id));
+    return r.assembleWire(edges);
+  }
+
+  // Straight rods with a ball at each corner.
+  function mitred(stops, rad) {
+    if (dist(stops[0], stops[1]) < rad || dist(stops.at(-2), stops.at(-1)) < rad) {
+      throw new Error(`its first and last legs must be longer than ${+rad.toFixed(2)} mm, half its diameter`);
     }
-    reportBends(radii, asked, warn);
-    return solid;
+    const rods = stops.slice(1).map((p, i) => r.makeCylinder(rad, dist(p, stops[i]), stops[i], unit(add(p, stops[i], -1))));
+    const balls = stops.slice(1, -1).map((p) => r.makeSphere(rad).translate(p));
+    return [...rods, ...balls].reduce((a, s) => a.fuse(s));
   }
 
   // "d" and "h" are outside sizes, so the wire's centre line is one wire smaller.

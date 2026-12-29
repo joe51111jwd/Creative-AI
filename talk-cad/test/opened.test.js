@@ -1,5 +1,7 @@
 // A part that is opened: a small change in the whole view, but a new side all the same.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { bench, idle, openPage, speak, test, until, wait } from './page.js';
 
 openPage(() => {
@@ -52,6 +54,17 @@ test('opening the lid is kept as a new side, and Claude gets it though the lid i
   await open(false);
   for (let i = 0; i < 200 && looks().length === from; i++) await wait(50);
   assert.match(looks()[from]?.prompt ?? '', /\d\. A new side of the part, not studied yet\./);
+});
+
+test('the kept picture says where the whole lid is', async () => {
+  const home = process.env.TALK_CAD_RECORDINGS;
+  const views = () => readFileSync(path.join(home, readdirSync(home)[0], 'events.ndjson'), 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)).filter((e) => e.type === 'view');
+  for (let i = 0; i < 100 && views().length < 2; i++) await wait(50);
+  const [x, y, w, h] = views()[1].box;
+  const cell = [1 / 40, 1 / 30]; // an edge may fall inside a cell
+  const [left, top, right, bottom] = [300 / 1280, 260 / 960, 812 / 1280, 740 / 960];
+  assert.ok(x <= left + cell[0] && y <= top + cell[1] && x + w >= right - cell[0] && y + h >= bottom - cell[1], `${[x, y, w, h]} cuts the lid off`);
+  assert.ok(w * h < 0.35, `${[x, y, w, h]} is not tight`);
 });
 
 test('the same scenes shown again are not kept', async () => {

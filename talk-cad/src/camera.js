@@ -13,6 +13,8 @@ const MOVED = 6; // average change in the window; camera noise stays well below
 const OTHER = 13; // two whole views further apart than this show different sides
 const DETAIL = 12; // the same for the window around the part; held steady in a real session it stayed under 10.2
 const GATHERED = 0.4; // share of all change that the window holds when one thing moved; spread evenly it is a quarter
+const FAINT = 0.1; // of the strongest movement; a patch with less in all is noise or a shadow
+const FILLS = 0.85; // of the frame; a box larger than this says nothing about where the part is
 const HOLD = 1500; // ms the best picture of a moving scene waits for a better one
 const CLEAR = 0.25; // of the sharpest seen lately; less is blurred
 const LATELY = 12; // looks, about 3 seconds
@@ -125,6 +127,63 @@ function eachCell(at, visit) {
   for (let j = y; j < y + SIG_H / 2; j++) for (let i = x; i < x + SIG_W / 2; i++) visit(j * SIG_W + i);
 }
 
+// The cells that moved clearly, in patches that hang together, as lists of indexes. What at least
+// a quarter of the frame shares is a change of light, not a part. A cell on its own is noise.
+function movedPatches(change) {
+  const light = change.toSorted()[change.length >> 2];
+  const left = new Set();
+  change.forEach((c, i) => c - light > MOVED && left.add(i));
+  const patches = [];
+  for (const first of left) {
+    const patch = [first];
+    left.delete(first);
+    for (const i of patch) {
+      const x = i % SIG_W;
+      for (let up = -SIG_W; up <= SIG_W; up += SIG_W) {
+        for (let k = Math.max(0, x - 1); k <= Math.min(SIG_W - 1, x + 1); k++) {
+          const next = i - x + up + k;
+          if (left.delete(next)) patch.push(next);
+        }
+      }
+    }
+    if (patch.length > 1) patches.push(patch);
+  }
+  return patches;
+}
+
+// The whole part, as [x, y, w, h] in fractions of the frame: a tight box around the patches of
+// movement that reach into the window `at`, or without one, the window around the strongest patch.
+// Null when nothing moved clearly, or when the movement is spread over the frame.
+export function partBox(change, at) {
+  const weigh = (cells) => cells.reduce((sum, i) => sum + change[i], 0);
+  const patches = movedPatches(change).map((cells) => ({ cells, sum: weigh(cells) }));
+  if (!patches.length) return null;
+  const main = patches.reduce((a, b) => (b.sum > a.sum ? b : a));
+  const boxOf = (cells) => {
+    const xs = cells.map((i) => i % SIG_W);
+    const ys = cells.map((i) => Math.floor(i / SIG_W));
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    return [x / SIG_W, y / SIG_H, (Math.max(...xs) + 1 - x) / SIG_W, (Math.max(...ys) + 1 - y) / SIG_H];
+  };
+  const around = ([x, y, w, h]) => {
+    const start = (from, size) => Math.min(0.5, Math.max(0, from + size / 2 - 0.25));
+    return { x: start(x, w), y: start(y, h) };
+  };
+  const near = new Set();
+  eachCell(at ?? around(boxOf(main.cells)), (i) => near.add(i));
+  const part = patches.filter((p) => p.sum >= main.sum * FAINT && p.cells.some((i) => near.has(i))).flatMap((p) => p.cells);
+  if (!part.length) return null;
+  const box = boxOf(part);
+  const size = box[2] * box[3];
+  const inside = weigh(part);
+  const outside = patches.reduce((sum, p) => sum + p.sum, 0) - inside;
+  const gathered = inside >= GATHERED * (inside + outside) && inside / size > 2 * (outside / (1 - size)); // spread evenly, both are as dense
+  return size <= FILLS && gathered ? box : null;
+}
+
+// Whether more than a stray cell looks different.
+const cellsDiffer = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > MOVED), 0) > 1;
+
 // The cells the part covers: those in the window that moved, and the ones next to them. When too
 // few moved, as when it is held still, it is where it was the `last` time; null if it never moved.
 // A part that gets lighter or darker shifts the mean, and with it every cell of the room: the
@@ -229,6 +288,8 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   let empty = []; // signatures of scenes known to show no part
   let previous = null;
   const change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
+  let box = null; // where the whole part was when something last moved
+  let boxed = null; // what the picture looked like then
   let still = 0;
   let rest = null; // what the picture looked like when it last came to a stop
   let held = null; // the sharpest picture of the moving scene in view, not kept yet
@@ -302,15 +363,15 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     if (!live()) return null;
     tally('pictures taken for modelling');
     const cut = closeWindow(change);
-    const at = partWindow(change, cut);
-    return Object.assign(await encode(draw(video, video.videoWidth, video.videoHeight, cut)), { at });
+    const place = { at: partWindow(change, cut), box };
+    return Object.assign(await encode(draw(video, video.videoWidth, video.videoHeight, cut)), place);
   };
 
   // `old` is the picture of the same side that this one takes the place of.
   function keep(shot, old) {
     shot.url = URL.createObjectURL(shot.blob);
     shot.kept = old?.kept ?? Date.now(); // a better picture does not make the side wait longer
-    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height, ...(old && { replaces: old.id }) });
+    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height, ...(shot.box && { box: shot.box }), ...(old && { replaces: old.id }) });
     if (old) {
       // Claude knows this side already, so a better picture of it asks for no new look.
       Object.assign(shot, { sent: old.sent, seen: old.seen });
@@ -379,12 +440,15 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     if (!coming.delete(best) || isEmpty(best.sig)) return;
     shot.sharp = best.sharp;
     shot.at = best.at ?? place.at;
+    shot.box = best.box;
     if (place === 'new') keep(shot);
     else if (views.includes(place)) keep(shot, place);
   }
 
   function forgetMovement() {
     previous = null;
+    box = null;
+    boxed = null;
     still = 0;
     rest = null;
     held = null;
@@ -408,6 +472,11 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     previous = now;
     const cut = closeWindow(change);
     const at = partWindow(change, cut);
+    // The movement fades once the part is still, so its box stays as it was until the picture changes.
+    if (!boxed || cellsDiffer(now, boxed)) {
+      box = partBox(change, at);
+      boxed = now;
+    }
     dark = at && partLight(grey, change, at) < DARK ? dark + 1 : 0;
     if (dark >= LATELY) onDark();
     if (held && (differ(held.sig, now) > OTHER || Date.now() - held.since >= HOLD)) settle();
@@ -417,7 +486,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
 
     tally('candidates for a new side');
     const sharp = sharpAt(cut);
-    const look = { sig: now, at, sharp };
+    const look = { sig: now, at, box, sharp };
     recent = [...recent, sharp].slice(-LATELY);
     const wanted = placeFor(look, still === 2);
     if (still < 2) {

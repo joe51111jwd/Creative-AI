@@ -35,7 +35,7 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 | `partial`, `words` | what speech recognition made of the voice so far, and its final version |
 | `heard` | words the app acted on (`via` voice, typed or measured), then `command` or `edit` if they were handled on the spot |
 | `still` | a still, with `sharp` (higher is sharper) and `moved` (0 is steady) |
-| `view` | the app decided this was a new side |
+| `view` | the app decided this was a new side. `box`, when known, says where the whole part is, from what moved: `[x, y, w, h]` as fractions of the picture, from the top left corner |
 | `side` | a side was ticked under "Show every side", once for each: `by` is `said` when the person named it, or `picture` when Claude saw it in one |
 | `mark` | the person marked a problem. Look at the seconds before it |
 | `request` | Claude was asked, or would have been (`sent: false`). `task` is what for: `rough`, `words`, `fill`, `look`, `check`, `repair`, `piece` (with the first step of that piece in `piece`), or `talk` when only recording. `causes` lists every phrase and picture behind it |

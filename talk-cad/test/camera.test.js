@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, current, cutPiece, leastNeeded, otherSide, partCells, partLight, partMask, partWindow, sharpness } from '../src/camera.js';
+import { closeWindow, createCamera, current, cutPiece, leastNeeded, otherSide, partBox, partCells, partLight, partMask, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -80,6 +80,34 @@ test('the part is only placed when one thing moved', () => {
   assert.equal(partWindow(flat(0)), null);
   assert.equal(partWindow(moving(20, 0, 20, 15, 3)), null);
   assert.equal(partWindow(flat(50)), null);
+});
+
+const boxed = (x, y, w, h) => [x / COLS, y / ROWS, w / COLS, h / ROWS];
+const boxIn = (map) => partBox(map, partWindow(map));
+
+test('the box fits the whole part, whatever its size and place', () => {
+  assert.deepEqual(boxIn(moving(22, 8, 5, 4)), boxed(22, 8, 5, 4), 'small');
+  assert.deepEqual(boxIn(moving(30, 20, 3, 3, 40)), boxed(30, 20, 3, 3), 'too small to count in the half window');
+  assert.deepEqual(boxIn(moving(3, 12, 34, 5)), boxed(3, 12, 34, 5), 'longer than half the frame');
+  assert.deepEqual(boxIn(moving(34, 0, 6, 7)), boxed(34, 0, 6, 7), 'in a corner');
+  assert.deepEqual(boxIn(plus(moving(12, 10, 2, 8), moving(20, 10, 2, 8))), boxed(12, 10, 10, 8), 'a plain one, of which only the edges change');
+});
+
+test('stray cells, faint patches, other movement and a change of light do not stretch the box', () => {
+  const part = moving(10, 10, 8, 6);
+  assert.deepEqual(boxIn(plus(part, moving(22, 18, 1, 1), moving(39, 29, 1, 1))), boxed(10, 10, 8, 6));
+  assert.deepEqual(boxIn(plus(part, moving(20, 17, 2, 1, 9))), boxed(10, 10, 8, 6));
+  assert.deepEqual(boxIn(plus(part, moving(34, 0, 5, 5))), boxed(10, 10, 8, 6));
+  assert.deepEqual(boxIn(plus(part, flat(15))), boxed(10, 10, 8, 6));
+});
+
+test('there is no box when nothing moved, or everything did', () => {
+  assert.equal(boxIn(flat(0)), null);
+  assert.equal(boxIn(noise(5).map(Math.abs)), null);
+  assert.equal(boxIn(moving(7, 7, 1, 1)), null, 'one stray cell');
+  assert.equal(boxIn(flat(50)), null);
+  assert.equal(boxIn(noise(90).map(Math.abs)), null, 'unevenly');
+  assert.equal(boxIn(flat(0).map((_, i) => ((i % COLS) % 5 < 2 ? 80 : 0))), null, 'stripes all over');
 });
 
 const views = (...sent) => sent.map((s) => ({ sent: s }));
@@ -216,6 +244,7 @@ test('an empty picture does not take an added photo along that Claude has not se
   seen.sent = true;
   camera.drop(none);
   assert.deepEqual(camera.views, [unseen]);
+  assert.equal(unseen.box, undefined, 'nothing moved in a photo');
 });
 
 test('removing a picture takes only that one, and says nothing about its scene', async (t) => {
@@ -474,6 +503,9 @@ test('an opened lid is a side of its own, and does not take the place of the clo
   assert.equal(camera.views.length, 2);
   assert.equal(camera.views[0], closed);
   assert.ok(camera.views[1].sharp > closed.sharp * 2, 'sharp enough to replace it, were it the same side');
+  assert.deepEqual(camera.views[1].box, boxed(16, 9, 10, 9), 'the lid, though it is held still by now');
+  await look(20);
+  assert.deepEqual((await camera.grab()).box, boxed(16, 9, 10, 9), 'and long after');
   assert.ok(camera.same(camera.views[1], camera.views[1]) && !camera.same(closed, camera.views[1]));
   camera.stop();
 });

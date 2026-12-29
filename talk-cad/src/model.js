@@ -1245,8 +1245,11 @@ const QUESTION = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )*(?:is|
 // What people say around a number they read off a ruler: "no, I think it's just over 160 from end to end".
 // These count only in the answer to a question for one size. "No" must come first, as "it's no 160" denies it.
 const REPLY = /^(?:(?:okay|ok|so|um|uh|and|now|actually|please|no|yeah|yes) )+/;
-const UNSURE = "i think|i guess|i'd say|roughly|approximately|maybe|probably";
-const HEDGES = new RegExp(`(?<=^| )(?:${UNSURE}|looks like|comes to|just over|just under|nearly|almost|(?:somewhere )?(?:around|about|close to)) `, 'g');
+const ROUGHLY = 'roughly|approximately';
+const TENTATIVE = "i think|i guess|i'd say|maybe|probably";
+const UNSURE = `${TENTATIVE}|${ROUGHLY}`;
+const AROUND = '(?:somewhere )?(?:around|about|close to)';
+const HEDGES = new RegExp(`(?<=^| )(?:${UNSURE}|looks like|comes to|just over|just under|nearly|almost|${AROUND}) `, 'g');
 const TOOL = '(?:the|my) (?:ruler|tape measure|tape|callipers?|calipers?)';
 const SPAN = new RegExp(`(?: (?:(?:from )?(?:end to end|edge to edge)|across|in total|or so|on ${TOOL}|${UNSURE}))+$`);
 // "That's", "this one is", "it says", "the ruler says", "I'm reading", "I measured".
@@ -1345,6 +1348,36 @@ function asStatement(text) {
 const EQUALS_SIGN = /(?<=\p{L}\s*)=(?!\s*[=-])/gu;
 const equalsAsWord = (text) => (text.includes('?') ? text : text.replace(EQUALS_SIGN, ' equals '));
 
+// "The length is roughly 165", "I think the length is 165" and "the length is 165 or so" as "the length is about 165" or
+// "the length is 165". The commas stay, as they tell the sizes apart. "Almost" and "at least" stay too, as they do not
+// give the size itself. So does a question, and "maybe" or "I think" before a command, which only suggests it:
+// "maybe make the wall 3 mm", "I think a 5 mm hole". Nor is an amount clear with these: "I think it's 10 mm too long".
+const anyCase = (choices) => new RegExp(`\\b(?:${choices.replaceAll("'", "['’]")})\\b`, 'gi');
+const [ROUGHLY_SAID, AROUND_SAID, TENTATIVE_SAID, OR_SO] = [ROUGHLY, AROUND, TENTATIVE, 'or so'].map(anyCase);
+const SUGGESTS = new RegExp(`^(?:${VERB}|(?:an?|go|use|let's|can|could|would) )`);
+const CHOOSES = /\b(?:go with|use)\b/i;
+function withoutDoubt(text) {
+  if (text.includes('?')) return text;
+  let suggests = false;
+  let drops = false;
+  const drop = () => {
+    drops = true;
+    return '';
+  };
+  const plain = text
+    .replace(TENTATIVE_SAID, (said, at) => {
+      const next = words(text.slice(at + said.length));
+      if (readNumber(next, 0)) return 'about';
+      suggests ||= SUGGESTS.test(next.join(' ').replace(LEAD, ''));
+      return drop();
+    })
+    .replace(OR_SO, drop)
+    .replace(ROUGHLY_SAID, 'about')
+    .replace(AROUND_SAID, (said, at, all) => (readNumber(words(all.slice(at + said.length)), 0) ? 'about' : said));
+  if (suggests || (CHOOSES.test(text) && text.search(TENTATIVE_SAID) >= 0)) return text;
+  return drops && words(plain).some((t) => t !== 'by' && (BY_SOME.has(t) || BY_VERB.has(t))) ? text : plain;
+}
+
 // The clear ways to choose a size, which is the # in them, before its name: "let's go with 165 for the length".
 // "For a wall" may be about a new one.
 const CHOICE = /^(?:no )*(?:(?:let's|i'll|we'll|(?:can|could|would) you) )?(?:(?:just|please|now|actually) )*(?:go with|use) (?<about>(?:about|exactly) )?# for (?!an? )(?<name>.+)$/;
@@ -1367,6 +1400,7 @@ function asPlainSize(text) {
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
 const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', ...Object.keys(GROWS), ...Object.keys(SHRINKS)]);
+const BY_VERB = new Set(['bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 function changesInstead(text) {
   const w = words(text);
   return w.includes('instead') && w.some((t) => BY_SOME.has(t));
@@ -1918,9 +1952,10 @@ function overallSizes(spoken, part, fallbackUnit, asked) {
 
 // Every size in a sentence that names one or more, as a list of lines, each read by quickEdit().
 // "160 by 40 by 30" is read by overallSizes().
+// Words such as "roughly" and "I think" are read by withoutDoubt().
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
 export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
-  const text = equalsAsWord(uncounted(spoken));
+  const text = withoutDoubt(equalsAsWord(uncounted(spoken)));
   if (changesInstead(text)) return null;
   const one = quickEdit(text, part, fallbackUnit, asked);
   if (one) return [one];

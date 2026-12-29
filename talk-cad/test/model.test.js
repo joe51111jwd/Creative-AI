@@ -2140,6 +2140,31 @@ test('a few words around the size Claude just asked for do not send it to Claude
   assert.equal(quickEdit('I think 160 mm', p, 'mm', ['a']), null, 'a length is no angle');
 });
 
+test('a size that is named with a word of doubt changes at once, as it does with "about"', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 50), h: size('Overall height', 30), bl: size('Base length', 70), bw: size('Base width', 45), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg'), n: size('Rib count', 4, '') });
+  const edits = (said, asked = []) => quickEdits(said, p, 'mm', asked)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  const length = ['the length is about 165', 'the length is roughly 165 mm', 'The length is around 165 mm.', 'the length is approximately 165', 'the length is maybe 165 mm', 'the length is probably 165', 'the length is somewhere around 165 mm',
+    'I think the length is 165', 'I think the length is 165 mm', 'I’d say the length is 165 mm', "I'd say the length is roughly 165 mm or so", 'I guess the length is 165', 'Okay, so I think the length is 165', 'no, I think the length is 165', 'the length, I think, is 165 mm',
+    'the length is 165 mm or so', 'the length is 165, I think', 'the length is 165 or so, probably', 'the length is probably about 165', 'the length is roughly one sixty five', 'I think the length should be 165 mm',
+    "it's roughly 165 mm long", "it's 165 mm long or so", "I think it's 165 mm long", "it's 165 mm or so long", 'make the length roughly 165 mm', 'make it maybe 165 mm long'];
+  for (const said of length) assert.deepEqual(edits(said), [['l', 165, 'mm']], said);
+  for (const said of ['the hole diameter is roughly 8 mm', 'I think the hole is 8 mm', 'the hole is 8 mm in diameter or so', 'the hole is probably 8 mm across', 'I think the hole has a radius of 4 mm']) assert.deepEqual(edits(said), [['d', 8, 'mm']], said);
+  for (const said of ['the tilt is roughly 45 degrees', 'I think the tilt angle is 45', 'the tilt angle is 45 degrees or so', 'the tilt is around 45 degrees']) assert.deepEqual(edits(said), [['a', 45, 'deg']], said);
+  assert.deepEqual(edits("I think it's 160 long, roughly 60 wide and 35 or so tall"), [['l', 160, 'mm'], ['w', 60, 'mm'], ['h', 35, 'mm']]);
+  assert.deepEqual(edits('the base is 60 wide and roughly 80 long'), [['bw', 60, 'mm'], ['bl', 80, 'mm']], 'both are about the base');
+  assert.deepEqual(edits("it's roughly 160 by 60 by 35"), edits("it's about 160 by 60 by 35"));
+
+  const toClaude = [...['almost', 'nearly', 'just under', 'just over', 'at least', 'at most'].flatMap((t) => [`the length is ${t} 165 mm`, `I think the length is ${t} 165 mm`, `it's ${t} 165 mm long or so`]),
+    'the length is between 160 and 165 mm', 'I think the length is between 160 and 165', 'the length is roughly between 160 and 165 mm',
+    'is the length roughly 165', 'is the length 165 or so', 'is the length maybe 165', 'the length is roughly 165?', 'I think the length is 165?', 'maybe is the length 165', 'should the length be around 165',
+    "I don't think the length is 165", 'I think the length is not 165', "the length isn't roughly 165", 'the length is 165, maybe 170', 'the length is 165 or maybe 170',
+    'maybe make the length 165', 'I think a 5 mm hole', 'maybe just go with 165 for the length', 'go with 165 for the length, I think', 'the wall around the hole is 3 mm',
+    "I think it's 10 mm too long", 'make it 10 mm longer or so', 'make it roughly 10 mm longer', 'maybe two more ribs', 'I think 165'];
+  for (const said of toClaude) assert.equal(edits(said), null, said);
+  assert.equal(edits("I think it's 55 mm wide", ['bw']), null, 'it may be what Claude asked about');
+});
+
 test('a size read off a ruler answers Claude in everyday words', () => {
   const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
   const p = withParams({ length: size('Overall length', 100), d: size('Hole diameter', 50) });

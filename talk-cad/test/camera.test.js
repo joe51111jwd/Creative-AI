@@ -218,6 +218,30 @@ test('an empty picture does not take an added photo along that Claude has not se
   assert.deepEqual(camera.views, [unseen]);
 });
 
+test('removing a picture takes only that one, and says nothing about its scene', async (t) => {
+  const canvas = () => ({
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const before = ['document', 'createImageBitmap'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: canvas } });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 40, height: 30, close() {} }) });
+  const freed = t.mock.method(URL, 'revokeObjectURL').mock;
+  const onViews = t.mock.fn();
+  const camera = createCamera({}, { onViews });
+  const [wrong, alike] = [await camera.addPhoto(), await camera.addPhoto()];
+  alike.sent = true;
+  camera.remove(wrong);
+  assert.deepEqual(camera.views, [alike]);
+  assert.deepEqual(freed.calls.map((c) => c.arguments[0]), [wrong.url]);
+  assert.deepEqual(onViews.mock.calls.at(-1).arguments[0], [alike]);
+  assert.equal(camera.shows(wrong), true);
+  const told = onViews.mock.callCount();
+  camera.remove(wrong);
+  assert.equal(onViews.mock.callCount(), told, 'a picture that is not kept changes nothing');
+});
+
 test('of 45 pictures 40 stay, the ones Claude has seen go first, and their addresses are freed', async (t) => {
   const canvas = () => ({
     getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),

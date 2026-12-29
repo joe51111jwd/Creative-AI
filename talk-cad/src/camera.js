@@ -426,6 +426,13 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
       views = views.filter((v) => !gone.includes(v));
       onViews(views);
     },
+    // Only this picture goes: others that look like it stay, and its scene may be kept again.
+    remove(shot) {
+      if (!views.includes(shot)) return;
+      URL.revokeObjectURL(shot.url);
+      views = views.filter((v) => v !== shot);
+      onViews(views);
+    },
     forget() {
       empty = [];
       held = null;

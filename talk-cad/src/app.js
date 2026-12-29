@@ -117,6 +117,7 @@ let loose = []; // the last phrases that were answered but changed nothing: the 
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
+const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let adding = 0; // photos still being opened, which are asked about together
 let shown = new Map(); // the last pictures of each side, and whether they named it or Claude did
 let named = []; // what each picture they named a side for looks like, with that side
@@ -880,7 +881,9 @@ async function ask(task, unprompted = false, beside = false) {
     if (building) busy(true);
   }
   const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
-  const pics = await pictures(task, said, beside ? [] : shots).catch(() => []);
+  const gather = () => pictures(task, said, beside ? [] : shots).catch(() => []);
+  let pics = await gather();
+  while (pics.some((p) => takenOut.has(p.shot))) pics = await gather(); // taken out while the others were gathered
   if (task === 'check') await engine.checked(); // its answer is held against this report, so that needs every warning
   if (gone()) return;
   mine.report = report; // the pictures waited for the last build
@@ -1448,12 +1451,15 @@ function take(given, mine) {
   if (res.kind === 'ask') mine.ask = res;
   if (res.kind === 'empty') {
     // The MODEL picture and the closer cuts have no shot, so they are passed over.
-    for (const n of res.numbers) if (mine.pics[n - 1]?.shot) camera.drop(mine.pics[n - 1].shot);
+    for (const n of res.numbers) {
+      const shot = mine.pics[n - 1]?.shot;
+      if (shot && !takenOut.has(shot)) camera.drop(shot);
+    }
   }
   if (res.kind === 'seen') {
     for (const { picture, ...seen } of res.pictures) {
       const shot = mine.pics[picture - 1]?.shot;
-      if (!shot) continue;
+      if (!shot || takenOut.has(shot)) continue;
       const kept = camera.views.filter((v) => shows(shot, v));
       const said = saidSide(shot);
       for (const v of new Set([shot, ...kept])) {
@@ -1468,7 +1474,7 @@ function take(given, mine) {
       if (!seen.sure) continue;
       rec?.seen(said ?? seen.side, mine.event);
       // By the time an older picture is answered they may be holding the part another way.
-      if (shot === latest || shows(shot, latest)) turnTo(said ?? seen.side);
+      if (latest && shows(shot, latest)) turnTo(said ?? seen.side);
     }
   }
   if (res.kind === 'stop') {
@@ -1662,6 +1668,7 @@ function drawViews(views) {
     const there = $('views').children[i];
     if (there !== b) $('views').insertBefore(b, there ?? null);
   });
+  offerRemove();
   sawSomething();
 }
 
@@ -1957,6 +1964,7 @@ function leavePhoto() {
 let frozen = null;
 async function openMeasure(shot) {
   frozen = shot;
+  offerRemove();
   setMode('measure');
   await measure.open(shot.blob);
   readKnown();
@@ -1966,6 +1974,27 @@ async function openMeasure(shot) {
 function closeMeasure() {
   measure.close();
   setMode(mode);
+}
+// The camera may let go of the open picture by itself, for a sharper one of that side.
+function offerRemove() {
+  $('remove-picture').hidden = !camera.views.includes(frozen);
+}
+// The model stays as it is: Undo takes back what the picture caused.
+function removePicture() {
+  const shot = frozen;
+  closeMeasure();
+  takenOut.add(shot);
+  camera.remove(shot);
+  shots = shots.filter((p) => p.shot !== shot);
+  lately = lately.filter((p) => p.shot !== shot);
+  for (const [side, old] of shown) shown.set(side, old.filter((o) => o.shot !== shot));
+  if (latest === shot) latest = null;
+  if (mode === 'photo' && $('still').src === shot.url) {
+    const left = camera.views.at(-1);
+    if (!left) return leavePhoto();
+    $('still').src = left.url;
+  }
+  draw();
 }
 
 let reading = null; // { value, unit }
@@ -2198,6 +2227,7 @@ $('measure').onsubmit = (e) => {
   useReading();
 };
 $('measure-close').onclick = closeMeasure;
+$('remove-picture').onclick = removePicture;
 $('type').onsubmit = (e) => {
   e.preventDefault();
   const text = $('words').value.trim();

@@ -190,6 +190,43 @@ test('a phrase that changed nothing is read together with the new words', () => 
   assert.doesNotMatch(conversation({ unfinished: ['the circles on the'] }), /read them together/, 'only new words can finish it');
 });
 
+test('Claude is told to send a body again as a hollow one once its inside is seen', () => {
+  for (const task of ['words', 'look', 'check']) {
+    const prompt = buildPrompt({ part: emptyPart(), task });
+    const now = prompt.slice(prompt.indexOf('---- NOW'));
+    assert.match(now, /own step again first, with the same id, .* and "hollow"/, task);
+    assert.match(now, /Never cut pockets into a solid body/, task);
+    assert.match(now, /\{"remove"\} the pockets and ribs .* stand within the new space/, task);
+  }
+});
+
+test('bodies that are cut into while still solid are named after the steps', () => {
+  const box = (id, more) => ({ id, type: 'extrude', at: [0, 0, 0], depth: 20, shape: { kind: 'rect', w: 60, h: 40 }, ...more });
+  const pocket = (more) => box('pocket', { op: 'cut', depth: 15, ...more });
+  const named = (features, task) => {
+    const prompt = buildPrompt({ part: { ...emptyPart(), features }, task });
+    return /\nSteps, in order:\n(?:\{.*\}\n)+\nStill solid, [^:]*: ([^.]*)\. That is fine for a body that really is solid/.exec(prompt)?.[1] ?? (prompt.includes('Still solid') ? 'misplaced' : null);
+  };
+  const arm = { group: 'arm' };
+  const wall = { hollow: { t: 2, open: ['-Z'] } };
+  assert.equal(named([box('body'), pocket()]), 'body');
+  assert.equal(named([box('body'), { id: 'bore', type: 'hole', axis: '-Z', at: [0, 0, 20], d: 5, depth: 'through' }]), 'body');
+  assert.equal(named([box('body'), box('cover', arm), pocket(arm)]), 'cover', 'only the piece that is cut');
+  assert.equal(named([box('body'), box('lug'), pocket()]), 'body, lug');
+  assert.equal(named([box('body')]), null, 'a plain block');
+  assert.equal(named([box('body', wall), pocket()]), null, 'a hollow one');
+  assert.equal(named([box('body'), pocket(arm)]), null, 'the cut is in another piece');
+  assert.equal(named([box('body'), pocket(), box('foot')]), 'body', 'a cut does not reach what is added after it');
+  const shell = { id: 'walls', type: 'shell', t: 2, open: ['+Z'] };
+  assert.equal(named([box('body'), shell, pocket()]), null, 'hollowed by a shell');
+  assert.equal(named([box('body'), { ...shell, ...arm }, pocket()]), 'body', 'the shell is in another piece');
+  assert.equal(named([box('body'), pocket({ off: true })]), null, 'the cut is hidden');
+  assert.equal(named([box('body', { off: true }), box('lug'), pocket()]), 'lug', 'the body is hidden');
+  assert.equal(named([]), null);
+  for (const task of ['words', 'fill', 'look', 'check', 'talk']) assert.equal(named([box('body'), pocket()], task), 'body', task);
+  for (const task of ['rough', 'repair']) assert.equal(named([box('body'), pocket()], task), null, task);
+});
+
 const touched = (steps, joints = [], sizes = []) => ({ steps, joints, sizes });
 
 test('what they took back is named, at most six names', () => {

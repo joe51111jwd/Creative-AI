@@ -94,6 +94,15 @@ test('Claude is told about groups, joints and matching the pose', () => {
   }
 });
 
+test('Claude is told how to read a movement', () => {
+  const rule = stepsText().split('\n').find((l) => l.startsWith('A MOVEMENT picture'));
+  assert.match(rule, /nobody has to name a hinge/);
+  assert.match(rule, /leave out whatever all pieces do together, and find the piece that still moves against the rest/);
+  assert.match(rule, /"min" and "max" as far as the piece was moved.* "now" for the pose in the last frame/);
+  assert.match(rule, /no group yet, first send its steps again with a "group"/);
+  assert.match(TASKS.words, /MOVEMENT picture.* send its \{"joint"\} line, after moving its steps into a group/);
+});
+
 test('Claude is told to model one of a pair and copy it', () => {
   const rule = stepsText().split('\n').find((l) => l.startsWith('For a pair'));
   assert.match(rule, /"type":"copy","of":"left","group":"right","mirror":"X"/);

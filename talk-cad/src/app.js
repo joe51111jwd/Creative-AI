@@ -16,7 +16,7 @@ import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
-import { REMEMBERED, SIDE_NAMES, insideAsked, sideShown, sidesMentioned, viewAsked } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { hasSteps, newestModel, readEvents, recordingFile } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
@@ -43,6 +43,7 @@ const LATELY = 8; // pictures taken with the last sentences, kept for when the p
 const JUDGED_SIDES = 3; // most photos, each of another side, that two models are judged by
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
 const AGAIN = [3000, 10000, 30000]; // until a request that failed is tried again: the first time, the second, and from then on
+const MOVEMENTS = 2; // most movements that go with one request
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const PAUSED = 'The last sides changed nothing, so I have stopped looking. Say what is missing, or press Model this view.';
@@ -751,10 +752,21 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     if (camera.live) taken.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${quote}".`, at: Date.now(), quote, main: true });
     shots.push(...taken);
     lately = [...lately, ...taken].slice(-LATELY);
+    if (movementShown(text)) addMovement(quote);
   }
   drawUndo();
   save();
   schedule();
+}
+
+// The movement they have just shown goes with their words, when the camera saw one.
+function addMovement(quote) {
+  const shown = {
+    movement: camera.movement().catch(() => null),
+    text: `A MOVEMENT picture, for "${quote}": the frames of one movement in order, from left to right and then the row below, each under its number and its time from the first one.`,
+  };
+  shots.push(shown);
+  shown.movement.then((blob) => blob || (shots = shots.filter((p) => p !== shown)));
 }
 
 // Until they choose, follow the unit most of their own sizes were given in.
@@ -931,7 +943,7 @@ async function pictures(task, said, shots, sides) {
     const twin = out.find((o) => o.shot && shows(o.shot, shot));
     if ((instead || twin.instead) && !twin.text.includes(text)) twin.text += ` ${text}`;
   };
-  const taken = await withPart(await Promise.all(shots.map(async (p) => ({ ...p, shot: await p.shot }))));
+  const taken = await withPart(await Promise.all(shots.filter((p) => !p.movement).map(async (p) => ({ ...p, shot: await p.shot }))));
   let main = taken.findLast((p) => p.main && p.shot) ?? taken.at(-1);
   // Whoever has pressed Stop is no longer showing the part: that room goes to the sides still waiting, or to those the model is compared with.
   if (!main && camera.live && !(finishing && (task === 'check' || unseen()))) main = { shot: await camera.grab(), text: 'The camera right now.' };
@@ -954,6 +966,13 @@ async function pictures(task, said, shots, sides) {
     // Each sentence may point at something else, so it keeps its own picture.
     const most = Math.min(room, out.length + 2);
     for (const p of [...taken.filter((o) => o.frozen), ...taken.toReversed().filter((o) => o.main)]) if (out.length < most) addTaken(p);
+  }
+  if (task !== 'rough') {
+    // Like the closer cuts it goes without a shot: a place in it is no place in a picture of the camera.
+    for (const { movement, text } of shots.filter((p) => p.movement).slice(-MOVEMENTS)) {
+      const blob = await movement;
+      if (blob && out.length < room) out.push({ blob, text });
+    }
   }
   // Words go at once, also when the camera has dropped out and there is no picture.
   const enough = (task === 'rough' && out.length) || (task === 'words' && (out.length || camera.stream));
@@ -1128,7 +1147,8 @@ async function ask(task, unprompted = false, beside = false) {
     for (const id of good.keys()) if (!s.part.features.some((f) => f.id === id)) good.delete(id); // removed since: the same id is now a new step
     if (building) busy(true);
   }
-  const sent = unprompted ? [] : [...shots]; // before waiting: what is said meanwhile goes in the next one
+  // Before waiting: what is said meanwhile goes in the next one. A rough sketch has no joints, so a movement waits for the request after it.
+  const sent = shots.filter((p) => (p.movement ? task !== 'rough' && !beside && !together : !unprompted));
   const gather = () => pictures(task, said, beside ? [] : shots, together && sidesTogether(camera.views, report?.box)).catch(() => []);
   if (together) auto.together = true;
   let pics = await gather();

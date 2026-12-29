@@ -1,0 +1,60 @@
+// "It goes like this" takes the movement the camera has just seen along to Claude.
+import assert from 'node:assert/strict';
+import { bench, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+
+openPage(steadyCamera);
+
+const block = [{ say: 'A block.' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 77, h: 20 } } }];
+const list = ({ prompt }) => prompt.split('---- PICTURES ----')[1].split('---- NOW ----')[0].trim().split('\n');
+const rowIn = (request) => list(request).findIndex((l) => /MOVEMENT picture/.test(l));
+async function asked(find, what) {
+  for (let i = 0; i < 200 && !bench.asked.some(find); i++) await wait(50);
+  assert.ok(bench.asked.some(find), what);
+  await idle();
+  return bench.asked.find(find);
+}
+async function sentWith(words) {
+  await speak(words);
+  return asked((a) => a.prompt.split('NEW words:\n')[1]?.includes(words), `"${words}" is sent`);
+}
+async function turnTo(side) {
+  await bench.page.evaluate((n) => (window.side = n), side);
+  await wait(900); // until the camera has looked at it
+}
+const sizeOf = (data) => bench.page.evaluate(async (jpeg) => {
+  const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${jpeg}` });
+  await image.decode();
+  return [image.width, image.height];
+}, data);
+
+test('a movement shown with the first words waits for the request after the rough sketch', async () => {
+  bench.answers = [block];
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  await wait(900);
+  await turnTo(1);
+  assert.equal(rowIn(await sentWith('It goes like this')), -1);
+  await asked((a) => rowIn(a) >= 0, 'the movement is sent after it');
+  assert.equal(bench.asked.filter((a) => rowIn(a) >= 0).length, 1, 'once');
+});
+
+test('with a still camera only the usual pictures go', async () => {
+  await sentWith('This is what the front looks like');
+  await wait(8500);
+  const request = await sentWith('it moves like that');
+  assert.equal(rowIn(request), -1);
+  assert.match(list(request)[0], /finished saying "it moves like that"/);
+});
+
+test('the row goes with the sentence, before the sides shown earlier', async () => {
+  await turnTo(2);
+  const request = await sentWith('it opens like this at the front');
+  const lines = list(request);
+  const at = rowIn(request);
+  assert.match(lines[0], /finished saying/);
+  assert.match(lines[at], /for "it opens like this at the front": the frames of one movement in order.* its time from the first one\./);
+  assert.ok(at > 0 && at < lines.findIndex((l) => /The front, as they showed it earlier/.test(l)), lines.join('\n'));
+  assert.equal(request.images, lines.length);
+  assert.deepEqual(await sizeOf(request.pictures[at]), [960, 392], 'two frames beside each other, under their captions');
+  assert.deepEqual(bench.errors, []);
+});

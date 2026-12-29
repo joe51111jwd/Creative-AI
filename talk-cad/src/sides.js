@@ -1,4 +1,5 @@
 // The sides of a part as people name them: which one a sentence shows, and which it talks about.
+// Also whether a sentence shows a movement.
 
 const WORDS = {
   front: /front/,
@@ -110,3 +111,25 @@ export function sidesMentioned(sentence) {
     .replace(new RegExp(`\\b(${THE}) left (and|or) (?=right\\b)`, 'g'), '$1 left $2 the ');
   return MENTIONED.map(([id, pattern]) => [id, plain.search(pattern)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }
+
+// How people say that a piece moves. The second list also says how something is shaped ("it folds down here"),
+// so those words count only when they are shown: "it folds like this".
+const MOVING = 'open|close|shut|slide|swing|rotate|spin|flip|pivot|swivel|unfold|retract|move';
+const SHOWN_MOVING = `${MOVING}|go|turn|fold|tilt|lift|pop|pull|push|press|roll|drop|come|snap|click|lock|crank|hinge`;
+const does = (verbs) => `(?:${verbs})e?s`;
+const IT = "(?:it|this|that|they|these|those|you|we|i|(?:the|this|that|these|those|my|your|its)(?: [\\w']+){1,3}?)";
+const WAY = '(?:out|in|up|down|open|shut|closed|back|forwards?|backwards?|around|round|over|off|apart|away|sideways|along|all the way)';
+const MOVEMENT_SHOWN = [
+  // "It goes like this", "you open it like that". In "when I open it it looks like this" the look is shown.
+  `(?:\\b${does(SHOWN_MOVING)}|\\b(?:it|they|these|those|you|we|i|can|will|would|should|to) (?:${SHOWN_MOVING}))(?: (?!(?:looks?|is|are|was|were|seems?|feels?)\\b)[\\w']+){0,3} (?:like (?:this|that)|this way|that way)\\b`,
+  // "Watch how it moves", but not "I want to see how it moves", which asks for it.
+  `(?:\\b(?:watch|notice|look(?: at)?)|(?<!\\b(?:to|me|i) )\\bsee|\\b(?:this|that|here)(?: is|'s)) how ${IT} (?:${does(MOVING)}|${MOVING}|turns?|folds?|tilts?|lifts?|comes? (?:off|out|apart))\\b`,
+  `\\b(?:this|that)(?: is|'s) how ${IT} goes?$`,
+  `\\bwatch ${IT} (?:${SHOWN_MOVING})\\b`,
+  // "This slides out", "it opens up here". With other words after it, it may say what is wrong: "it opens up too far".
+  `(?<!\\b(?:how|where|when|if|once|until|unless|whether|sure|before|after) )\\b(?:it|(?:this|that)(?: [\\w']+){0,2}?) ${does(MOVING)}(?: ${WAY}){0,2}(?= (?:and|here|there|now|too$|of|from|about|by|\\d)|$)`,
+].map((words) => new RegExp(words));
+const DENIED = /\b(?:why|not|never|cannot|stop|\w+n't)\b/;
+
+// Whether a sentence says that the person is showing how something moves.
+export const movementShown = (sentence) => sentence.split(/[.,!?;:]+(?!\d)/).map(tidy).some((part) => !DENIED.test(part) && MOVEMENT_SHOWN.some((pattern) => pattern.test(part)));

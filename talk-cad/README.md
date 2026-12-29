@@ -8,6 +8,7 @@ Hold a real part up to the camera, turn it around, put a ruler on it and say wha
 - **Light it:** press **Light** under the camera, or say "light on", and a wide white frame around the camera picture lights the part with the screen. Say "light off" to end it. It works best close to a bright screen.
 - **Measure it:** lay a ruler on the part and Claude reads it, or freeze the picture and drag marks for a more careful reading.
 - **Fix it:** say "make the wall three millimetres", or type over any size. "Undo", "undo the last two changes", "undo everything" and "check it" work by voice too.
+- **Show how it moves:** open, slide or turn a piece in front of the camera and say "it goes like this", "watch how it moves" or "this slides out" as you finish. The last seconds go to Claude as one row of small pictures, and the hinge or slide comes from them.
 - **Turn it:** press Front, Top, Side, Back, Left or Bottom under the 3D view, or say "show me the back", "show me the underside", "show it from above" or "top view". "Show me the whole thing" or "reset the view" goes back to the corner view. While recording it also turns by itself to the side you say you are showing, as in "let's check out the bottom", or that Claude sees in the newest picture. After you turn or zoom it yourself it stays that way for 20 seconds, unless you name a side you are showing.
 - **Open it:** a part with a hinge or a sliding piece gets a slider under the 3D view, in degrees or in your unit. Drag that or the piece itself, or say "open it", "open it halfway", "open it 45 degrees", "close it to 20 degrees", "swing it open", "shut it" and "close it". "Close the lid" moves only the piece with that name. For a sliding piece, "slide the tray out", "push it in" and "pull it out 10 mm" work too.
 - **Look inside:** press Inside, or say "show me the inside", "look inside", "cut it open" or "cut it in half", and the half that faces you is cut away. Press it again or say "close the cut" to close the model. "Close it" does the same on a part with no moving piece.
@@ -54,7 +55,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/fields.js` | the fields each step may have, to report one that does nothing |
 | `src/prompt.js` | everything Claude is told |
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |
-| `src/sides.js` | which side a sentence shows or talks about |
+| `src/sides.js` | which side a sentence shows or talks about, and whether it shows a movement |
 | `src/pieces.js` | the pieces of the part, the best pictures of each, and which kept sides fill up a request that is no check |
 | `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the picture and text that Claude gets |
 | `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view and the lists |

@@ -74,7 +74,7 @@ Press Start and it **builds as you talk and records at the same time**.
 
 - **Building** uses the Claude Code CLI signed in on this computer, and counts toward that plan's usage. Your words and some of the pictures are sent to Claude. The page says so if Claude Code is missing or signed out.
 - **Recording** keeps the camera at up to 60 frames a second, your voice, the screen, stills, and every event with what caused it, in `recordings/`. The recording itself is not uploaded. [RECORDINGS.md](RECORDINGS.md) explains the files, and `review.html` plays one back.
-- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved, starts another recording with the same model and talk. Start begins a new part.
+- **Stop and save** first lets the model finish what you said last and study the last sides you showed. Press it again to stop at once. **Carry on with this part**, shown once it is saved, starts another recording with the same model and talk. Start begins a new part. The name and notes you type after a recording save themselves.
 - Tick "Only record, do not build" to send nothing to Claude.
 
 The top of the page shows the version it runs and when that update landed, and says so when a newer one is out.

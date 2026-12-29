@@ -46,7 +46,7 @@
 #record dl { margin: 0; display: grid } #record dt { font-size: 14px; color: #ced8f5; padding-top: 8px; border-top: 1px solid #ffffff38 } #record dd { margin: 0 0 8px; font: 600 18px/1.25 var(--head); font-variant-numeric: tabular-nums }
 .level { display: inline-block; vertical-align: middle; width: 160px; height: 8px; margin-right: 10px; border-radius: 4px; background: #0b1a45; overflow: hidden } .level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s }
 #record :is(input:not([type=checkbox]), textarea, select) { font: inherit; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 8px; background: #fff; color: #14171a }
-#record form { display: grid; gap: 8px } #record dd select { font: 16px Barlow, system-ui, sans-serif; margin-top: 6px } #record dd p { margin-top: 6px; font: 14px/1.4 Barlow, system-ui, sans-serif }
+#record form { display: grid; gap: 8px } #record > form { padding: 10px 20px } #record dd select { font: 16px Barlow, system-ui, sans-serif; margin-top: 6px } #record dd p { margin-top: 6px; font: 14px/1.4 Barlow, system-ui, sans-serif }
 @media (max-width: 760px) { [data-record=only] main { display: flex } [data-record=only] #stage { height: 56dvh } #record { order: 0 } }
 
 /* watching it back */

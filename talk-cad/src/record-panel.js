@@ -27,6 +27,7 @@ const el = (tag, props = {}, ...kids) => {
 export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onListen, onStop, onCarryOn }) {
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
+  let about = null; // the notes on the recording that was just saved
   const more = el('button', { id: 'carry-on', className: 'main', hidden: true, onclick: onCarryOn }, 'Carry on with this part');
 
   // ---------- before ----------
@@ -134,6 +135,8 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
       live.glance,
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), live.list,
         el('h2', {}, 'Being recorded'), facts));
+    const typed = about;
+    typed?.save().then((kept) => kept || box.append(typed.form)); // still there to save again
     const [track] = stream.getVideoTracks();
     limits(track);
     await camera(track);
@@ -178,30 +181,74 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // ---------- after ----------
 
-  function stopped(done) {
-    live = null;
+  // The form saves itself: a second after the last key, and whenever `save` is called.
+  function notesOn(id) {
     const name = el('input', { placeholder: 'What was the part?', ariaLabel: 'Name of the part' });
     const notes = el('textarea', { rows: 4, placeholder: 'What should the model get right? What went wrong?', ariaLabel: 'Notes' });
     const said = el('p', { className: 'where', role: 'status' });
+    const typed = () => ({ name: name.value.trim(), notes: notes.value.trim() });
+    const empty = () => !name.value.trim() && !notes.value.trim();
+    let stored = JSON.stringify(typed());
+    let timer;
+    let last = Promise.resolve();
+    const unsaved = () => !empty() && JSON.stringify(typed()) !== stored;
+    async function send(leaving) {
+      const now = typed();
+      try {
+        await recorder.notes(id, now, leaving);
+      } catch {
+        said.textContent = 'The notes could not be saved.';
+        return false;
+      }
+      stored = JSON.stringify(now);
+      said.textContent = 'Notes saved.';
+      return true;
+    }
+    // One at a time, so an older text never lands on a newer one. False when they could not be saved.
+    function save() {
+      clearTimeout(timer);
+      return (last = last.then(() => !unsaved() || send()));
+    }
     const form = el('form', {
-      onsubmit: async (e) => {
-        e.preventDefault();
-        await recorder.notes(done.id, { name: name.value.trim(), notes: notes.value.trim() }).then(() => (said.textContent = 'Notes saved.'), () => (said.textContent = 'The notes could not be saved.'));
+      oninput() {
+        said.textContent = '';
+        clearTimeout(timer);
+        timer = setTimeout(save, 1000);
       },
-    }, name, notes, el('button', { className: 'main' }, 'Save notes'));
+      async onsubmit(e) {
+        e.preventDefault();
+        if (await save()) said.textContent = empty() ? 'Empty notes are not saved.' : 'Notes saved.';
+      },
+    }, name, notes, el('button', { className: 'main' }, 'Save notes'), said);
+    return { form, save, unsaved, leave: () => unsaved() && send(true) };
+  }
+
+  function stopped(done) {
+    live = null;
+    // Both wait for the notes, and stay here when those could not be saved.
+    const all = async () => (await save()) && form.isConnected && before();
+    const watch = async (e) => {
+      if (!unsaved() || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      const { href } = e.currentTarget;
+      if (await save()) location.href = href;
+    };
+    about = notesOn(done.id);
+    const { form, save, unsaved } = about;
     box.replaceChildren(el('div', { className: 'pad' },
       el('h2', {}, done.safe ? `Saved: ${time(done.seconds)}, ${bytes(done.bytes)}` : 'The end of this recording did not reach the disk'),
-      more, form, said,
-      el('div', { className: 'row' }, el('a', { className: 'button', href: `review.html?id=${done.id}` }, 'Watch it back'),
-        el('button', { onclick: () => recorder.reveal(done.id) }, 'Show the files'), el('button', { onclick: before }, 'All recordings')),
+      more, form,
+      el('div', { className: 'row' }, el('a', { className: 'button', href: `review.html?id=${done.id}`, onclick: watch }, 'Watch it back'),
+        el('button', { onclick: () => recorder.reveal(done.id) }, 'Show the files'), el('button', { onclick: all }, 'All recordings')),
       el('p', { className: 'where' }, done.folder)));
-    name.focus();
+    form.querySelector('input').focus();
   }
 
   document.addEventListener('keydown', (e) => {
     if (live && e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.target.matches('input, textarea, select')) mark(trace('press', { control: 'M', label: 'M' }));
   });
   navigator.mediaDevices.addEventListener('devicechange', listCameras);
+  addEventListener('pagehide', () => about?.leave());
   before();
 
   return {

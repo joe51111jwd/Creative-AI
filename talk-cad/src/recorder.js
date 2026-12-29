@@ -37,8 +37,8 @@ export async function connectRecorder(on) {
 function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCamera = () => {} } = {}) {
   let now = null; // the session being recorded
 
-  const post = async (url, body) => {
-    const r = await fetch(url, { method: 'POST', body });
+  const post = async (url, body, more) => {
+    const r = await fetch(url, { method: 'POST', body, ...more });
     if (!r.ok) throw Object.assign(new Error(await r.text()), { status: r.status });
     return r.headers.get('content-type')?.includes('json') ? r.json() : null;
   };
@@ -395,7 +395,8 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {}, onCame
       recordTo(null);
       return { id: s.id, folder: s.folder, seconds, bytes: s.bytes, safe, summary };
     },
-    notes: (id, notes) => post(`/rec/${id}/notes`, JSON.stringify(notes)),
+    // `leaving` lets it outlast the page. Only then, because the browser takes no more than 64 KB that way.
+    notes: (id, notes, leaving = false) => post(`/rec/${id}/notes`, JSON.stringify(notes), { keepalive: leaving }),
     reveal: (id) => post(`/rec/${id}/reveal`),
     list: () => fetch('/rec/list').then((r) => r.json()),
   };

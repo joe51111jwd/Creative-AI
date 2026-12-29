@@ -86,3 +86,82 @@ test('a file that cannot be made does not stop the recording from being saved', 
   assert.ok(saved('model.stl').length > 0);
   assert.ok(events().some((e) => e.type === 'error' && e.where === 'model.step'));
 });
+
+const NOTES = 'What should the model get right?';
+const note = () => bench.page.getByPlaceholder(NOTES, { exact: false });
+const press = (name) => bench.page.getByRole('button', { name }).click();
+const latest = () => bench.page.evaluate(async () => (await fetch('/rec/list').then((r) => r.json()))[0]);
+const listed = () => until(() => document.querySelector('.sessions li'));
+const said = (words) => until((t) => document.querySelector('#record form [role=status]').textContent === t, words);
+let sent = 0;
+async function stopAndSave() {
+  await bench.page.evaluate(() => (Worker.prototype.postMessage = window.realSend));
+  await pressStop();
+  await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
+}
+
+test('“All recordings” keeps the notes just typed, and sends nothing when there are none', async () => {
+  bench.page.on('request', (r) => (sent += r.url().endsWith('/notes')));
+  const before = await latest();
+  await press('All recordings');
+  await listed();
+  assert.equal(sent, 0);
+  assert.deepEqual(await latest(), before);
+  await recordHeld();
+  await stopAndSave();
+  await note().fill('The corner is sharp.');
+  await press('All recordings');
+  await listed();
+  assert.equal((await latest()).notes, 'The corner is sharp.');
+  assert.equal(sent, 1);
+});
+
+test('so does “Carry on with this part”', async () => {
+  const carryOn = async () => {
+    await press('Carry on with this part');
+    await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  };
+  sent = 0;
+  await recordHeld();
+  await stopAndSave();
+  const { id } = await latest();
+  await carryOn();
+  assert.equal(sent, 0);
+  await stopAndSave();
+  const second = await latest();
+  assert.notEqual(second.id, id);
+  await note().fill('It has two holes.');
+  await carryOn();
+  const all = await bench.page.evaluate(() => fetch('/rec/list').then((r) => r.json()));
+  assert.equal(all.find((r) => r.id === second.id).notes, 'It has two holes.');
+  assert.equal(all.find((r) => r.id === id).notes, undefined);
+  assert.equal(sent, 1);
+  await stopAndSave();
+});
+
+test('notes save by themselves, stay when that fails, and an empty form is never sent', async () => {
+  sent = 0;
+  await note().fill('The lid is open.');
+  await said('Notes saved.');
+  assert.equal((await latest()).notes, 'The lid is open.');
+  await press('Save notes');
+  await said('Notes saved.');
+  await note().fill('');
+  await press('Save notes');
+  await said('Empty notes are not saved.');
+  assert.equal(sent, 1);
+  assert.equal((await latest()).notes, 'The lid is open.');
+  await bench.page.route('**/notes', (r) => r.abort());
+  await note().fill('The lid is shut.');
+  await press('All recordings');
+  await said('The notes could not be saved.');
+  assert.equal(await note().inputValue(), 'The lid is shut.');
+  await bench.page.unroute('**/notes');
+});
+
+test('leaving the page keeps them too', async () => {
+  await note().fill('The lid slides.');
+  await bench.page.reload();
+  await listed();
+  await until(async () => (await fetch('/rec/list').then((r) => r.json()))[0].notes === 'The lid slides.');
+});

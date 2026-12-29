@@ -1244,3 +1244,50 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: scripts and all 51 answers' times in /tmp/t043a3.zcFU (`main.mjs`, `start.mjs`, `sum.mjs`, `out.jsonl`), which macOS clears after a while
 - Brief conflicts or change requests: none
 - Next step: build the limit of 6 into C-043a, and see in a played-again recording whether it holds with pictures
+
+### Entry 041
+- Date: 2026-12-29 11:59 PST
+- Agent: Claude Code
+- Goal: send Claude the measured width against length with the photo it was read from, and keep it only if the shapes get better, T-009i-2 (C-009a, C-033b, C-033c, card #1139). The next step of Entry 039
+- What changed: nothing in the code or the prompts. It was built, measured and taken out again, with its tests. TRIED.md has a line. Sonnet at low effort, `--runs 3 --check low --at-once 1`, before is commit 8052d926
+
+  **Not kept.** After the check the open case went from 88.1 to 88.5 on average, 0.4 more, while its runs differ by 10.8 before the change and 2.6 after it.
+
+  | thing | version | run | width in % of the length | shape before the check | shape after | outline side | outline front | outline above |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | shape-open-case (true width 70.0) | before | 1 | 68.9 | 85.7 | 85.7 | 98.2 | 100 | 97 |
+  | shape-open-case | before | 2 | 68.9 | 83.9 | 83.9 | 94.8 | 95 | 97.5 |
+  | shape-open-case | before | 3 † | 70.0 | 94.7 | 94.7 | 100 | 100 | 99.5 |
+  | shape-open-case | after | 1 | 69.4 | 89.4 | 89.4 | 96.5 | 95 | 98.5 |
+  | shape-open-case | after | 2 | 69.4 | 86.8 | 86.8 | 93.2 | 92.7 | 98.3 |
+  | shape-open-case | after | 3 | 69.4 | 89.6 | 89.4 | 96.5 | 95 | 98.4 |
+  | shape-polished-knob (round, true width 100) | before | 1 | 100 | 97.4 | 97.4 | 97.2 | 97.9 | 100 |
+  | shape-polished-knob | before | 2 | 100 | 91.1 | 91.3 | 91.8 | 92.5 | 100 |
+  | shape-polished-knob | before | 3 | 100 | 94.1 | 91.0 | 91.9 | 92.5 | 100 |
+  | shape-polished-knob | after | 1 | 100 | 92.0 | 94.9 | 95.6 | 96.1 | 100 |
+  | shape-polished-knob | after | 2 | 100 | 93.0 | 93.0 | 93.3 | 95.2 | 100 |
+  | shape-polished-knob | after | 3 | 100 | 91.2 | 94.4 | 95 | 95 | 100 |
+
+  | mean of the runs (spread) | shape before the check | shape after |
+  | --- | --- | --- |
+  | shape-open-case (practice) | 88.1 (10.8) > 88.6 (2.8) | 88.1 (10.8) > 88.5 (2.6) |
+  | shape-polished-knob (blind) | 94.2 (6.3) > 92.1 (1.8) | 93.2 (6.4) > 94.1 (1.9) |
+
+  - † the first try at the three "before" runs of the open case was cut off during run 3, about 8 hours before the others. Runs 1 and 2 were whole and count; run 3 was made again beside the "after" runs
+  - the width is the middle side of the finished model's box over its longest side
+- What it shows:
+  - **Claude does use the number.** It guessed the length as 90 in all six runs. The width was 62, 62 and 63 without the sentence, and 62.5 in all three runs with it
+  - **steadier, not better on average.** The worst run went from 83.9 to 86.8, the best from 94.7 to 89.6. Three runs are too few to call the smaller spread real
+  - **the number itself is a little low.** The photo from above gives 69.5 % at 600 pixels and 69.7 % at 1500, for a true 70.0 %. Rounded, that made 62.5 where 63 is right. The height was also 28 or 29 where 27 is right, which this number says nothing about
+  - it helps rarely: of the seven drawn photos looked at here, only the one of the open case from above gives a sure number. The knob never got the sentence, so its scores differ by chance only
+- What was tried:
+  - "Measured in this photo: the outline is 69.5 percent as wide as it is long." after "Cut close around the part.", made in one function used by the app and `scripts/eval.mjs`, only for a sure value
+  - one line of rules, only in requests with such a caption: "Where a photo says what was measured in it, make the outline seen there that wide for its length. Sizes they said or typed, or that you read off a ruler, still win."
+- Time in the browser, for a cut with a long side of 1500 pixels: 140 to 260 ms at full size, 24 to 47 ms in a copy with a long side of 600, copying included. The ratio of the open case differed by 0.3 % between the two
+- Decisions (and why):
+  - the knob is the rounded thing because it is no case like the open one, and is blind
+  - judged by the scores after the check, as in Entry 024. Before the check the answer is the same
+- Problems: none
+- Evidence: before it was taken out, `test/proportion.test.js` passed 12 of 12, and the two tests in `test/eval-pictures.test.js` that touch it passed. Rows, answers, logs and the change (`tried.patch`) are in `/tmp/t009i2`, which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: `src/proportion.js` is still not used by the app. Worth another try only when it is nearer to the true width, and with more than three runs, as it is the spread that seems to change

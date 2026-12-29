@@ -10193,6 +10193,124 @@ export function createKernel(r) {
     return pieces.length;
   }
 
+  // ---------- groups that nothing holds ----------
+
+  const PLAY = { least: 2, share: 1 / 200 }; // how far pieces that belong together may be apart: in mm, and as a share of the whole part
+  const farOff = new WeakMap(); // made -> made -> { gap, near, most }: what is known of how far two groups are apart
+
+  // How far apart two boxes are. What is in them is at least as far apart.
+  const boxGap = (a, b) => size([0, 1, 2].map((k) => Math.max(0, a[0][k] - b[1][k], b[0][k] - a[1][k])));
+
+  // The solids of a group with their boxes. A coil is slow to measure, so its sleeve stands in for it.
+  function lumpsOf(made) {
+    return made.lumps ??= [...(made.body?.solids ?? []), ...made.springs.map((s) => sleeveOf.get(s)?.() ?? s)].map((solid) => ({
+      solid, box: looseBox(solid), faces: once(() => solid.faces.map((face) => ({ face, box: looseBox(face) }))),
+    }));
+  }
+
+  // How low a group reaches. The mesh tells it at once, and the loose box of a curved body can reach far too low.
+  function lowestOf(made) {
+    return made.lowest ??= Math.min(
+      ...(made.mesh?.body.length ? [made.mesh.body[0].vertices.reduce((low, v, i) => (i % 3 === 2 ? Math.min(low, v) : low), Infinity)] : (made.body?.solids ?? []).map((s) => boxOf(s)[0][2])),
+      ...lumpsOf(made).slice(made.body?.solids.length ?? 0).map(({ box }) => box[0][2]),
+    );
+  }
+
+  const nearestFirst = (list, others, most) => list
+    .flatMap((a) => others.map((b) => ({ a, b, gap: boxGap(a.box, b.box) })))
+    .filter(({ gap }) => gap <= most)
+    .sort((p, q) => p.gap - q.gap);
+
+  // Whether two groups come within `most` of each other. Face by face, as the first two that are close settle it.
+  function comeNear(one, two, most) {
+    if (one.body && two.body && (shares.get(one.body)?.get(two.body) || shares.get(two.body)?.get(one.body))) return true;
+    const pairs = nearestFirst(lumpsOf(one), lumpsOf(two), most);
+    if (pairs.some(({ a, b }) => nearestFirst(a.faces(), b.faces(), most).some((p) => r.measureDistanceBetween(p.a.face, p.b.face) <= most))) return true;
+    // With no faces close, one can still lie wholly in the other.
+    const within = (a, b) => {
+      const p = a.solid.edges[0]?.startPoint.toTuple();
+      return p && overlap(b.box, [p, p]) && r.measureDistanceBetween(r.makeVertex(p), b.solid) < TOL;
+    };
+    return pairs.some(({ a, b }) => within(a, b) || within(b, a));
+  }
+
+  function groupGap(one, two) {
+    let least = Infinity;
+    for (const { a, b, gap } of nearestFirst(lumpsOf(one), lumpsOf(two), Infinity)) {
+      if (gap >= least) break;
+      least = Math.min(least, r.measureDistanceBetween(a.solid, b.solid));
+    }
+    return least;
+  }
+
+  // Finds the groups that hang in the air: neither they nor what they touch stands on the ground, which is as low as
+  // the part reaches. So a lid that lies beside its box is fine. Looks at the part as modelled, before the joints turn it,
+  // and pauses after each two groups it had to measure. With a solid hidden nothing is said, as that may be what holds the rest.
+  function* findFloating(groups, part) {
+    const all = [...groups].filter(([group, made]) => !part.aside?.includes(group) && (made.body?.solids.length || made.springs.length))
+      .map(([group, made]) => ({ group, made }));
+    if (all.length < 2 || part.features.some((f) => f.off && !isCut(f) && f.op !== 'cut')) return [];
+    const known = ({ made: a }, { made: b }) => {
+      if (!farOff.has(a)) farOff.set(a, new WeakMap());
+      if (!farOff.get(a).has(b)) farOff.get(a).set(b, {});
+      return farOff.get(a).get(b);
+    };
+    try {
+      for (const one of all) one.box = lumpsOf(one.made).map(({ box }) => box).reduce(join);
+      const most = Math.max(PLAY.least, dist(...all.map(({ box }) => box).reduce(join)) * PLAY.share);
+      const ground = Math.min(...all.map(({ made }) => lowestOf(made)));
+      const stands = ({ made }) => lowestOf(made) <= ground + most;
+      let left = all.filter((one) => !stands(one));
+
+      // Takes all that hangs together with these out of `left`.
+      const gather = function* (set) {
+        for (const one of set) {
+          for (const other of left) {
+            if (boxGap(one.box, other.box) > most) continue;
+            const pair = known(one, other);
+            if (pair.most !== most) {
+              Object.assign(pair, { near: comeNear(one.made, other.made, most), most });
+              yield;
+            }
+            if (pair.near) set.push(other); // the loop comes to it later
+          }
+          left = left.filter((other) => !set.includes(other));
+        }
+        return set;
+      };
+
+      yield* gather(all.filter(stands));
+      const found = [];
+      while (left.length) {
+        const set = yield* gather(left.splice(0, 1));
+        let nearest = { gap: Infinity };
+        for (const { a, b, gap } of nearestFirst(set, all.filter((one) => !set.includes(one)), Infinity)) {
+          if (gap >= nearest.gap) break;
+          const pair = known(a, b);
+          if (pair.gap === undefined) {
+            pair.gap = groupGap(a.made, b.made);
+            yield;
+          }
+          if (pair.gap < nearest.gap) nearest = { a, b, gap: pair.gap };
+        }
+        found.push(sayFloating(set, nearest));
+      }
+      return found;
+    } catch {
+      return []; // the shapes cannot be compared, and the part itself is fine
+    }
+  }
+
+  function sayFloating(set, { a, b, gap }) {
+    const name = ({ group }) => (group ? `"${group}"` : 'the fixed body');
+    const away = `${+gap.toFixed(1)} mm away from ${name(b)}`;
+    const names = set.map(name);
+    const text = names.length > 1
+      ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} float in the air together, nothing holds them: ${name(a)} is ${away}`
+      : `${names[0]} floats ${away}, nothing holds it`;
+    return { id: null, level: 'warning', kind: 'floating', groups: set.map(({ group }) => group), text };
+  }
+
   // The ids of the edges where a body runs on without a crease: both faces beside the edge, or
   // both ends of one face that closes on itself, look the same way all along it.
   function smoothEdges(faces) {
@@ -11192,7 +11310,7 @@ export function createKernel(r) {
   // id of each step just before it is built, and `onRow` is called before several go in at once,
   // which `singly` rules out. With `later`, copies and letters that miss the part, parts
   // that stick out, groups that run through each other, springs without room, steps that add
-  // nothing and groups in several pieces are not looked for, and `pieces` is left out:
+  // nothing, groups in several pieces and groups that nothing holds are not looked for, and `pieces` is left out:
   // check() does that, and returns only those problems. It is a generator that pauses
   // after each comparison, and may be left there for a newer build.
   // touch() is one more such look, at the ways of the joints. What it found is among the problems
@@ -11409,6 +11527,7 @@ export function createKernel(r) {
           ...yield* findHidden(chains, stepSolids, filled),
           ...yield* findLoose(groups),
           ...yield* findLooseLetters(chains, groups),
+          ...yield* findFloating(groups, part),
         ];
       };
     }

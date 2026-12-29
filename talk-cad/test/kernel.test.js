@@ -16,7 +16,11 @@ const kernel = await loadKernel();
 const PI = Math.PI;
 const part = (features, params = {}) => ({ name: 't', params, features, notes: [] });
 const near = (got, want, tol = 1e-4) => assert.ok(Math.abs(got - want) <= Math.abs(want) * tol + 1e-6, `got ${got}, wanted ${want}`);
-const clean = (out) => assert.deepEqual(out.problems, []);
+// Many parts here have a piece in the air to try something else. What is said about that has tests of its own.
+const grounded = (problems) => problems.filter((p) => p.kind !== 'floating');
+// With this among the steps the look for pieces in the air is left out, where a test counts what is measured.
+const HIDDEN_STEP = { id: 'spare', type: 'sphere', d: 1, off: true };
+const clean = (out) => assert.deepEqual(grounded(out.problems), []);
 const block = (w, d, h, more = {}) => ({ id: 'base', type: 'extrude', op: 'add', axis: '+Z', depth: h, shape: { kind: 'rect', w, h: d }, ...more });
 const boxIs = (out, want) => out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - want.flat()[i]) < 1e-3, `box ${JSON.stringify(out.box)}`));
 
@@ -4176,7 +4180,7 @@ test('looking for parts that poke out costs nothing without a hollow step or a c
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
   watched.build(part([{ ...openArm, hollow: undefined }, blade(JUST)]));
   assert.equal(looks, 0);
-  const p = { ...part([openArm, blade(JUST, { group: 'magazine' })]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
+  const p = { ...part([openArm, blade(JUST, { group: 'magazine' }), HIDDEN_STEP]), joints: [{ id: 'j', group: 'magazine', axis: '-Y', at: [-80, 0, 30], min: 0, max: 90, now: 0 }] };
   watched.build(p);
   assert.ok(looks > 0);
   looks = 0;
@@ -4263,7 +4267,7 @@ test('a part that is only inside or only outside a wall is ruled out before anyt
   const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (measured++, r.measureDistanceBetween(...a)) }));
   const post = (id, x, z, h) => ({ id, type: 'cylinder', group: id, at: [x, 0, z], d: 6, h });
   const looks = (...posts) => {
-    watched.build(part([openArm, ...posts]), { later: true });
+    watched.build(part([openArm, HIDDEN_STEP, ...posts]), { later: true });
     measured = 0;
     return [look(watched).map((p) => p.text), measured > 0];
   };
@@ -4418,7 +4422,7 @@ test('two groups are compared again only when one of them changes, and after the
     mock.resetCalls();
     clean(k.build(p, { later: true }));
     assert.equal(mock.callCount(), 0);
-    return [look(k).map((x) => x.text), mock.callCount()];
+    return [grounded(look(k)).map((x) => x.text), mock.callCount()];
   };
   assert.deepEqual(looks(), [[RUNS], 1]);
   p.features[2].d = 8;
@@ -5918,7 +5922,7 @@ test('a ring of holes that run into each other leaves no stray piece and takes n
 test('separate pieces are only counted once the model is shown, and once for each group', async () => {
   let looks = 0;
   const k = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
-  const steps = [block(10, 10, 5), { ...coil, id: 'loose', at: [50, 0, 0] }, { ...coil, group: 'arm', at: [100, 0, -0.05] }, block(10, 10, 5, { id: 'foot', group: 'arm', at: [100, 0, -5] })];
+  const steps = [block(10, 10, 5), { ...coil, id: 'loose', at: [50, 0, 0] }, { ...coil, group: 'arm', at: [100, 0, 4.95] }, block(10, 10, 5, { id: 'foot', group: 'arm', at: [100, 0, 0] })];
   const found = [{ id: null, level: 'warning', kind: 'loose', groups: [''], loose: { group: '', pieces: 2 }, text: 'the part is in 2 separate pieces that do not touch' }];
   const out = k.build(part(steps), { later: true });
   clean(out);
@@ -5936,6 +5940,59 @@ test('separate pieces are only counted once the model is shown, and once for eac
   const check = k.check();
   assert.deepEqual([check.next().done, check.next().done], [false, true], 'it pauses after a group, so a newer build can stop it');
   assert.equal(k.check().next().done, true, 'the group is not counted again');
+});
+
+const floater = (z, more = {}) => ({ id: 'disc', type: 'cylinder', group: 'turn', at: [0, 0, z], d: 30, h: 5, ...more });
+const saysFloating = (steps, ...want) => assert.deepEqual(kernel.build(part(steps)).problems.map((p) => p.text), want);
+
+test('a piece that hangs in the air is reported with what is nearest and the gap', () => {
+  const base = block(40, 40, 20);
+  saysFloating([base, floater(30)], '"turn" floats 10 mm away from the fixed body, nothing holds it');
+  saysFloating([base, floater(20.5)]);
+  saysFloating([base, floater(20)]);
+  // What hangs together is told once, and what stands on the ground can be any piece.
+  const arm = block(10, 10, 30, { id: 'arm', group: 'arm', at: [0, 0, 35.5] });
+  saysFloating([base, floater(30), arm], '"turn" and "arm" float in the air together, nothing holds them: "turn" is 10 mm away from the fixed body');
+  saysFloating([{ ...base, group: 'foot' }, floater(30, { group: undefined })], 'the fixed body floats 10 mm away from "foot", nothing holds it');
+  // The post holds it, and while that is hidden nobody can tell.
+  const post = block(5, 5, 10, { id: 'post', group: 'post', at: [0, 0, 20] });
+  saysFloating([base, floater(30), post]);
+  saysFloating([base, floater(30), { ...post, off: true }]);
+});
+
+test('a spring holds the piece on top of it', () => {
+  const spring = { id: 'coil', type: 'spring', at: [0, 0, 19.95], d: 12, wire: 1.5, h: 20.1, turns: 6 };
+  saysFloating([block(40, 40, 20), spring, floater(40)]);
+  saysFloating([block(40, 40, 20), spring, floater(50)], '"turn" floats 10 mm away from the fixed body, nothing holds it');
+});
+
+test('a lid on its box or beside it on the ground does not float', () => {
+  const box = block(40, 40, 20, { hollow: { t: 2, open: ['+Z'] } });
+  const lid = (at) => block(40, 40, 3, { id: 'lid', group: 'lid', at });
+  saysFloating([box, lid([0, 0, 20])]);
+  saysFloating([box, lid([70, 0, 0])]);
+  // A piece deep inside another is held by it, though no faces are close, and one in a hollow is not.
+  const ball = { id: 'ball', type: 'sphere', group: 'ball', at: [0, 0, 20], d: 6 };
+  assert.ok(kernel.build(part([block(40, 40, 40), ball])).problems.every((p) => p.kind !== 'floating'));
+  saysFloating([block(40, 40, 40, { hollow: { t: 2, open: ['+Z'] } }), ball], '"ball" floats 15 mm away from the fixed body, nothing holds it');
+});
+
+test('two groups that touch are settled by a measurement or two, and only once', async () => {
+  let looks = 0;
+  const k = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const steps = [block(40, 40, 20), floater(20)];
+  k.build(part(steps), { later: true });
+  looks = 0;
+  assert.deepEqual(look(k), []);
+  assert.ok(looks <= 2, `${looks} measurements`);
+  looks = 0;
+  k.build(part(steps), { later: true });
+  assert.deepEqual(look(k), []);
+  assert.equal(looks, 0);
+  k.build(part([block(40, 40, 20), floater(0, { at: [70, 0, 0] })]), { later: true });
+  looks = 0;
+  assert.deepEqual(look(k), []);
+  assert.equal(looks, 0, 'what stands on the ground needs no measuring');
 });
 
 test('a row of cuts that goes right through a plate still leaves two pieces', () => {

@@ -70,6 +70,17 @@ test('the list of recordings names the part of each one whose project can be rea
   for (const id of Object.keys(projects)) assert.equal(readFileSync(path.join(home, id, 'session.json'), 'utf8'), session(id));
 });
 
+test('what the page says about the session reaches those started ahead, and nothing else does', async () => {
+  const warmed = [];
+  const own = await serve(0, Object.assign(async () => {}, { warm: (given) => warmed.push(given) }));
+  try {
+    for (const query of ['', '?real=0', '?real=1', '?real=no', '?ahead=5']) await fetch(`http://localhost:${own.address().port}/claude${query}`);
+    assert.deepEqual(warmed.map(({ ready, real }) => [ready, real]), [[undefined, undefined], [undefined, false], [undefined, true], [undefined, undefined], [5, undefined]]);
+  } finally {
+    own.close();
+  }
+});
+
 const temporary = path.join(home, 'temporary');
 mkdirSync(temporary);
 process.env.TMPDIR = temporary; // where the server puts a photo while it converts it

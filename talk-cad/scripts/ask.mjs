@@ -58,7 +58,8 @@ function start({ model, effort, guide }) {
 // Starting the CLI takes over a second, so some are started ahead of need: a
 // new part takes two at once, the rough shape and the full answer. One more
 // waits with the quick guide, for the quick answer to a sentence. The others hold
-// the long guide asked for last, as a part stays real or made from words alone.
+// the long guide asked for last, as a part stays real or made from words alone,
+// or the one for the kind of part that the page says comes next.
 const READY = 2;
 const MOST_READY = 5; // four pieces side by side, and the words said meanwhile
 const QUICK_READY = 1;
@@ -73,7 +74,8 @@ function drop(some) {
   }
   ahead = ahead.filter((one) => !some.includes(one));
 }
-function warm({ model = 'sonnet', effort = 'low', ready = READY } = {}) {
+function warm({ model = 'sonnet', effort = 'low', ready = READY, real } = {}) {
+  if (real !== undefined) longGuide = real ? GUIDE : WORDS_GUIDE;
   const kinds = [[longGuide, Math.min(ready, MOST_READY)], [QUICK_GUIDE, QUICK_READY]].map(([guide, count]) => ({ guide, count, key: keyOf({ model, effort, guide }) }));
   drop(ahead.filter((one) => !kinds.some((kind) => kind.key === one.key) || !alive(one)));
   try {

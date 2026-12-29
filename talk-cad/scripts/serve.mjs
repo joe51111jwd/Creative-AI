@@ -24,10 +24,10 @@ export function serve(port = 4747, answer = ask, update = null) {
     update?.note(req, res, url);
     if (url.pathname.startsWith('/rec/')) return record(req, res, url);
     if (req.method === 'POST' && url.pathname === '/jpeg') return toJpeg(req, res);
-    // The page asks this when it opens and when a session starts.
+    // The page asks this when it opens and when a session starts. `real` says whether that is about a real part (1) or one made from words alone (0).
     if (url.pathname === '/claude') {
       const state = (await answer.status?.()) ?? 'ready';
-      if (state === 'ready') answer.warm?.({ ready: Number(url.searchParams.get('ahead')) || undefined });
+      if (state === 'ready') answer.warm?.({ ready: Number(url.searchParams.get('ahead')) || undefined, real: { 0: false, 1: true }[url.searchParams.get('real')] });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ state }));
     }

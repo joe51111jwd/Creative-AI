@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ask } from '../scripts/ask.mjs';
+import { serve } from '../scripts/serve.mjs';
 import { errorCopy, resetTime } from '../src/claude.js';
 import { emptyPart } from '../src/model.js';
 import { buildPrompt, GUIDE, QUICK_GUIDE, WORDS_GUIDE } from '../src/prompt.js';
@@ -16,6 +17,7 @@ const [signIn, starts] = ['sign-in', 'starts'].map((f) => path.join(dir, f));
 writeFileSync(signIn, 'in');
 writeFileSync(starts, '');
 writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}
+if (process.argv[2] === 'auth') return console.log('{"loggedIn":true}');
 const fs = require('node:fs');
 const signedIn = fs.readFileSync(${JSON.stringify(signIn)}, 'utf8') === 'in';
 fs.appendFileSync(${JSON.stringify(starts)}, [${JSON.stringify(QUICK_GUIDE)}, ${JSON.stringify(WORDS_GUIDE)}].map((guide, i) => process.argv.some((arg) => arg.includes(guide)) && 'qw'[i]).find(Boolean) || 'x'); // 'q' for the quick guide, 'w' for the one for words alone
@@ -140,6 +142,29 @@ test('a part made from words alone is answered by a process that waits with its 
   assert.equal(await startedNow(1), 'x');
   ask.warm();
   assert.equal(await startedNow(2), 'xx', 'and back again for a real part');
+});
+
+test('the page says which kind of part comes next, and its first request finds a process waiting', async () => {
+  const server = await serve(0, ask);
+  const page = async (query = '') => assert.deepEqual(await (await fetch(`http://localhost:${server.address().port}/claude${query}`)).json(), { state: 'ready' });
+  const alone = buildPrompt({ part: emptyPart(), talk: [{ who: 'you', text: 'a hook for a rail', fresh: true }], real: false });
+  try {
+    await sentBy({ prompt }); // the last one was about a real part
+    assert.equal(await startedAhead(2), 'qxx');
+    for (const [real, asked, guide, letter] of [[0, alone, WORDS_GUIDE, 'w'], [1, prompt, GUIDE, 'x']]) {
+      await page(`?real=${real}`);
+      assert.equal(await startedNow(2), letter.repeat(2), 'they take the place of those with the other guide');
+      for (const query of ['', '?real=', '?real=2', '?ahead=2']) await page(query);
+      assert.equal(await startedNow(0), '', 'without the setting they stay');
+      const { system } = await sentBy({ prompt: asked });
+      assert.ok(system.endsWith(`\n\n${guide}`));
+      assert.equal(await startedNow(0), '', 'none was started for it');
+      await page();
+      assert.equal(await startedNow(1), letter, 'and the next one has the same guide');
+    }
+  } finally {
+    server.close();
+  }
 });
 
 test('a quick prompt does not take a process with the long guide', async () => {

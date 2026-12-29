@@ -56,6 +56,8 @@ export async function connectClaude() {
     check,
     // Has the server start this many answers ahead of need.
     ahead: (count) => fetch(`/claude?ahead=${count}`).catch(() => {}),
+    // Has those started ahead hold the guide for a real part, or for one made from words alone.
+    expect: (real) => fetch(`/claude?real=${real ? 1 : 0}`).catch(() => {}),
     state: await check(),
     ask: async (request) => {
       try {

@@ -3388,6 +3388,11 @@ function starting(on) {
   drawOther();
 }
 
+// Said before the first words, so that Claude waits with the right guide. Nothing waits for this.
+function expectPart(real) {
+  if (building) connecting.then(() => claude?.expect?.(real));
+}
+
 async function startTalk({ carryOn = false } = {}) {
   if ($('start').disabled) return;
   leaveExample();
@@ -3396,6 +3401,7 @@ async function startTalk({ carryOn = false } = {}) {
   let mic;
   try {
     if (!carryOn && s.filed) newPart();
+    expectPart(s.part.features.length ? !s.invented : camera.views.length > 0);
     if (recorder && building) {
       mic = await recorder.askMic();
       if (carryOn) lookAgain();
@@ -3441,6 +3447,7 @@ const NO_CAMERA_NEEDED = 'A photo or “Start talking” works without a camera.
 
 async function startCamera({ carryOn = false } = {}) {
   leaveExample();
+  expectPart(true);
   if (recorder) return startRecording(carryOn);
   if (store.get(`${STORE}-camera-ok`) || justAsked()) voice.start(); // has to run inside the click
   store.set(`${STORE}-camera`, Date.now());

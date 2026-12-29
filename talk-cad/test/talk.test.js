@@ -29,12 +29,21 @@ const noteAsked = () => bench.page.evaluate(() => {
   navigator.mediaDevices.getDisplayMedia = () => (window.asked.push('screen'), Promise.reject(new Error('no')));
 });
 
+// Which kind of part the page told the server to expect, since the last look: 0 for one made from words alone, 1 for a real one.
+let kinds = [];
+const expected = () => kinds.splice(0).join();
+
 test('one press listens, and no camera is asked for', async () => {
   const { page } = bench;
+  page.on('request', (req) => {
+    const real = new URL(req.url()).searchParams.get('real');
+    if (real !== null) kinds.push(real);
+  });
   await noteAsked();
   await page.click('#talk');
   await until(() => document.querySelector('#mic').getAttribute('aria-pressed') === 'true');
   assert.equal(await mode(), 'talk');
+  assert.equal(expected(), '0');
   assert.equal(await text('#ask-text'), 'What should we make?');
   assert.deepEqual(await page.evaluate(() => window.asked), ['audio']);
   for (const hidden of ['#look', '#freeze', '#light', '.glance', '#start']) assert.equal(await page.locator(hidden).isVisible(), false, hidden);
@@ -163,6 +172,7 @@ test('both Carry on buttons go on with a part made from words without the camera
     await page.click(button);
     await until(() => document.querySelector('#stage').dataset.mode !== 'idle' || document.querySelector('#idle-note').textContent);
     assert.equal(await mode(), 'talk', button);
+    assert.equal(expected().at(-1), '0', button);
     assert.deepEqual(await page.evaluate(() => window.asked), ['audio'], button);
     assert.equal(await steps(), 2, button);
     await page.click('#stop-recording');
@@ -279,8 +289,10 @@ test('with the camera on, Claude is told about a real part again', async () => {
   const { page } = bench;
   await page.click('#stop-recording');
   await until(() => document.querySelector('#stage').dataset.mode === 'idle' && !document.querySelector('#start').disabled);
+  expected();
   await page.click('#start');
   await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  assert.equal(expected(), '1');
   bench.answers = [box];
   const before = bench.asked.length;
   await speak('It is a box.');
@@ -293,8 +305,19 @@ test('with the camera on, Claude is told about a real part again', async () => {
   await page.click('#carry-on');
   await until(() => document.querySelector('#stage').dataset.mode !== 'idle');
   assert.equal(await mode(), 'live');
+  assert.equal(expected(), '1');
   assert.equal(await steps(), 1);
   assert.deepEqual(bench.errors.filter((e) => !/fonts\.|ERR_/.test(e)), []);
+});
+
+test('a part made with the camera stays a real one when the mic alone goes on with it', async () => {
+  const { page } = bench;
+  await idle();
+  await page.click('#stop-recording');
+  await until(() => document.querySelector('#stage').dataset.mode === 'idle' && !document.querySelector('#talk').disabled);
+  await page.click('#mic');
+  await until(() => document.querySelector('#stage').dataset.mode === 'talk');
+  assert.equal(expected(), '1');
 });
 
 test('a part made with the camera comes back as a real one, also after one made by talking', async () => {

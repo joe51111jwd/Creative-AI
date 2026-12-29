@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, dropGuesses, emptyPart, faults, fileName, formatSize, gotWorse, hasInside, inUnit, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
-import { cannotAsk, connectClaude, errorCopy, resetTime, usedUp } from './claude.js';
+import { cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { createAwake } from './awake.js';
 import { createCamera, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
@@ -39,6 +39,7 @@ const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
 const JUDGED_SIDES = 3; // most photos, each of another side, that two models are judged by
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
+const AGAIN = [3000, 10000, 30000]; // until a look that failed is tried again: the first time, the second, and from then on
 const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const STRIP = 6; // newest kept pictures shown under the camera
@@ -101,6 +102,8 @@ let turn = null; // the request in flight
 let timer = 0;
 let waitingSince = 0;
 let failedTask = null;
+let againTimer = 0; // set while a request nobody asked for waits to be tried again
+let misses = 0; // how many of those have failed since the last answer
 let latest = null; // the newest picture Claude was given
 let aside = null; // a look at the pictures that goes on beside the words: overtaken by them, or begun during them
 let crew = []; // the pieces being worked out side by side, each with a request of its own
@@ -580,6 +583,7 @@ function bareUnit() {
 }
 
 function schedule() {
+  stopAgain(); // words go first
   waitingSince ||= Date.now();
   clearTimeout(timer);
   timer = setTimeout(() => {
@@ -830,6 +834,7 @@ async function ask(task, unprompted = false, beside = false) {
     return say('I will compare it after this.');
   }
   if (!beside) clearTimeout(timer);
+  stopAgain();
   if (building && !claude) await connecting;
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
   if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
@@ -899,7 +904,11 @@ async function ask(task, unprompted = false, beside = false) {
     }
     if (mine === turn) notCompared(mine);
     failedTask = wanted;
-    if (!block(e)) problem(errorCopy(e), true);
+    if (!block(e)) {
+      // Showing a side is enough, so a look that failed needs no word or press either.
+      if (mine === turn && unprompted && !blocked && !finishing && mode === 'live' && passes(e)) tryAgainSoon();
+      else problem(errorCopy(e), true);
+    }
     if (blocked) {
       nextTry = Date.now() + Math.min(pause, resetTime(e.message)?.wait ?? pause);
       tryLater(wanted);
@@ -907,6 +916,7 @@ async function ask(task, unprompted = false, beside = false) {
     if (mine === aside) return dropAside();
   }
   if (ok) {
+    misses = 0;
     if (blocked) unblock();
     said.forEach((t) => delete t.fresh);
     if (building && said.length && !mine.before && !mine.stopped) loose = [...unfinished, ...said].slice(-2);
@@ -962,7 +972,7 @@ async function ask(task, unprompted = false, beside = false) {
   draw();
   if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
-  const more = ok && (s.talk.some((t) => t.fresh) || shots.length);
+  const more = (ok || againTimer) && (s.talk.some((t) => t.fresh) || (ok && shots.length));
   if (more) schedule();
   sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
@@ -1006,7 +1016,18 @@ function tryAgain() {
   const waiting = s.talk.some((t) => t.fresh);
   nextTry = 0;
   if (blocked && !waiting && !failedTask) return claude?.check ? claude.check().then((state) => cannotAsk(state) || unblock()) : unblock();
-  ask(waiting ? 'talk' : (failedTask ?? 'talk'));
+  ask(waiting ? 'talk' : (failedTask ?? 'talk'), !waiting && Boolean(againTimer));
+}
+function tryAgainSoon() {
+  problem('Claude did not answer. Trying again.', true);
+  againTimer = setTimeout(tryAgain, AGAIN[Math.min(misses++, AGAIN.length - 1)]);
+}
+function stopAgain() {
+  if (!againTimer) return;
+  clearTimeout(againTimer);
+  againTimer = 0;
+  failedTask = null;
+  problem('');
 }
 
 // Someone who talks without a break would never see their pictures worked in if
@@ -1494,6 +1515,8 @@ function stopTurn() {
   unmended = nothingLeft();
   clearTimeout(timer);
   clearTimeout(tryTimer);
+  stopAgain();
+  misses = 0;
   clearTimeout(auto.timer);
   turn?.stop.abort();
   notCompared(turn);
@@ -1905,6 +1928,8 @@ async function catchUp(lastWords) {
 
 async function stopCamera() {
   if (saving) return;
+  stopAgain(); // so the sides not studied yet still get their last look
+  if (owed) sawSomething();
   if (checkWanted) say('');
   checkWanted = false;
   const lastWords = voice.stop();

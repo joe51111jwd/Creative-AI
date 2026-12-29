@@ -67,6 +67,8 @@ const COPY = {
 // Nothing can be answered until the person has done something about it.
 export const cannotAsk = (code) => code === 'missing' || code === 'signed_out';
 export const usedUp = (e) => e?.code === 'usage_limit' || e?.reason === 'usage_limit';
+// Likely to be over in a moment, so it is worth asking again. A dropped connection has no code.
+export const passes = (e) => !usedUp(e) && [undefined, 'failed', 'slow', 'rate_limited'].includes(e?.code);
 
 // When the message says the limit ends, such as "resets 3pm (Europe/Paris)" or "resets at 15:00":
 // the time in its own words, and how many ms away that is, or null in a time zone unknown here.

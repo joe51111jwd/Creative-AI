@@ -119,9 +119,10 @@ const notes = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('t
 
 test('undo passes over an answer that only left a note', async () => {
   await idle();
-  bench.answers = [[{ say: 'Added a ball.' }, lump('ball', 0)], [{ say: 'I will remember.' }, { note: 'It holds a shelf.' }]];
+  bench.answers = [[{ say: 'Added a ball.' }, lump('ball', 0)]];
   await answered('there is a ball on top', 'Added a ball.');
   await stepsAre(5);
+  bench.answers = [[{ say: 'I will remember.' }, { note: 'It holds a shelf.' }]]; // only now, or the repair of the loose ball takes it
   await answered('it holds up a shelf', 'I will remember.');
   assert.ok((await notes()).includes('It holds a shelf.'));
   await speak('Undo that.');
@@ -533,6 +534,35 @@ test('showing sides without a word gets them modelled', async () => {
   assert.match(bench.asked[from]?.prompt ?? '', /No new words: they are showing you the part/);
   assert.ok(bench.asked[from].images >= 1);
   assert.doesNotMatch(bench.asked[from].prompt, /You have already asked/, 'a new part starts with no questions asked');
+});
+
+const looksFrom = (from) => bench.asked.slice(from).filter((a) => /No new words: they/.test(a.prompt));
+const tryingAgain = () => until(() => document.querySelector('#problem span').textContent === 'Claude did not answer. Trying again.');
+
+test('a look that failed is tried again without a word or a press', async () => {
+  await idle();
+  await bench.page.click('#new');
+  const from = bench.asked.length;
+  bench.looks = [new Error('gone'), [{ say: 'A ball.' }, lump('ball', 0)]];
+  await tryingAgain();
+  assert.equal(await bench.page.locator('#retry').isVisible(), true);
+  await stepsAre(1);
+  await until(() => document.querySelector('#problem').hidden);
+  const [failed, next] = looksFrom(from);
+  assert.ok(next.at - failed.at >= 2900, `${next.at - failed.at} ms`);
+});
+
+test('words during the wait go first', async () => {
+  await idle();
+  await bench.page.click('#new');
+  bench.looks = [new Error('gone')];
+  await tryingAgain();
+  const from = bench.asked.length;
+  bench.answers = [[{ say: 'A peg.' }, lump('peg', 0)]];
+  await speak('it is a round peg');
+  await stepsAre(1);
+  assert.match(bench.asked[from].prompt, /NEW words:\nit is a round peg/);
+  assert.equal(await bench.page.locator('#problem').isVisible(), false);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/ERR_INCOMPLETE_CHUNKED|status of 502|fonts\./.test(e)), []));

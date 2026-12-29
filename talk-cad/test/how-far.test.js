@@ -64,3 +64,42 @@ test('an answer that was under way does not overwrite the new end', async () => 
   assert.deepEqual(await sliders(), [[90, 90], [100, 30]]);
   assert.deepEqual(bench.errors, []);
 });
+
+test('a sentence that names both ends sets them at once, brings the piece back inside, and is one undo step', async () => {
+  const base = { id: 'base_turn', group: 'turret', axis: '+Z', at: [0, 0, 0], min: -45, max: 45, now: 40 };
+  const shoulder = { id: 'shoulder_joint', group: 'shoulder', on: 'turret', axis: '+X', at: [0, 0, 30], min: -30, max: 60, now: -20 };
+  const carriage = { id: 'carriage_slide', type: 'slide', group: 'carriage', axis: '+X', min: -50, max: 50, now: 30 };
+  const arm = {
+    name: 'Robot', params: {}, notes: [], joints: [base, shoulder, carriage],
+    features: [block('base'), block('column', { group: 'turret', at: [0, 0, 15] }), block('upper_arm', { group: 'shoulder', at: [0, 0, 30] }), block('sled', { group: 'carriage', at: [0, 0, -40] })],
+  };
+  const reach = () => [...document.querySelectorAll('#joints input')].map((i) => [i.min, i.max, i.value].map(Number));
+  const reachIs = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#joints input')].map((i) => [i.min, i.max, i.value].map(Number))) === w, JSON.stringify(want))
+    .catch(async () => assert.deepEqual(await bench.page.evaluate(reach), want));
+  const start = [[-45, 45, 40], [-30, 60, -20], [-50, 50, 30]];
+  await bench.page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part: arm })) });
+  await reachIs(...start);
+  const asked = bench.asked.length;
+  for (const [words, at, want, said] of [
+    ['let the base turn 180 degrees each way', 0, [-180, 180, 40], 'The base now goes from -180° to 180°.'],
+    ['the base can turn 30 degrees in both directions', 0, [-30, 30, 30], 'The base now goes from -30° to 30°.'],
+    ['the shoulder should go from -90 to 90 degrees', 1, [-90, 90, -20], 'The shoulder now goes from -90° to 90°.'],
+    ['the shoulder should bend from minus 10 to 90 degrees', 1, [-10, 90, -10], 'The shoulder now goes from -10° to 90°.'],
+    ['the shoulder should go from 70 to 90 degrees', 1, [70, 90, 70], 'The shoulder now goes from 70° to 90°.'],
+    ['the carriage can go 20 mm to both sides', 2, [-20, 20, 20], 'The carriage now goes from -20 mm to 20 mm.'],
+  ]) {
+    await tell(words);
+    await reachIs(...start.map((now, i) => (i === at ? want : now)));
+    assert.equal(await text('#said'), said, words);
+    await bench.page.click('#undo');
+    await reachIs(...start);
+  }
+  await tell('the base can turn 45 degrees each way');
+  assert.equal(await text('#said'), 'The base already goes from -45° to 45°.');
+  await tell('turn the base back 90 degrees');
+  await reachIs([-45, 45, -45], ...start.slice(1));
+  await tell('turn the base 90 degrees');
+  await reachIs([-45, 45, 45], ...start.slice(1));
+  assert.equal(bench.asked.length, asked);
+  assert.deepEqual(bench.errors, []);
+});

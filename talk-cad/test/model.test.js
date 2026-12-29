@@ -6311,6 +6311,38 @@ test('a sentence about how far a piece can go gives its joint and the new open e
   assert.deepEqual(limited('the case opens to 90 degrees at most', part(joint('lid'))), ['lid', 90], 'the whole part, when one piece opens it');
 });
 
+test('a sentence that names both ends of a joint gives them both', () => {
+  const joint = (id, group, more) => ({ id, group, type: 'hinge', axis: '+Z', at: [0, 0, 0], min: -45, max: 45, now: 0, ...more });
+  const part = (joints, more) => ({ ...emptyPart(), name: 'Robot', features: [{ id: 'base' }, ...joints.map(({ group }) => ({ id: `${group}_body`, group }))], joints, ...more });
+  const arm = part([joint('base_turn', 'turret'), joint('shoulder_joint', 'shoulder'), joint('joint_2', 'forearm'), joint('left_joint', 'left_finger'), joint('right_joint', 'right_finger'),
+    joint('carriage_slide', 'carriage', { type: 'slide', min: -10, max: 10 }), joint('gear_joint', 'gear')],
+  { ties: [{ id: 'mesh', type: 'gear', joints: ['shoulder_joint', 'gear_joint'], ratio: -1 }] });
+  const ends = (said, on = arm) => {
+    const to = limitSaid(plainWords(said), on);
+    return to && [to.joint.id, to.from, to.at];
+  };
+  for (const [said, want] of Object.entries({
+    'Let the base turn 180 degrees each way.': ['base_turn', -180, 180], 'the base can rotate 90 degrees in both directions': ['base_turn', -90, 90], 'The base should swivel ninety degrees to both sides': ['base_turn', -90, 90],
+    'the base should be able to turn about 90° either way': ['base_turn', -90, 90], 'the shoulder tilts 60 degrees in each direction': ['shoulder_joint', -60, 60], 'make the shoulder swing up to 60 degrees each way': ['shoulder_joint', -60, 60],
+    'The shoulder should go from -90 to 90 degrees.': ['shoulder_joint', -90, 90], 'the shoulder should go from minus 90 to 90 degrees': ['shoulder_joint', -90, 90], 'the shoulder should bend from −90° to +90°': ['shoulder_joint', -90, 90],
+    'the shoulder goes from negative ninety degrees to ninety degrees': ['shoulder_joint', -90, 90], 'the shoulder can move from about -30 to about 120 degrees': ['shoulder_joint', -30, 120], 'let the shoulder twist from -90 to -10 degrees': ['shoulder_joint', -90, -10],
+    'the shoulder should turn from 0 to 90 degrees': ['shoulder_joint', 0, 90], 'the joint 2 should go from -90 to 90 degrees': ['joint_2', -90, 90],
+    'the carriage can go 30 mm each way': ['carriage_slide', -30, 30], 'let the carriage slide 2 inches to both sides': ['carriage_slide', -50.8, 50.8], 'the carriage should move from -2 to 3 cm': ['carriage_slide', -20, 30], 'the carriage should go from -5 mm to 3 cm': ['carriage_slide', -5, 30],
+  })) assert.deepEqual(ends(said), want, said);
+  for (const said of [
+    'turn the base 90 degrees', 'turn the base 90 degrees each way', 'the base should turn 90 degrees', 'the shoulder should go to 90 degrees', 'the shoulder should go from 90 to -90 degrees', 'the shoulder should go from 90 to 90 degrees', 'the shoulder can turn 0 degrees each way',
+    'the finger can turn 30 degrees each way', 'the fingers can turn 30 degrees each way', 'the window can turn 30 degrees each way', 'the gear should turn 90 degrees each way', 'the gear should go from -90 to 90 degrees',
+    'the shoulder should go from -90 to 90', 'the shoulder should go from -90 to 90 mm', 'the carriage can go 30 each way', 'the carriage can go 30 degrees each way', 'the carriage should go from -5 mm to 30 degrees', 'the shoulder can slide 30 degrees each way',
+    'the shoulder should go from -90 to 90 degrees when it is empty', 'can the base turn 180 degrees each way',
+  ]) assert.equal(ends(said), null, said);
+
+  const wrist = part([joint('wrist_tilt', 'wrist'), joint('wrist_twist', 'hand')]);
+  assert.deepEqual(ends('the wrist should tilt 60 degrees each way', wrist), ['wrist_tilt', -60, 60]);
+  assert.deepEqual(ends('the wrist should twist 60 degrees each way', wrist), ['wrist_twist', -60, 60]);
+  assert.equal(ends('the wrist should go 60 degrees each way', wrist), null, 'either of them');
+  assert.deepEqual(ends('the lever should go 60 degrees each way', part([joint('pivot', 'handle')], { name: 'Lever' })), ['pivot', -60, 60], 'the whole part, when one piece moves');
+});
+
 test('one Undo or Redo says what it changed', () => {
   const wall = (value, more) => ({ wall: { label: 'Wall thickness', value, unit: 'mm', source: 'typed', ...more } });
   const steps = (...ids) => ids.map((id) => ({ id, type: 'cylinder', group: id }));

@@ -281,6 +281,15 @@ test('how far a piece can go is set only by the whole sentence, and moving it st
   assert.equal(splits('The drawer slides out 60 mm and it is 40 mm wide'), null);
 });
 
+test('both ends of a joint are set only by the whole sentence, and turning it stays what it was', () => {
+  const arm = { part: partWith([body, { ...lid, id: 'column', group: 'turret' }], [{ ...joint, id: 'base_turn', group: 'turret', type: 'hinge', min: -45, max: 45 }]), pieces: 2 };
+  const { runs, splits } = appWith(arm);
+  for (const words of ['Let the base turn 180 degrees each way.', 'Okay, the base should go from -90 to 90 degrees', 'the base can turn 90 degrees in both directions', 'the base should turn from minus 90 to 90 degrees']) assert.equal(runs(words), 'limitJoint', words);
+  assert.match(runs('turn the base 90 degrees'), /swingPartly/);
+  assert.equal(runs('The base can turn 180 degrees each way?'), false);
+  assert.equal(splits('The base can turn 90 degrees each way and it is 40 mm wide'), null);
+});
+
 test('closing the cut, putting back and playing are listed only when they do something', () => {
   for (const words of ['slower', 'stop']) assert.deepEqual(having(words), [8], words);
   assert.deepEqual(having('show me how it works'), [3, 4, 12, 15, 16]);

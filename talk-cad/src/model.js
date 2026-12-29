@@ -5920,7 +5920,57 @@ const LIMITS = [
   new RegExp(`^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY}| is)? (?:be )?able to ${GOES}(?<to> (?:up )?to)? #$`),
   new RegExp(`^(?=let |make |the .+ ${MAY} )(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})? ${GOES}(?<to> (?:up )?to)? (?<beyond>#)$`),
 ];
+const TURNS_OR_GOES = '(?<verb>turn|rotate|go|move|bend|tilt|twist|swing|swivel|slide)(?:e?s)?';
+const BOTH_START = `^(?:(?:let|make) )?the (?<name>.+?)(?: ${MAY})?(?: (?:be )?able to)? ${TURNS_OR_GOES}`;
+// The ways to say how far a piece can go to both sides, by how many sizes they have.
+const BOTH_LIMITS = [
+  [1, new RegExp(`${BOTH_START}(?: by| up to)? # (?:(?:each|either|both) ways?|(?:in|to|on) (?:each|either|both) (?:directions?|sides?|ways?))$`)],
+  [2, new RegExp(`${BOTH_START}(?: all the way)? from # to #$`)],
+];
 const SURE_LIMITS = 2; // the first ones can only mean a limit, so there a hinge needs no "degrees"
+
+// The words with # for each of the last `count` sizes, a "minus" before one included, and those sizes. Null when there are fewer.
+function lastSizes(plain, count) {
+  const { words: w, sizes } = readSizes(plain.replace(/ ([-−–+]) ?(?=\.?\d)/g, (_, sign) => (sign === '+' ? ' plus ' : ' minus ')));
+  if (sizes.length < count) return null;
+  const said = [];
+  let next = 0;
+  const signed = sizes.slice(-count).map(({ value, unit, from, to }) => {
+    const sign = /^(?:(minus|negative)|plus|positive)$/.exec(w[from - 1]);
+    said.push(...w.slice(next, sign ? from - 1 : from), '#');
+    next = to;
+    return { value: sign?.[1] ? 0 - value : value, unit };
+  });
+  return { said: [...said, ...w.slice(next)].join(' ').replace(ROUGH_WAY, ''), sizes: signed };
+}
+
+// The one joint that a name means where the words say how far it goes, or null. "The base" may be known only by the joint "base_turn", and where
+// a piece has a joint for each way to turn, the verb has to tell which one is meant, as in turnedTo().
+function jointLimited(verb, name, part) {
+  const named = jointsNamed(name, part);
+  if (named.length > 1) return null;
+  const joints = named.length && (named[0].type === 'slide' || isPartName(name, part)) ? named : jointsTurned(verb, name, part);
+  return joints.length === 1 ? joints[0] : null;
+}
+
+// "Let the base turn 180 degrees each way" or "the shoulder should go from -90 to 90 degrees": as limitSaid() gives it, with both ends.
+function bothLimitsSaid(plain, part) {
+  for (const [count, pattern] of BOTH_LIMITS) {
+    const { said, sizes } = lastSizes(plain, count) ?? {};
+    const m = said && pattern.exec(said)?.groups;
+    if (!m) continue;
+    const joint = jointLimited(m.verb, m.name, part);
+    if (!joint || movedByTie(joint, part)) return null;
+    const slides = joint.type === 'slide';
+    if (slides ? !/^(?:go|move|slide)$/.test(m.verb) : m.verb === 'slide') return null;
+    const units = sizes.map(({ unit }) => unit ?? sizes.at(-1).unit ?? sizes[0].unit); // "from -90 to 90 degrees"
+    if (units.some((unit) => !unit || slides !== Object.hasOwn(MM, unit))) return null;
+    const places = sizes.map(({ value }, i) => +toBase(value, units[i]).toFixed(6));
+    const [from, at] = count === 1 ? [0 - places[0], places[0]] : places;
+    return from < at ? { joint, name: m.name, from, at } : null;
+  }
+  return null;
+}
 
 // "The lid only opens 90 degrees", "the lid opens to 120 degrees at most", "limit the lid to 90 degrees", "the drawer slides out 60 mm at most",
 // "the lid should be able to open to 180 degrees" or "let the drawer slide out 80 mm":
@@ -5928,7 +5978,10 @@ const SURE_LIMITS = 2; // the first ones can only mean a limit, so there a hinge
 // when the unit does not fit the joint, and for "limit the drawer to 60 mm", which may be about its size.
 // "About 90 degrees" counts as 90 degrees, and so does the 90 of "the lid only opens to 90". A slide needs its unit.
 // "The lid should open to 45 degrees" and "let the lid open to 45 degrees" are null too, unless the lid can't go that far yet: that may be where to put it.
+// Where the words name both ends, as bothLimitsSaid() reads them, there is also the other end `from` and the `name` that was said.
 export function limitSaid(plain, part) {
+  const both = bothLimitsSaid(plain, part);
+  if (both) return both;
   const { words: w, sizes } = readSizes(plain);
   const size = sizes.at(-1);
   if (!size) return null;

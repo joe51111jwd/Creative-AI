@@ -610,8 +610,29 @@ function setEnd(id, end, at, how) {
   return `The ${group.replaceAll('_', ' ')} now stops ${placesText([joint()], [at])}.`;
 }
 
-// Makes the place that limitSaid() found the open end of the joint.
-function limitJoint({ joint, at }) {
+// Makes `min` and `max` the ends of a joint, for within edit(). An answer that is still to come leaves them so.
+function setBothEnds(id, min, max) {
+  const joint = () => s.part.joints.find((j) => j.id === id);
+  const own = joint();
+  const to = Math.min(Math.max(own.now, min), max);
+  if (to !== own.now) {
+    // The new ends may lie wholly outside the old ones, so it first gets the room to go there.
+    applyLine(s.part, { joint: { ...asWritten(own), min: Math.min(own.min, min), max: Math.max(own.max, max) } });
+    standAt(moveTied(s.part, id, to), [id]); // what is tied to it goes along
+  }
+  applyLine(s.part, { joint: { ...asWritten(joint()), min, max } });
+  inFlight().forEach((r) => r.limited.add(id));
+  byHand(`I set the "min" of the joint "${id}" to ${min} and its "max" to ${max} myself. Keep those limits unless I ask.`);
+}
+
+// Makes the place that limitSaid() found the open end of the joint, or the two places its ends.
+function limitJoint({ joint, name, from, at }) {
+  if (from !== undefined) {
+    const [low, high] = [from, at].map((end) => (joint.type === 'slide' ? inUnit(end, bareUnit()) : formatSize(end, 'deg')));
+    const already = arrived(joint.min, from) && arrived(joint.max, at);
+    if (!already) edit(() => setBothEnds(joint.id, from, at));
+    return say(`The ${name} ${already ? 'already' : 'now'} goes from ${low} to ${high}.`);
+  }
   if (arrived(joint.max, at)) return say(`The ${joint.group.replaceAll('_', ' ')} already stops ${placesText([joint], [at])}.`);
   let said;
   edit(() => (said = setEnd(joint.id, 'max', at, 'myself')));

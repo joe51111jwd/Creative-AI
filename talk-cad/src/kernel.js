@@ -3030,9 +3030,17 @@ export function createKernel(r) {
       }
       const slanted = flat.filter((face) => slope(face) > 0.7);
       if (slanted.length) return slanted;
-      const curved = body.faces.filter((face) => face.geomType !== 'PLANE' && facing(face, ax.dir) > 0.6)
-        .map((face) => ({ face, reach: boxOf(face)[end][k] * ax.sign }));
-      const furthest = Math.max(...curved.map(({ reach }) => reach));
+      // Which way a curved face looks and how far it reaches are slow to tell, so not where even its quick box ends short of another.
+      const curved = [];
+      let furthest = -Infinity;
+      const list = body.faces.filter((face) => face.geomType !== 'PLANE').map((face) => ({ face, most: looseBox(face)[end][k] * ax.sign }));
+      for (const { face, most } of list.sort((a, b) => b.most - a.most)) {
+        if (most < furthest - 0.01) break;
+        if (!(facing(face, ax.dir) > 0.6)) continue;
+        const reach = boxOf(face)[end][k] * ax.sign;
+        curved.push({ face, reach });
+        furthest = Math.max(furthest, reach);
+      }
       return curved.filter(({ reach }) => reach > furthest - 0.01).map(({ face }) => face);
     });
     return (face) => open.some((x) => x.isSame(face));
@@ -3154,7 +3162,7 @@ export function createKernel(r) {
       const { UMin, UMax, VMin, VMax } = oc.BRepTools.UVBounds(face.wrapped, 0, 0, 0, 0);
       const tool = new oc.GeomAPI_ProjectPointOnSurf();
       used.push(tool, surface);
-      tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+      tool.Init(surface, UMin, UMax, VMin, VMax, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Tree);
       return { tool, surface, box: [[UMin, UMax], [VMin, VMax]] };
     });
     const known = new Map();
@@ -3508,7 +3516,8 @@ export function createKernel(r) {
 
   // About how far the sections of a loft must move in so that its walls are `t` thick:
   // a wall that slants gets thinner than the move, and so does a dome that is lowered as far as it is narrowed.
-  function levelMove(secs, domes, t) {
+  // `bent` looks at the slopes of a smooth loft itself, not only at those from section to section.
+  function levelMove(secs, domes, t, bent) {
     const outlines = secs.map(({ d }) => loops(d)[0].curves);
     const lost = secs.map(({ d }) => shrinkingCorners(new r.Drawing(loops(d)[0])).filter(({ rad }) => rad < t + TOL));
     const flats = outlines.flat().filter((curve) => curve.geomType === 'LINE').flatMap((curve) => {
@@ -3528,8 +3537,20 @@ export function createKernel(r) {
         return faces ? far : NaN;
       });
     });
-    const moves = secs.slice(1).flatMap(({ h }, i) => ways.map((way, k) => {
-      const move = t * Math.hypot(1, (reach[i + 1][k] - reach[i][k]) / (h - secs[i].h));
+    const heights = secs.map(({ h }) => h);
+    // A smooth side is steeper at a section than straight on to the next one.
+    const steps = !bent ? [] : secs.slice(1).map(({ h }, i) => [0, 0.5, 1].map((k) => {
+      const [at, by] = [secs[i].h + (h - secs[i].h) * k, (h - secs[i].h) * 1e-4];
+      const [a, b] = [at - by, at + by].map((v) => mixAt(heights, v));
+      return b.map((v, j) => (v - a[j]) / (2 * by));
+    }));
+    const slope = (i, k) => {
+      const straight = Math.abs((reach[i + 1][k] - reach[i][k]) / (secs[i + 1].h - secs[i].h));
+      const own = (steps[i] ?? []).map((step) => Math.abs(step.reduce((sum, v, j) => sum + v * reach[j][k], 0)));
+      return Math.max(straight, ...own.filter((v) => !Number.isNaN(v)));
+    };
+    const moves = secs.slice(1).flatMap((_, i) => ways.map((way, k) => {
+      const move = t * Math.hypot(1, slope(i, k));
       const corners = [lost[i], lost[i + 1]].map((list) => list.find((c) => c.way[0] * way[0] + c.way[1] * way[1] > Math.cos(c.half) + 1e-6));
       if (!corners.every(Boolean)) return move;
       // The space has a sharp corner there, which goes back further than the sides do, and is nearest halfway round.
@@ -3675,8 +3696,9 @@ export function createKernel(r) {
     const [low, high] = looseBox(body);
     const { u, n, sign } = SKETCH[ax.letter];
     const lidsAt = (list) => list.map(({ h, way }) => {
-      const middle = add(between(low, high), ax.dir, dot(add(at, between(low, high), -1), ax.dir) + h);
-      return r.drawCircle(dist(low, high)).sketchOnPlane(new r.Plane(middle, u, n)).extrude(t * way * ax.sign * sign);
+      // It starts outside the end: a cut is slow where two faces lie in one plane.
+      const middle = add(between(low, high), ax.dir, dot(add(at, between(low, high), -1), ax.dir) + h - way * t);
+      return r.drawCircle(dist(low, high)).sketchOnPlane(new r.Plane(middle, u, n)).extrude(2 * t * way * ax.sign * sign);
     });
     const lids = lidsAt(ends.filter(({ cap, domed }) => !domed && !isOpen(cap)));
     const stops = long.length ? lidsAt(ends.filter((end) => end.domed)) : [];
@@ -3686,7 +3708,8 @@ export function createKernel(r) {
       if (!upright || inner.some(({ d }) => !d) || !sameLoops(inner)) return null;
       const within = domes.map((height, i) => height && height - moves.at(-i).by);
       if (within.some((height) => height < 0)) return null;
-      return lids.reduce((space, lid) => takeOut(space, lid, step.ruled !== false), loftThrough(inner, step, at, within));
+      const space = loftThrough(inner, step, at, within);
+      return lids.length ? takeOut(space, lids, step.ruled !== false) : space;
     };
     // The space between domes is closed all round, and a second one opens it. That one is a little
     // narrower, so that no two faces nearly lie in one another, and stops a wall before a dome.
@@ -3696,6 +3719,42 @@ export function createKernel(r) {
       return space.fuse([...stops, ...lids].reduce((rest, lid) => rest.cut(lid), loftThrough(way, step, at)));
     };
     const throughDomes = long.length > 0 && domed;
+    // The loft through an outline for each section, given as `slots` of runThrough does, from one end of the space to
+    // the other. The outlines there are mixed from the given ones, as the loft itself does it, which spares a cut.
+    const slotThrough = (outlines) => {
+      if (outlines.some((list) => list.length !== outlines[0].length || list.some((points, i) => points.length !== outlines[0][i].length))) throw new Error('its sections are too different');
+      const heights = secs.map(({ h }) => h);
+      const [from, to] = ends.map(({ h, way, cap }) => h + (isOpen(cap) ? 0 : way * t));
+      const smooth = step.ruled === false;
+      const inside = heights.slice(1, -1);
+      const levels = smooth ? heights.map((h) => from + ((to - from) * (h - heights[0])) / (heights.at(-1) - heights[0])) : [from, ...inside.filter((h) => (h - from) * (to - h) > 0), to];
+      return loftThrough(levels.map((h) => {
+        const i = Math.max(0, inside.findLastIndex((x) => (h - x) * (to - from) >= 0) + 1);
+        const shares = smooth ? mixAt(heights, h) : heights.map((_, k) => (k === i || k === i + 1 ? mixAt(heights.slice(i, i + 2), h)[k - i] : 0));
+        const mixed = outlines[0].map((points, j) => points.map((_, n) => [0, 1].map((k) => shares.reduce((sum, share, m) => sum + share * outlines[m][j][n][k], 0))));
+        const [[first], ...rest] = mixed;
+        return { h, d: rest.reduce((pen, [p, via]) => (via ? pen.threePointsArcTo(p, via) : pen.lineTo(p)), r.draw(first)).close() };
+      }), step, at);
+    };
+    // Far quicker than to join and cut those two: the space goes into the body as a hole that is closed all round,
+    // and only slots through its floor are cut. Null where that does not work, as at two open sides that meet
+    // or in sections with holes.
+    const slotted = (space, by, parts) => {
+      try {
+        if (secs.some(({ d }) => loops(d).length > 1) || long.some((a) => long.some((b) => a !== b && Math.abs(dot(a.dir, b.dir)) < 0.5))) return null;
+        const cuts = runs.map((run) => run.slots(by * 1.05, by * 2, by * 1.6));
+        if (cuts.includes(null)) return null;
+        const slots = long.map((_, k) => slotThrough(cuts.map((list) => list[k])));
+        const shut = ends.some(({ cap }) => isOpen(cap)) ? without(body, { parts: { ...parts, volume: volumeOf(space) }, space: () => space }, isOpen) : around(body, space);
+        // A slot ends a wall before each closed end, so only the walls around it are left to measure.
+        if (gauge.gap(slots.flatMap((slot) => slot.faces)) < t - TOL) return null;
+        const out = takeOut(shut, slots, false);
+        if (!sound(out) || out.solids?.length > 1) return null;
+        return { out, space: once(() => openedBy(space, by) ?? body.cut(out)) };
+      } catch {
+        return null;
+      }
+    };
     const result = (space, gap) => {
       // Merging faces is slow, and a smooth side is one face already, unless a second space opened it.
       const out = space && takeOut(body, space, step.ruled !== false || throughDomes);
@@ -3712,7 +3771,7 @@ export function createKernel(r) {
       body.faces.filter((face) => !isCap(face) && face.geomType !== 'PLANE'), ax.dir, (p) => dot(add(p, at, -1), ax.dir), secs.map(({ h }) => h),
       ends.map(({ h, way, cap }) => h + (isOpen(cap) ? 0 : way * t)), t,
     );
-    let by = twist || levelMove(secs, domes, t);
+    let by = twist || levelMove(secs, domes, t, throughDomes && step.ruled === false);
     let space = level(by);
     if (!space) {
       by = t;
@@ -3740,6 +3799,7 @@ export function createKernel(r) {
     const walls = body.faces.filter((face) => !isOpen(face) && !flat.some((cap) => cap.isSame(face)));
     const gauge = wallGauge(walls, Math.max(by, t * 1.02), t * 0.01);
     let gap;
+    let quick = null;
     try {
       for (let i = 0; i < 4 && space && volumeOf(space) > 1e-6; i++) {
         const parts = insideOf(body, space, opened);
@@ -3749,8 +3809,9 @@ export function createKernel(r) {
           if (flat.length) {
             const lidGauge = wallGauge(flat, t, t * 0.01);
             gap = Math.min(gap, lidGauge.gap(parts.inner));
+            if (throughDomes && gap > t - TOL) quick = slotted(space, by, parts);
             lidGauge.done();
-          }
+          } else if (throughDomes) quick = slotted(space, by, parts);
           // Through an open long side the space reaches out of the body, so there it has to be cut.
           if (long.length || !parts.within || gap < t - TOL) break;
           // The space touches no wall, so its faces and those of the body are the hollow body.
@@ -3767,7 +3828,7 @@ export function createKernel(r) {
       gauge.done();
     }
     // The gap was measured before the space was opened, so then it is measured again.
-    return space && throughDomes ? result(openedBy(space, by)) : result(space, gap);
+    return space && throughDomes ? quick ?? result(openedBy(space, by)) : result(space, gap);
   }
 
   // The outline of a full turn, or null for a step that is none.
@@ -4791,8 +4852,46 @@ export function createKernel(r) {
       const still = curves.map((curve) => outer.curves.some((c, i) => c === curve && onOpen[i]));
       return runOut(curves, still, way, reachOf(d, way) + by);
     }, outer.curves), holes);
+    // The part of that outline, moved inwards by `inset`, that leads through each open side: from `far` outside it to
+    // `inset` deep, and on to `tip`, getting narrower. Each is a list of the points
+    // it goes round, with a second one where an arc leads there. Null where a side is not straight.
+    const slots = (inset, far, tip) => {
+      const list = found.map(({ way, onOpen }) => {
+        const first = onOpen.findIndex((open, i) => open && !onOpen.at(i - 1));
+        const count = onOpen.filter(Boolean).length;
+        const curves = Array.from({ length: count }, (_, k) => outer.curves[(first + k) % onOpen.length]);
+        const [from, to] = [curves[0].firstPoint, curves.at(-1).lastPoint];
+        const level = (p) => p[0] * way[0] + p[1] * way[1];
+        const straight = curves.every((c, i) => c.geomType === 'LINE' && onOpen[(first + i) % onOpen.length] && Math.abs(level(c.lastPoint) - level(from)) < TOL);
+        if (!straight || Math.abs(level(from) - level(to)) > TOL) return null;
+        const wide = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        const along = [0, 1].map((k) => (to[k] - from[k]) / wide);
+        // One end of the slot, as points [towards the middle, inwards] from the corner there. The wall next to it leaves along `wall`.
+        const end = (wall, across) => {
+          let turn = Math.atan2(-dot([...wall, 0], [...across, 0]), -level(wall)); // more than 0 where the body widens inwards
+          for (const exact of [0, Math.PI / 2]) if (Math.abs(turn - exact) < 1e-3) turn = exact;
+          if (turn < -0.7 || turn > Math.PI / 2) return null;
+          const on = (angle) => [inset * Math.cos(angle), inset * Math.sin(angle)];
+          const [x, y] = turn < 0 ? [inset, -inset * Math.tan(-turn / 2)] : on(turn);
+          const deep = [x - (inset - y) * (turn < Math.PI / 2 ? Math.tan(turn) : 0), inset];
+          return { bend: turn > 0 ? { start: on(0), via: on(turn / 2) } : null, line: [[x, y], ...(inset - y > TOL ? [deep] : []), [deep[0] + tip - inset, tip]] };
+        };
+        const before = outer.curves.at(first - 1);
+        const after = outer.curves[(first + count) % onOpen.length];
+        const [a, b] = [end(before.tangentAt(1).map((v) => -v), along), end(after.tangentAt(0), along.map((v) => -v))];
+        if (!a || !b || wide - inset * 2 < inset / 10 || wide - a.line.at(-1)[0] - b.line.at(-1)[0] < inset / 10) return null;
+        const place = (corner, sign) => ([x, y]) => corner.map((v, k) => v + sign * along[k] * x - way[k] * y);
+        const [atA, atB] = [place(from, 1), place(to, -1)];
+        return [
+          [atA([inset, -far])], [atB([inset, -far])],
+          ...(b.bend ? [[atB(b.bend.start)], [atB(b.line[0]), atB(b.bend.via)]] : [[atB(b.line[0])]]), ...b.line.slice(1).map((p) => [atB(p)]),
+          ...a.line.toReversed().map((p) => [atA(p)]), ...(a.bend ? [[atA(a.bend.start), atA(a.bend.via)]] : []),
+        ];
+      });
+      return list.includes(null) ? null : list;
+    };
     const rims = found.map(({ onOpen }) => outer.curves.filter((_, i) => onOpen[i]));
-    return { spots, out, rims };
+    return { spots, out, rims, slots };
   }
 
   // An outline run straight out through the open sides it reaches, and then moved inwards.

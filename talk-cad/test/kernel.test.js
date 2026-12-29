@@ -2139,6 +2139,29 @@ for (const [name, dome, open] of [['two domes', { start: 12, end: 12 }, ['-Z']],
   });
 }
 
+// Lying handles, mice and covers. Volumes are those of the space joined and cut the long way round, which took 9 s.
+const longBody = [[0, soft(20, 16, 5)], [40, soft(30, 22, 7)], [90, soft(22, 16, 5)]];
+const leaning = (low, high, h) => ({ kind: 'path', start: [-low / 2, -h / 2, 3], to: [[low / 2, -h / 2, 3], [high / 2, h / 2, 3], [-high / 2, h / 2, 3]] });
+for (const [name, dome, volume, sections = longBody, open = ['-Z'], ruled = false] of [
+  ['two domes', { start: 8, end: 10 }, 14257],
+  ['one dome', { end: 10 }, 13741],
+  ['straight sides', { start: 8, end: 10 }, 13386.5, longBody, ['-Z'], true],
+  ['two opposite open sides', { start: 8, end: 10 }, 12301.3, longBody, ['-Z', '+Z']],
+  ['walls that lean in', { start: 8, end: 10 }, 21732.2, [[0, leaning(40, 30, 20)], [60, leaning(46, 34, 24)], [100, leaning(36, 28, 18)]]],
+]) {
+  test.slow(`a lying body with a dome opens on a long side in under four seconds: ${name}`, (t) => {
+    const from = process.cpuUsage();
+    const out = domed({ axis: '+X', ruled, dome, hollow: { t: 2, open } }, sections);
+    const { user, system } = process.cpuUsage(from);
+    const took = (user + system) / 1e6;
+    t.diagnostic(`${took.toFixed(2)} s of processor time`);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, volume, 0.002);
+    assert.ok(took < 4 * 1.5, `${took} s`); // the engine warms up in here too
+  });
+}
+
 test('a straight body with two uneven domes opens on a side, but not at a dome', () => {
   const sections = [[0, soft(50, 30, 0)], [100, soft(50, 30, 0)]];
   const make = (open) => coverLoft({ dome: { start: 25, end: 6 }, hollow: { t: 2, open } }, sections);

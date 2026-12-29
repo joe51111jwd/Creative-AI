@@ -651,6 +651,16 @@ export function fastenedTo(joints, group) {
   return group;
 }
 
+// The groups that a pin in `group` moves: the one that it moves as one with, and the helpers without steps that carry that one,
+// as in a ball joint, which is several hinges through one point. A carrier with steps of its own is a piece that moves by itself.
+export function groupsAtPin({ joints = [], features = [] }, group) {
+  const hasSteps = (name) => features.some((f) => f.group === name);
+  const met = [fastenedTo(joints, group)];
+  if (!hasSteps(met[0])) return met;
+  for (let on; (on = joints.find((j) => j.group === met.at(-1))?.on) && !met.includes(on) && hasJoint(joints, on) && !hasSteps(on);) met.push(on);
+  return met;
+}
+
 // The joint as Claude writes it: an end that follows a size as its expression, and none for one that is fixed.
 export function asWritten({ ends, ...j }) {
   if (!isFixed(j)) return { ...j, ...ends };
@@ -5414,7 +5424,7 @@ function jointsOfList(name, part) {
 }
 
 // Whether a tie of the part moves a joint along with another. A pin in a piece that is fastened to the group of the joint counts as one in that group.
-export const movedByTie = (j, { joints = [], ties = [] }) => ties.some((t) => (t.joints ? movedBy(t) === j.id : t.groups.some((g) => fastenedTo(joints, g) === j.group)));
+export const movedByTie = (j, part) => (part.ties ?? []).some((t) => (t.joints ? movedBy(t) === j.id : t.groups.some((g) => groupsAtPin(part, g).includes(j.group))));
 
 // Leaves out the joints that another one of them takes along. Sent to its own end, a mirrored door would bring the first one back.
 function withoutTakenAlong(joints, { ties = [] }) {

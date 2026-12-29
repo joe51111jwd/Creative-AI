@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { applyLine, clone, emptyPart, movedByTie, scaleWhole, withoutChange } from '../src/model.js';
 import { applySent, carrierProblems, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
-import { applyLine, clone, emptyPart, scaleWhole, withoutChange } from '../src/model.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -858,6 +858,22 @@ test('a_pin_on_a_piece_that_a_screw_carries_still_meets', () => {
     assert.equal(back.stuck, null);
     near(apart(...['link', 'block'].map((g) => pointAt(made.joints, back.values, g, [40, 0, 0]))), 0);
   }
+});
+
+test('only_a_carrier_without_steps_counts_as_part_of_a_ball_joint', () => {
+  const part = emptyPart();
+  const joint = (group, axis, at, on, max = 360) => applyLine(part, { joint: { id: `${group}_turn`, group, axis, at, on, min: -max, max } });
+  for (const id of ['wheel', 'rod', 'flap']) applyLine(part, { feature: { id, type: 'cylinder', group: id, d: 4, h: 10 } });
+  joint('wheel', 'Z', [0, 0, 0], undefined, 30);
+  joint('ball', 'Z', [0, 15, 0], 'wheel');
+  joint('rod', 'Y', [0, 15, 0], 'ball');
+  joint('flap', 'Y', [60, 15, 20]);
+  applyLine(part, { tie: { id: 'end', groups: ['rod', 'flap'], at: [60, 15, 0] } });
+  assert.deepEqual(part.joints.filter((j) => movedByTie(j, part)).map((j) => j.group), ['ball', 'rod', 'flap']);
+  assert.deepEqual(linkageProblems(part), []);
+  applyLine(part, { feature: { id: 'ball', type: 'sphere', group: 'ball', d: 6 } });
+  assert.deepEqual(part.joints.filter((j) => movedByTie(j, part)).map((j) => j.group), ['rod', 'flap']);
+  assert.deepEqual(linkageProblems(part).map((p) => p.id), ['ball_turn']);
 });
 
 // A slide that two hinges move, as a part.

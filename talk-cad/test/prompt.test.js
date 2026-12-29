@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { BOUGHT } from '../src/bought.js';
 import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart, firstJointLine } from '../src/model.js';
+import { drive, linkageProblems, mechanismOf } from '../src/linkage.js';
+import { driversOf } from '../src/motion.js';
 import { buildPrompt, GUIDE, MOVING, QUICK_GUIDE, talkToKeep, TASKS, tookBackText, WORDS_GUIDE, WORDS_MOVING } from '../src/prompt.js';
 import { newSide, seenAs } from '../src/turned.js';
 import { loadKernel } from './load-kernel.js';
@@ -271,7 +273,7 @@ test('Claude is told to split a group whose pieces come apart, except when it re
 
 test('the hinged lid in the prompt builds, and opens upwards', async () => {
   const part = emptyPart();
-  const lines = MOVING.split('\n').filter((l) => /^\{"(feature|joint)":\{"id":/.test(l)).map((l) => JSON.parse(l));
+  const lines = MOVING.split('A box with a lid hinged')[1].split('\n').filter((l) => /^\{"(feature|joint)":\{"id":/.test(l)).map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => applyLine(part, l).kind), ['feature', 'feature', 'joint']);
   const out = (await loadKernel()).build(part);
   assert.deepEqual(out.problems, []);
@@ -354,6 +356,31 @@ test('Claude is told how to tie pieces that move each other, and a part with tie
   applyLine(part, { tie: { id: 'mesh', joints: ['small_turn', 'large_turn'], ratio: -0.5 } });
   applyLine(part, { tie: { id: 'pin', groups: ['large', 'rack'], at: [5, 0, 0], along: 'X' } });
   assert.match(buildPrompt({ part }), /\nTies, .*\n\{"id":"mesh","joints":\["small_turn","large_turn"\],"ratio":-0\.5\}\n\{"id":"pin","groups":\["large","rack"\],"at":\[5,0,0\],"along":"X"\}\n/);
+});
+
+test('Claude is told how to make a ball joint, and the rod in the example moves all the way with nothing to report', () => {
+  for (const moving of [MOVING, WORDS_MOVING]) {
+    const [, rule, example] = /\n(A ball joint, .*)\n((?:\{"(?:joint|tie)":.*\n)+)/.exec(moving);
+    assert.match(rule, /two or three joints with the same "at".* axes square to each other.* helper groups, names without any steps, each "on" the one before, and the last is on the piece itself/);
+    assert.match(rule, /at the other end only a pin tie/);
+    assert.match(rule, /only for a real ball joint, never for a plain hinge/);
+
+    const part = emptyPart();
+    for (const id of ['handle', 'rod', 'mirror']) applyLine(part, { feature: { id, type: 'cylinder', group: id, d: 4, h: 10 } });
+    for (const line of example.trim().split('\n').map((l) => JSON.parse(l))) assert.notEqual(applyLine(part, line).kind, 'error');
+    const mechanism = mechanismOf(part);
+    const [first] = part.joints;
+    let values = Object.fromEntries(part.joints.map((j) => [j.id, j.now]));
+    for (const end of [first.min, first.max]) {
+      const moved = drive(mechanism, values, first.id, end);
+      assert.equal(moved.stuck, null);
+      values = moved.values;
+      assert.ok(Math.abs(values[first.id] - end) < 0.01);
+      assert.ok(part.joints.slice(1).every((j) => Math.abs(values[j.id]) > 1), 'all others go along');
+    }
+    assert.deepEqual(linkageProblems(part), []);
+    assert.deepEqual(driversOf(part).map((j) => j.id), [first.id]);
+  }
 });
 
 test('Claude is told when to send a motion, and a part with one lists it after the joints', () => {

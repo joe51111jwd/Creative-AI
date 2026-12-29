@@ -29,7 +29,7 @@ function spin(v, dir, deg) {
   return plus(plus(v.map((x) => x * cos), cross(dir, v), sin), dir, dot(dir, v) * (1 - cos));
 }
 
-// The joints and ties of a part with their sizes worked out. An error has the joint or tie it is about as `of`.
+// The joints and ties of a part with their sizes worked out, and its steps, which tell a piece from a helper of a ball joint. An error has the joint or tie it is about as `of`.
 export function mechanismOf(part) {
   const scope = scopeOf(part);
   const point = (at) => at?.map((v) => evaluate(v, scope));
@@ -45,6 +45,7 @@ export function mechanismOf(part) {
     return t.ratios ? { ratios: t.ratios.map((v) => evaluate(v, scope)) } : { ratio: evaluate(t.ratio, scope) };
   };
   return {
+    features: part.features,
     joints: each(part.joints, (j) => (isFixed(j) ? j : { ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
     ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along, scope) }), ...(t.joints && way(t)) })),
   };
@@ -356,9 +357,9 @@ function linkagesOf(part) {
 }
 
 // Those of `some` joints of a linkage that a person or a motor would move: the ones that no tie moves, or else the first one.
-function driversOf({ joints, ties }, some = joints) {
+function driversOf(linkage, some = linkage.joints) {
   const able = some.filter((j) => !isFixed(j));
-  const free = able.filter((j) => !movedByTie(j, { joints, ties }));
+  const free = able.filter((j) => !movedByTie(j, linkage));
   return free.length ? free : able.slice(0, 1);
 }
 
@@ -450,7 +451,7 @@ export function linkageProblems(part) {
   const joints = part.joints?.map(({ now, ...joint }) => joint);
   const sizes = [...(joints ?? []), ...part.ties].flatMap((x) => [...paramsUsed(x, part)]);
   const bodied = joinedBodies(part);
-  const key = JSON.stringify([joints, part.ties, bodied, [...new Set(sizes)].map((name) => [name, part.params[name].value, part.params[name].unit])]);
+  const key = JSON.stringify([joints, part.ties, bodied, [...new Set(part.features?.map((f) => f.group))], [...new Set(sizes)].map((name) => [name, part.params[name].value, part.params[name].unit])]);
   if (key !== last.key) last = { key, problems: linkagesOf(part).flatMap((one) => problemsOf(part, one, bodied)) };
   return last.problems;
 }

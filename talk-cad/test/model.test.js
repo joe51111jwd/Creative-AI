@@ -1696,6 +1696,38 @@ test('a size is changed at once in other everyday words for it', () => {
   for (const said of ['increase the wall to 3 mm', 'add 1 mm to the wall', 'bring the wall up to 3 mm']) assert.equal(edit(said, two), null, 'two sizes fit');
 });
 
+test('a size called wrong and then given, or bumped up, changes at once', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'guess' });
+  const p = withParams({ h: size('Overall height', 30), t: size('Wall thickness', 3), d: size('Hole diameter', 6), e: size('Hole distance from left edge', 10) });
+  const cases = [
+    ['the height is wrong, it is 45', 'h', 45],
+    ['the height is wrong it should be 45', 'h', 45],
+    ['The height is wrong. It is 45.', 'h', 45],
+    ["the wall is not right, it's 4 mm", 't', 4],
+    ["No, the walls aren't quite right, they're 4 mm thick", 't', 4],
+    ['the height is incorrect, it needs to be 2 inches', 'h', 2, 'in'],
+    ['the total height is wrong, make it 45', 'h', 45],
+    ['the hole radius is wrong, it is 4', 'd', 8],
+    ['bump the height up to 60', 'h', 60],
+    ['can you bump up the height to 60 please', 'h', 60],
+    ['bump the wall up to 4', 't', 4],
+    ['bring the wall up to 4', 't', 4],
+  ];
+  for (const [said, param, value, unit = 'mm'] of cases) assert.deepEqual(quickEdits(said, p), [{ param, value, unit, source: 'said', label: p.params[param].label }], said);
+
+  const toClaude = [
+    'the hole is wrong, it is on the left', 'the hole is wrong, it is 8 mm from the left edge', 'the height is wrong', // no new size of what is wrong
+    'the height is wrong, it is 30', // that is what is wrong
+    'the height is not wrong, it is 45', 'the height is wrong, it is not 45', 'the height is wrong, it is 45?', 'is the height wrong, it is 45', 'if the height is wrong it is 45',
+    'the wall and the height are wrong, it is 45', 'the height is wrong, it is 45 or 50', 'the height is wrong, the wall is 4', 'the lid is wrong, it is 45', 'it is wrong, it is 45',
+    'the height is wrong, it is 5 mm longer', 'the height is wrong, it is 45 degrees', 'the height is wrong, it is 45 mm wide', 'the wall is wrong, it is 40', // may be about another size
+    'bump the wall up to 2 mm', "don't bump the height up to 60", 'bump the lid up to 60',
+  ];
+  for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+  const two = withParams({ a: size('Wall thickness', 2), b: size('Total wall thickness', 2) });
+  for (const said of ['the wall is wrong, it is 3 mm', 'bump the wall up to 3 mm']) assert.equal(quickEdits(said, two), null, `${said}: two sizes fit`);
+});
+
 test('a polite or corrective sentence changes a size at once', () => {
   const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
   const p = withParams({ t: size('Wall thickness', 2), l: size('Overall length', 160), d: size('Hole diameter', 9.525), s: size('Shelf depth', 24, 'in'), a: size('Tilt angle', 30, 'deg') });

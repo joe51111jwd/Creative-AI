@@ -1484,14 +1484,14 @@ const BY_AMOUNT = [
   [/^(?:take|(?<cuts>remove|cut|shave)) # (?:off|from) (?<piece>.+)$/, {}, { undefined: [] }],
   [/^(?<verb>(?<word>\w+))(?: down)? (?<piece>.+?)(?: down)? (?<how>by|to) #$/, {}, REDUCE], // "reduce the width by 5 mm", "drop the width to 40 mm"
   [/^(?<verb>(?<word>\w+)) (?<piece>.+?) (?<how>by|to) #$/, INCREASE, {}],
-  [/^(?<brings>(?<verb>bring|take)) (?<piece>.+?) (?<word>up|down) (?<how>by|to) #$/, { up: [] }, { down: [] }], // "bring the length down to 150 mm"
-  [/^(?<brings>(?<verb>bring|take)) (?<word>up|down) (?<piece>.+?) (?<how>by|to) #$/, { up: [] }, { down: [] }],
+  [/^(?<brings>(?<verb>bring|bump|take)) (?<piece>.+?) (?<word>up|down) (?<how>by|to) #$/, { up: [] }, { down: [] }], // "bring the length down to 150 mm", "bump the height up to 60"
+  [/^(?<brings>(?<verb>bring|bump|take)) (?<word>up|down) (?<piece>.+?) (?<how>by|to) #$/, { up: [] }, { down: [] }],
   [/^(?<brings>(?<verb>take)) (?<piece>.+?) (?<how>to) #$/, {}, { undefined: [] }], // "take the length to 150 mm"
 ];
 
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
-const VERB = `(?:round(?= the )|make|set|change|bring|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
+const VERB = `(?:round(?= the )|make|set|change|bring|bump|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
 const POLITE = 'okay|ok|so|um|uh|and|now|actually|just|please';
 const LEAD = new RegExp(`^(?:(?:${POLITE}) )+`);
 // "Sorry", "no wait", "oh wait, I mean" ahead of a sentence. "No" counts only before one of these, as in "no holes" it matters.
@@ -1626,7 +1626,7 @@ function editAsGiven(spoken, part, fallbackUnit, asked) {
 
 // "Make it 10 mm longer instead" may count from the size before the last change, which is not known here.
 const BY_SOME = new Set(['by', 'add', 'take', 'remove', 'cut', 'shave', 'too', 'as', 'percent', 'times', 'twice', 'fewer', 'double', 'triple', 'halve', 'further', 'farther', 'together', ...Object.keys(GROWS_BY), ...Object.keys(SHRINKS)]);
-const BY_VERB = new Set(['bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+const BY_VERB = new Set(['bring', 'bump', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 function changesInstead(text) {
   const w = words(text);
   return w.includes('instead') && w.some((t) => BY_SOME.has(t));
@@ -2226,6 +2226,30 @@ function changedAsWrong(text, w, size, part, fallbackUnit, asked) {
   return kind && !label.includes(kind) ? null : saidLine(name, size, w, part, fallbackUnit);
 }
 
+// A size that is only called wrong, and then the new one, which is the # in it: "the height is wrong, it is 45", "the wall isn't right, make it 4 mm".
+const CALLED_WRONG = /^(?<name>.+?)(?:(?: is| are|'s|'re)(?: just| still)? (?:wrong|incorrect|not(?: quite| really)? (?:right|correct))|(?: isn't| aren't)(?: quite| really)? (?:right|correct))(?: (?:so|and|then|now|just|please|actually))*(?:(?<is> (?:it|they) (?:is|are)| it's| they're)| (?:make|set|change) (?:it|them)(?: to)?| (?:(?:it|they) )?should be)(?: (?:actually|about|exactly))* #$/;
+
+// Such a sentence as "the height is 45" or "the height should be 45", or null when anything else is said, as in "the hole is wrong, it is on the left".
+function withoutWrong(text) {
+  if (text.includes('?')) return null;
+  const { words: w, sizes } = readSizes(asStatement(text));
+  if (sizes.length !== 1) return null;
+  const [{ from, to }] = sizes;
+  if (!w.slice(to).every((t) => FILLER.has(t)) && !kindSaid(w, to)) return null;
+  const { name, is } = CALLED_WRONG.exec(`${bareSentence(w.slice(0, from))} #`)?.groups ?? {};
+  if (!name || /\b(?:and|or)\b/.test(name)) return null; // more than one size
+  return `${name} ${is ? 'is' : 'should be'} ${w.slice(from).join(' ')}`;
+}
+
+// The line for such a sentence, or null. The size it has now is what is wrong with it, not the new one.
+function editOfWrong(spoken, part, fallbackUnit, asked) {
+  const text = withoutWrong(spoken);
+  const line = text && quickEdit(text, part, fallbackUnit, asked);
+  if (!line) return null;
+  const { value, unit } = part.params[line.param];
+  return Math.abs(toBase(line.value, line.unit) - toBase(value, unit)) < 1e-6 ? null : line;
+}
+
 // "All the holes", "both holes" and "all four holes" are the holes. The words up to the first one in the plural
 // must be a name, so "all the way" and "all the wall is" are left as they are.
 const NAMED = `(?!(?:${[...FILLER].join('|')})\\b)[a-z]`;
@@ -2329,6 +2353,7 @@ function holeSizeNamed(named, part) {
 // "Give it 2 mm walls" is read as "2 mm walls", see editAsGiven().
 // "Make the holes M5" gives the hole a screw of that size goes through, see screwHole().
 // "All the holes" are read as "the holes", see EVERY.
+// "The height is wrong, it is 45" is read as "the height is 45", see editOfWrong().
 // "Make it 200 long" is about the box when the sizes are a "Box length" and a "Lid length", see editOfOutside().
 export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -2336,7 +2361,7 @@ export function quickEdit(spoken, part, fallbackUnit = 'mm', asked = []) {
     const line = quickEdit(plain, part, fallbackUnit, asked);
     return line && !hasOthers(line.param, part) ? line : null;
   }
-  const line = screwHole(spoken, part) ?? editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
+  const line = editOfWrong(spoken, part, fallbackUnit, asked) ?? screwHole(spoken, part) ?? editAsNamed(spoken, part, fallbackUnit, asked) ?? editOfWhole(spoken, part, fallbackUnit, asked);
   return line ?? editInOtherWord(spoken, part, fallbackUnit, asked) ?? editOfOutside(spoken, part, fallbackUnit, asked);
 }
 
@@ -2526,7 +2551,7 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
 }
 
 const COMMA = /(?<!\d),|,(?!\d)|\.(?=\s+[A-Z])/; // or the end of a sentence, but not the comma in "1,200"
-const CHANGES = new Set(['round', 'add', 'take', 'remove', 'bring', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
+const CHANGES = new Set(['round', 'add', 'take', 'remove', 'bring', 'bump', ...Object.keys(INCREASE), ...Object.keys(REDUCE)]);
 const STARTS = new Set(['make', 'set', 'change', ...CHANGES]);
 // "Round the corners" and "narrow the slot" have a verb, "the round hole" and "the narrow slot" have none.
 const firstVerb = (w) => {

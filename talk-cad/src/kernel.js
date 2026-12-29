@@ -7168,7 +7168,8 @@ export function createKernel(r) {
 
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
-  // id of each step just before it is built. With `later`, copies and letters that miss the part, parts
+  // id of each step just before it is built, and `onRow` is called before several go in at once,
+  // which `singly` rules out. With `later`, copies and letters that miss the part, parts
   // that stick out, groups that run through each other, springs without room, steps that add
   // nothing and groups in several pieces are not looked for, and `pieces` is left out:
   // check() does that, and returns only those problems. It is a generator that pauses
@@ -7178,7 +7179,7 @@ export function createKernel(r) {
   // `forFile` makes only the bodies that step(), stl(), stlApart() and glb() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   // The groups in `part.aside` are built only for what is made from them, and are not in the result.
-  function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
+  function build(part, { ghosts = [], fine = false, later = false, forFile = false, singly = false, onStep, onRow } = {}) {
     check = touch = nothing;
     faceBoxes.clear();
     pick = () => null;
@@ -7263,6 +7264,7 @@ export function createKernel(r) {
     function settle(group) {
       const { held: place } = groups.get(group);
       if (place.body || !place.row) return;
+      onRow?.();
       const body = rowBody(place.row);
       if (body) {
         Object.assign(place, held(body));
@@ -7292,7 +7294,7 @@ export function createKernel(r) {
       if (!entry) {
         changed = true;
         if (part.features.indexOf(f) > 400) throw new Error('too many steps');
-        const how = howJoined(f);
+        const how = singly ? null : howJoined(f);
         // A ring of cuts in a round body is quicker by itself than in a row, see cutRing().
         const alone = (shape) => {
           try {

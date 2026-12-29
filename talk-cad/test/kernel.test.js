@@ -6823,6 +6823,19 @@ test('a step in a row that goes wrong is still the one that is named', async () 
   }
 });
 
+test('a build tells when steps go in together, and with `singly` none do, with the same result', async () => {
+  const p = part(tray().map(({ hollow, ...f }) => f), wide(100));
+  const build = async (how) => {
+    const told = [];
+    const out = (await loadKernel()).build(p, { ...how, later: true, onStep: (id) => told.push(id), onRow: () => told.push(null) });
+    return { out, told };
+  };
+  const [usual, alone] = [await build(), await build({ singly: true })];
+  assert.ok(usual.told.includes(null));
+  assert.deepEqual(alone.told, p.features.map((f) => f.id));
+  sameAs(alone.out, usual.out);
+});
+
 // The upper half of a hollow rounded body, and then one more cut.
 const lidWith = (last) => [
   { id: 'cover', type: 'sphere', at: [0, 0, 14.5], size: [72, 54, 32] },

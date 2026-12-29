@@ -60,8 +60,14 @@ function startWorker(onStatus, onDown) {
     onDown();
   }
 
+  function crashed(text) {
+    if (up) down(text || 'it crashed', 'stopped the CAD engine, so it was left out');
+    else onStatus({ type: 'failed', text: text || 'the CAD engine could not start' });
+  }
+
   worker.onmessage = ({ data }) => {
     if (over) return;
+    if (data.type === 'crash') return crashed(data.text);
     if (data.type === 'step') {
       first().step = data.id;
       return time();
@@ -80,9 +86,7 @@ function startWorker(onStatus, onDown) {
     else job.ok(data.out);
   };
   worker.onerror = (e) => {
-    if (over) return;
-    if (up) down(e.message || 'it crashed', 'stopped the CAD engine, so it was left out');
-    else onStatus({ type: 'failed', text: e.message || 'the CAD engine could not start' });
+    if (!over) crashed(e.message);
   };
   return {
     call: (msg, limit) => new Promise((ok, no) => {
@@ -196,7 +200,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
       const { part, problems } = without(job.part);
       try {
         const began = performance.now();
-        const out = await builder.call({ type: 'build', part, ghosts: job.ghosts }, limit);
+        const out = await builder.call({ type: 'build', part, ghosts: job.ghosts, singly: again }, limit);
         again = false;
         out.problems.push(...problems, ...linkageProblems(job.part));
         trace('build', { ms: +(performance.now() - began).toFixed(1), steps: job.part.features.length, also: job.causes.slice(0, -1), volume: out.volume, box: out.box, problems: out.problems, part: job.part }, job.causes.at(-1));
@@ -207,7 +211,7 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
         if (!unbegun) trace('error', { where: 'CAD engine', text: e.message, step: e.step, part: job.part }, job.causes.at(-1));
         const bad = part.features.find((f) => f.id === e.step); // as it was built, perhaps without its blend
         if (bad) stuck.set(keyOf(bad, part), e.verdict);
-        // With no step to blame, one more go: a new worker builds, and names, them all.
+        // With no step to blame, one more go: a new worker builds, and names, them all, one at a time.
         if (unbegun || (e.restarted && (bad || !again))) {
           again = !bad && !unbegun;
           next = next ? join(job, next) : job;

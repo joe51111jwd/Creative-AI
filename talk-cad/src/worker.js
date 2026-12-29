@@ -1,6 +1,7 @@
 // The CAD kernel lives here so rebuilding never freezes the camera or the page.
 import init from '../vendor/opencascade.js';
 import * as replicad from '../vendor/replicad.js';
+import { watched } from './crash.js';
 import { createKernel } from './kernel.js';
 
 const WASM_BYTES = 22942327; // the server may not send a Content-Length
@@ -25,13 +26,16 @@ async function download(url) {
   return out.subarray(0, at);
 }
 
+// Told at once, while the page still knows the step: it ends this worker, whatever the kernel makes of the error.
+const crashed = (err) => postMessage({ type: 'crash', text: err.message });
+
 const ready = (async () => {
   const engine = await WebAssembly.compile(await download(new URL('../vendor/opencascade.wasm', import.meta.url)));
   replicad.setOC(await init({
     print: () => {},
     printErr: () => {},
     instantiateWasm: (imports, done) => {
-      WebAssembly.instantiate(engine, imports).then(done);
+      WebAssembly.instantiate(engine, imports).then(({ exports }) => done({ exports: watched(exports, crashed) }));
       return {};
     },
   }));
@@ -84,7 +88,8 @@ onmessage = async ({ data }) => {
     const kernel = await ready;
     if (type === 'build') {
       stop?.(); // before the first step is named, as the page takes that for the call it waits for
-      const out = kernel.build(data.part, { ghosts: data.ghosts, later: true, onStep: (step) => postMessage({ type: 'step', id: step }) });
+      const onStep = (step) => postMessage({ type: 'step', id: step });
+      const out = kernel.build(data.part, { ghosts: data.ghosts, later: true, singly: data.singly, onStep, onRow: () => onStep(null) });
       const move = out.empty ? [] : [out.vertices, out.normals, out.triangles, out.lines].map((a) => a.buffer);
       postMessage({ type: 'reply', id, out }, move);
     } else if (type === 'check' || type === 'touch') {

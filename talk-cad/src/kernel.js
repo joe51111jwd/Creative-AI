@@ -853,12 +853,25 @@ export function createKernel(r) {
     return out;
   }
 
-  // "round" and "hollow" change the solids a step adds, not the part.
+  // "round" and "hollow" change a step's own solids, not the part. A cut can only be rounded.
   function takes(f, what, warn) {
     if (f[what] === undefined || f[what] === null) return false;
-    if (OWN.includes(f.type) && (f.op ?? 'add') === 'add') return true;
-    warn(`"${what}" was left out: it only works when adding ${OWN.join(', ')}`);
+    const op = f.op ?? 'add';
+    if (OWN.includes(f.type) && (op === 'add' || (op === 'cut' && what === 'round'))) return true;
+    warn(`"${what}" was left out: it only works when adding ${what === 'round' ? 'or cutting ' : ''}${OWN.join(', ')}`);
     return false;
+  }
+
+  // Tells which flat faces of a cutting solid lie where the cut starts, or at both
+  // ends with "both". Rounding their edges would narrow the opening of the pocket.
+  function mouth(f, at, num) {
+    const { dir } = axisOf(f.axis);
+    const half = f.type === 'extrude' && f.both ? num(f.depth) / 2 : 0;
+    return (face) => {
+      if (face.geomType !== 'PLANE' || Math.abs(dot(unit(face.normalAt().toTuple()), dir)) < 0.999) return false;
+      const level = dot(add(face.center.toTuple(), at, -1), dir);
+      return Math.abs(Math.abs(level) - Math.abs(half)) < TOL;
+    };
   }
 
   // Rounds a step's own solids before they are placed and joined, while their
@@ -869,12 +882,17 @@ export function createKernel(r) {
     const { r: rad, edges } = typeof f.round === 'object' ? f.round : { r: f.round };
     let failed = null;
     let less = null;
-    const out = list.map((s) => {
+    const out = list.map((s, i) => {
       try {
         const asked = num(rad);
         if (asked === 0) return { solid: s, used: 0 };
         // A rounded rim cannot be opened, so rounding every edge spares it.
-        const rim = f.hollow && (edges ?? 'all') === 'all' ? s.faces.filter(opening(s, f.hollow.open)).flatMap((face) => face.edges) : [];
+        let open = () => false;
+        if ((edges ?? 'all') === 'all') {
+          if (f.op === 'cut') open = mouth(f, points(f.at, num)[i], num);
+          else if (f.hollow) open = opening(s, f.hollow.open);
+        }
+        const rim = s.faces.filter(open).flatMap((face) => face.edges);
         const skip = (e) => rim.some((x) => x.isSame(e));
         let first = null;
         for (const used of [asked, asked / 2, asked / 4, asked / 8]) {

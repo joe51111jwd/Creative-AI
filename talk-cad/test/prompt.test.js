@@ -10,6 +10,7 @@ test('Claude is told how and when to round a step', () => {
   assert.match(steps, /"round":"edge_r"/);
   assert.match(steps, /"round":\{"r":"edge_r","edges":SELECT\}/);
   assert.match(steps, /Prefer it over a later fillet/);
+  assert.match(steps, /On a "cut" it rounds the bottom and the upright corners of the pocket/);
   assert.match(steps, /only for edges that exist once steps are joined/);
   assert.match(prompt, /outer edges in the pictures are sharp or soft/);
   assert.match(prompt, /Moulded and cast bodies .* without being told/);

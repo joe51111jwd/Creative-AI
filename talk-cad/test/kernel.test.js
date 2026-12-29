@@ -474,10 +474,62 @@ test('a round that fits at no size leaves the solid sharp, with one warning', ()
   near(sharp.volume, 12000);
 });
 
-test('round on a cut is reported and the cut still made', () => {
-  const out = kernel.build(part([block(40, 30, 10), { id: 'c', type: 'cylinder', op: 'cut', d: 10, h: 10, round: 1 }]));
-  assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['c', 'warning']]);
-  near(out.volume, 12000 - PI * 250);
+// How much a thin slab at height z, as wide and deep as given, still finds of the part.
+const slice = (steps, w, d, z) => kernel.build(part([...steps, { ...block(w, d, 0.02), id: 'probe', op: 'intersect', at: [0, 0, z] }])).volume;
+
+test('a round on a cut softens the pocket and leaves its opening as large', () => {
+  const pocket = { id: 'c', type: 'extrude', op: 'cut', axis: '-Z', at: [0, 0, 10], depth: 4, shape: { kind: 'rect', w: 20, h: 10 }, round: 1 };
+  const steps = [block(40, 30, 10), pocket];
+  const out = kernel.build(part(steps));
+  clean(out);
+  const removed = 12000 - out.volume;
+  assert.ok(removed < 799 && removed > 770, `removed ${removed}`);
+  near(12000 - kernel.build(part([steps[0], { ...pocket, axis: '+Z', depth: -4 }])).volume, removed);
+  // Strips across the middle of the opening: 20 of 30 mm and 10 of 20 mm are cut away.
+  near(slice(steps, 30, 1, 9.98), 10 * 0.02);
+  near(slice(steps, 1, 20, 9.98), 10 * 0.02);
+  assert.ok(slice(steps, 30, 1, 6) > 11 * 0.02, 'the bottom is rounded');
+});
+
+test('a round on a cut with "both" leaves both ends sharp', () => {
+  const slot = { id: 'c', type: 'extrude', op: 'cut', axis: '+Z', at: [0, 0, 5], both: true, depth: 10, shape: { kind: 'rect', w: 20, h: 10 }, round: 1 };
+  const out = kernel.build(part([block(40, 30, 10), slot]));
+  clean(out);
+  near(12000 - out.volume, (200 - (4 - PI)) * 10);
+});
+
+test('cylinder, revolve and loft cuts are rounded at the bottom only, in every copy', () => {
+  const circle = (d) => ({ kind: 'circle', d });
+  const at = [[-10, 0, 10], [10, 0, 10]];
+  for (const f of [
+    { type: 'cylinder', d: 10, h: 4 },
+    { type: 'revolve', profile: [[0, 0], [5, 0], [5, 4], [0, 4]] },
+    { type: 'loft', sections: [{ h: 0, shape: circle(10) }, { h: 4, shape: circle(8) }] },
+  ]) {
+    const cut = { id: 'c', op: 'cut', axis: '-Z', at, ...f };
+    const sharp = 12000 - kernel.build(part([block(40, 30, 10), cut])).volume;
+    const out = kernel.build(part([block(40, 30, 10), { ...cut, round: 1 }]));
+    clean(out);
+    const removed = 12000 - out.volume;
+    assert.ok(removed < sharp - 1 && removed > sharp * 0.95, `${f.type}: ${removed} of ${sharp}`);
+  }
+});
+
+test('a cut whose round names its own edges rounds just those', () => {
+  const pocket = { id: 'c', type: 'extrude', op: 'cut', axis: '-Z', at: [0, 0, 10], depth: 4, shape: { kind: 'rect', w: 20, h: 10 }, round: { r: 1, edges: { dir: 'Z' } } };
+  const out = kernel.build(part([block(40, 30, 10), pocket]));
+  clean(out);
+  near(12000 - out.volume, (200 - (4 - PI)) * 4);
+});
+
+test('hollow on a cut, and round on an intersect, are reported and left out', () => {
+  const tool = { id: 'c', type: 'cylinder', op: 'cut', d: 10, h: 10 };
+  for (const [more, volume] of [[{ hollow: { t: 1 } }, 12000 - PI * 250], [{ op: 'intersect', round: 1 }, PI * 250]]) {
+    const out = kernel.build(part([block(40, 30, 10), { ...tool, ...more }]));
+    assert.deepEqual(out.problems.map((p) => [p.id, p.level]), [['c', 'warning']]);
+    assert.match(out.problems[0].text, /was left out/);
+    near(out.volume, volume);
+  }
 });
 
 test('changing the size a round uses rebuilds the step', () => {

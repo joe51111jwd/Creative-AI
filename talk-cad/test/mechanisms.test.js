@@ -1858,3 +1858,111 @@ engineTest('a toggle and a rocker switch built by the notes flip from end to end
   await runsInto(toggleSwitch(40, 20), 'flip', 5);
   await runsInto(toggleSwitch(40, 15, true), 'flip', 5);
 });
+
+const BENDS = 'Living hinge or other part that bends';
+
+test('parts that bend are found by the names people say, and a plain hinge is none', () => {
+  for (const said of [
+    'a living hinge', 'a box with a living hinge', 'two living hinges', 'a flexure', 'a flexure stage', 'a flexure hinge', 'a compliant mechanism', 'compliant mechanisms', 'a print-in-place hinge',
+    'a clamp that bends instead of a hinge', 'a living hinge\nthe hinge goes here\nmake the hinge wider',
+  ]) assert.deepEqual(findAll('', said), [BENDS], said);
+  assert.deepEqual(findAll('Box', 'give it a living hinge'), [BENDS]);
+  for (const said of ['a hinge', 'a door hinge', 'two hinges']) assert.deepEqual(findAll('', said), ['Hinge'], said);
+  assert.deepEqual(findAll('', 'a box with a hinged lid and a living hinge'), ['Box with a hinged lid']);
+  assert.deepEqual(findAll('', 'a box with a snap-on lid on a living hinge'), ['Box with a snap-on lid']);
+});
+
+const degrees = (radians) => (radians * 180) / Math.PI;
+const meetAt = (H, L) => 180 - 2 * degrees(Math.atan((2 * H) / L));
+
+// The slope and the way sideways of a thin beam at its end, from how sharply it bends (1/mm) at each place along it.
+function bent(L, sharp, n = 20000) {
+  let [slope, y] = [0, 0];
+  for (let i = 0; i < n; i++) {
+    const more = (sharp((i + 0.5) / n) * L) / n;
+    y += ((slope + more / 2) * L) / n;
+    slope += more;
+  }
+  return { slope, y };
+}
+
+test('the lengths and bends in the notes on parts that bend agree with their formulas and with beam theory', () => {
+  says(BENDS, 'L = A * t / (114.6 * S)', 'y = 0.67 * S * L * L / t', 'y = 0.33 * S * L * L / t', '0.6 * y * y / L', 'asin(1.5 * y / L)', '180 - 2 * atan(2 * H / L)', 'L / 3 from the root',
+    'a strip of 0.4 mm needs 6.3 mm for 90 degrees and 12.6 mm for 180', 'meet at 132 degrees', 'at 176', '3.4 mm in PETG and 1.7 in PLA', '4 mm by the second rule in PETG, where the first gives 8.8, and also in PLA, with 4.4', '0.24 mm here',
+    '0.01 for PLA, 0.015 for ABS and ASA, 0.02 for PETG', 't = 0.4 to 0.6 mm');
+  // The skin is t / 2 from the middle, so a stretch of S there bends the beam by 2 * S / t for each mm.
+  const most = (S, t) => (2 * S) / t;
+  const strip = (A, t, S) => (A * t) / (114.6 * S);
+  near(strip(90, 0.4, 0.05), 6.3, 0.05);
+  near(strip(180, 0.4, 0.05), 12.6, 0.05);
+  near(degrees(bent(strip(90, 0.4, 0.05), () => most(0.05, 0.4)).slope), 90, 0.1);
+  near(meetAt(2.8, 12.6), 132, 0.5);
+  near(meetAt(0.2, 12.6), 176, 0.5);
+
+  for (const [S, says] of [[0.02, 3.4], [0.01, 1.7]]) {
+    const [L, t] = [20, 1.6];
+    const y = (0.67 * S * L * L) / t;
+    near(y, says, 0.06);
+    const arm = bent(L, (x) => most(S, t) * (1 - x));
+    near(arm.y, y, 0.02);
+    near(arm.y / arm.slope, (2 * L) / 3);
+  }
+  for (const [S, says] of [[0.02, 8.8], [0.01, 4.4]]) {
+    const [L, t] = [40, 1.2];
+    const y = (0.33 * S * L * L) / t;
+    near(y, says, 0.05);
+    const blade = bent(L, (x) => most(S, t) * (1 - 2 * x));
+    near(blade.slope, 0);
+    near(blade.y, y, 0.1);
+    assert.ok(0.1 * L < y);
+  }
+  near((0.6 * 4 * 4) / 40, 0.24);
+});
+
+const DEEP = [-10, 10];
+
+// Two plates T thick that lie flat, with the strip at the bottom, folded up or down to `max`.
+function livingHinge({ t, L, T, up, max }) {
+  return switchPart([
+    ...[
+      across('base', undefined, 'add', [-L / 2 - 30, -L / 2], DEEP, [0, T]),
+      across('strip_base', undefined, 'add', [-L / 2, 0], DEEP, [0, t]),
+      across('flap', 'flap', 'add', [L / 2, L / 2 + 30], DEEP, [0, T]),
+      across('strip_flap', 'flap', 'add', [0, L / 2], DEEP, [0, t]),
+    ].map((feature) => ({ feature })),
+    { joint: { id: 'fold', group: 'flap', axis: up ? '-Y' : '+Y', at: [0, 0, t / 2], min: 0, max } },
+  ]);
+}
+
+function snapArm({ t, L, hook }) {
+  return switchPart([
+    ...[
+      across('base', undefined, 'add', [-10, 10], [-4, 4], [-5, 0]),
+      across('root', undefined, 'add', both(t / 2), [-4, 4], [0, L / 3]),
+      across('arm', 'arm', 'add', both(t / 2), [-4, 4], [L / 3, L]),
+      across('hook', 'arm', 'add', [t / 2, t / 2 + hook], [-4, 4], [L - 2, L]),
+    ].map((feature) => ({ feature })),
+    { joint: { id: 'bend', group: 'arm', axis: '-Y', at: [0, 0, L / 3], min: 0, max: degrees(Math.asin((1.5 * (hook + 0.2)) / L)) } },
+  ]);
+}
+
+function flexureStage({ t, L, y }) {
+  const apart = L / 2;
+  return switchPart([
+    ...[
+      across('frame', undefined, 'add', both(apart / 2 + 10), [-5, 5], [-8, 0]),
+      ...[-1, 1].map((side) => across(`blade_${side + 1}`, undefined, 'add', [(side * apart) / 2 - t / 2, (side * apart) / 2 + t / 2], [-5, 5], [0, L])),
+      across('block', 'block', 'add', both(apart / 2 + 10), [-5, 5], [L, L + 8]),
+    ].map((feature) => ({ feature })),
+    { joint: { id: 'shift', group: 'block', type: 'slide', axis: '+X', min: -y, max: y } },
+  ]);
+}
+
+engineTest('a living hinge, a snap arm and a flexure stage built by the notes move as far as they say', async () => {
+  const strip = { t: 0.4, L: 12.6, T: 3 };
+  await passes(livingHinge({ ...strip, up: true, max: 130 }), 'plates that fold away from the side of the strip');
+  await passes(livingHinge({ ...strip, up: false, max: 174 }), 'plates that fold to the side of the strip');
+  await passes(snapArm({ t: 1.6, L: 20, hook: 1.4 }), 'a snap arm');
+  await passes(flexureStage({ t: 1.2, L: 40, y: 4 }), 'a flexure stage');
+  await runsInto(livingHinge({ ...strip, up: true, max: 130 }), 'fold', 15);
+});

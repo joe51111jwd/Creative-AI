@@ -26,11 +26,33 @@ export const MECHANISMS = [
   {
     name: 'Hinge',
     words: ['hinge'],
-    yields: ['Box with a hinged lid'],
+    yields: ['Box with a hinged lid', 'Living hinge or other part that bends'],
     about: `Bodies: two flat leaves and one pin.
 Leaves: equal thin plates, 0.3 to 0.5 wide each and 0.02 to 0.04 thick, with 2 to 4 countersunk screw holes in each. Along the inner edge each leaf curls into knuckles, tubes that alternate with those of the other leaf, usually 3 or 5 in all, with a small gap between them.
 Pin: a solid rod through every knuckle, the full length, 0.05 to 0.08 across; the knuckles are about twice that outside. It may have a head or ball at the ends. A sprung hinge has a coil around the pin.
 Moves: one leaf turns about the pin's own axis, from flat open to closed face to face.`,
+  },
+  {
+    name: 'Living hinge or other part that bends',
+    words: ['living hinge', 'flexure', 'compliant mechanism', 'print in place hinge', 'bends instead of a hinge'],
+    yields: ['Box with a hinged lid', 'Box with a snap-on lid'],
+    // Beam theory gives the bends. Sizes of printed strips and arms: hubs.com on living hinges and on snap-fit joints. The 60 % for
+    // repeated bending and the gain of a tapered arm: Bayer, Snap-Fit Joints for Plastics. S is a careful guess from
+    // those and from data sheets, where PETG yields at 5 %; nobody has bent a printed one for these notes.
+    about: `Bodies: one printed piece, thick where it stays stiff and thin where it bends, with no pin and no gap. Three kinds: a living hinge, a thin strip between two thick plates; a snap arm, held at one end with a hook at the other; a flexure stage, a block on two parallel thin blades.
+Letters: t is the thickness of the thin part in the direction it bends, L its free length between the thick parts, S how far its skin may stretch. Sizes are in mm, angles in degrees. Half of t or twice L bends twice as far or more, so change these first. Width only makes it stiffer.
+Stretch: for bending again and again S is about 0.01 for PLA, 0.015 for ABS and ASA, 0.02 for PETG, 0.03 for nylon and polypropylene and 0.1 for TPU. For a single bend about 1.6 times that. A living hinge is bent harder and wears out: S = 0.05 for PETG, nylon and polypropylene.
+Which lasts: polypropylene and nylon last longest. TPU bends furthest but holds nothing in place, so it suits the strip alone, with stiff plates. A PETG strip lasts some dozens of bends, and PLA soon snaps, also when it is kept bent: say so when they choose it for a living hinge.
+Layers: they run along the bend from one thick part to the other, never across it, or it splits between two layers. A strip lies flat on the bed. An arm lies on its side, and blades stand on edge, so that the whole outline is drawn in every layer.
+Living hinge: t = 0.4 to 0.6 mm, two or three layers, as wide as the plates. The plates are 2 to 4 mm thick. For a bend of A degrees L = A * t / (114.6 * S), and at least 5 mm: with S = 0.05 a strip of 0.4 mm needs 6.3 mm for 90 degrees and 12.6 mm for 180.
+Where the strip sits: level with one face of the plates. H is how far the plates stand above the middle of the strip on the side they fold to. They meet at 180 - 2 * atan(2 * H / L) degrees: with t = 0.4 and L = 12.6, plates of 3 mm that fold away from the strip's side meet at 132 degrees, and those that fold to its side, where H = t / 2, at 176. For a box in two halves the strip is therefore level with the rims that meet.
+Snap arm: t = 1 to 2 mm at the root and at least 5 mm wide, L = 10 to 20 * t, with a fillet of 0.5 * t at the root. Its end may bend by y = 0.67 * S * L * L / t: 20 mm long and 1.6 mm thick that is 3.4 mm in PETG and 1.7 in PLA. An arm that thins to half of t at its end may bend 1.6 times as far. The hook reaches 1 mm or more, but less than y, with a slope of 25 to 35 degrees to slide in on. Leave 0.3 to 0.5 mm of room round it in its catch, and free space of y + 0.5 mm behind the arm.
+Flexure stage: two equal blades, t = 0.8 to 1.2 mm, L = 40 to 60 mm and 8 to 15 mm wide, 0.5 to 1 * L apart, from a thick frame to a thick block. The block stays level and goes sideways by at most y = 0.33 * S * L * L / t to each side, and no more than 0.1 * L: 40 mm long and 1.2 mm thick that is 4 mm by the second rule in PETG, where the first gives 8.8, and also in PLA, with 4.4. It also comes nearer to the frame by 0.6 * y * y / L, 0.24 mm here. Leave y + 0.5 mm free on both sides and put a stop on the frame there.
+Groups: the app moves stiff pieces and does not bend them, so the thin part stays straight in the picture: say so. What moves is a group of its own although it is printed in one piece with the rest. The two groups touch where they are joined, without a gap and without running into each other.
+Joints: a living hinge has one hinge whose axis runs along the fold, in the middle of the strip: half of L from either plate and half of t deep. Model it as printed, flat, at 0. One half of the strip belongs to each plate. Its limits are 0 to the A it was made for, and at least 2 degrees less than where the plates meet. A snap arm has one hinge in the middle of its thickness, L / 3 from the root, as that is where the bent arm seems to turn: the first third belongs to the fixed body, the rest with the hook is the group, from 0 to asin(1.5 * y / L) with y the reach of the hook + 0.2 mm. A stage is one group with one slide square to the flat of the blades, from -y to y, and the blades belong to the frame.
+Ties: none.
+A hinge with a pin that is printed in place, with 0.3 to 0.5 mm of room round the pin, is another thing: build that when they speak of a pin or knuckles.
+Moves: the plate folds about the middle of the strip, the arm swings aside and springs back behind its catch, the block goes to and fro without turning. Let go, all but a worn living hinge go back by themselves.`,
   },
   {
     name: 'Spring clamp or clothes peg',

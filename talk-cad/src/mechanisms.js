@@ -552,7 +552,7 @@ Moves: pulling the foot in turns the two bars by equal angles in opposite direct
       'robot arm', 'robotic arm', 'robotics arm', 'robot manipulator', 'robotic manipulator', 'mechanical arm', 'robot', 'industrial robot', 'pick and place arm', 'pick and place robot',
       ...['four', 'five', 'six', '4', '5', '6'].flatMap((n) => [`${n} axis arm`, `${n} axis robot`]),
     ],
-    yields: ['SCARA robot'],
+    yields: ['SCARA robot', 'Delta robot'],
     about: `Bodies: a fixed base, a turning shoulder, an upper arm, a forearm, a wrist of one to three short pieces, and a tool. Model it with the upper arm upright and the forearm level to the front.
 Base: a round or square housing 0.2 to 0.3 across and 0.12 to 0.2 high, with bolt holes in its foot. The shoulder is a drum on top, nearly as wide, with one or two cheeks that carry the next joint, 0.25 to 0.3 high.
 Links: closed or hollow housings with soft edges, never flat plates. Upper arm 0.35 to 0.45 from axis to axis and 0.1 to 0.14 thick, forearm 0.3 to 0.4 and slimmer, both narrowing toward the tool.
@@ -577,12 +577,31 @@ Ties: none. Each joint has its own motor.
 Moves: the two arms swing level and take the quill to any place around the column. There it goes straight down, and turns to line up the tool.`,
   },
   {
+    name: 'Delta robot',
+    words: ['delta robot', 'delta arm', 'parallel robot', 'delta picker', 'delta pick and place robot'],
+    // The start pose, the ties, the limits and the heights are tried in test/mechanisms.test.js.
+    about: `Bodies: a fixed top plate, three motors under it, three upper arms, six thin rods in three pairs, and a small lower plate that carries the tool. It hangs: the arms are at the top and the tool points down. Each arm, each rod and the lower plate is a group of its own.
+Sizes: here they are shares of R, the length of a rod from ball to ball. a is from the upright middle axis to an arm's hinge, 0.25 to 0.35. L is an arm from its hinge to the balls at its end, 0.35 to 0.45. b is from the middle of the lower plate to its balls, 0.1 to 0.15. w is half the distance between the two rods of a pair, 0.08.
+Round the middle: the three arms stand at B = 0, 120 and 240 degrees from +X. A place that is r out from the middle and e to the side is ["r*cos(B)-e*sin(B)","r*sin(B)+e*cos(B)",z].
+Model it with all arms level, pointing outward, and every joint at 0 there. The hinges are at z = 0, a out. The balls at the end of an arm are a + L out, w to each side, at z = 0. The balls on the lower plate are b out, w to each side, at z = -drop, with out = a + L - b and drop = sqrt(R*R - out*out). Never guess the drop: with any other the rods do not meet the plate. Example: R = 100, a = 30, L = 40, b = 12, w = 8 give out = 58 and drop = 81.46.
+Top plate: a disc or rounded triangle above the hinges, 0.04 to 0.06 thick, its underside at least 0.1 above them. It has a slot open to the outside over each arm, or ends at the hinges, so that the arms can swing up past it. It is held by a frame from above, or stands on three posts 0.7 or more out at 60, 180 and 300 degrees, between the arms, each joined to the plate by a bar.
+Motors: one beside each arm's hinge, its shaft level along the hinge's axis and in the hub of the arm, on a bracket under the top plate. Motor, bracket and hub reach at most 0.08 from the hinge's axis, or the rods hit them when the arms are up.
+Arms: a round hub on the hinge and a light bar 0.05 to 0.07 wide. At its far end a round crossbar goes level through it, 2 * w long, with a ball at each end.
+Rods: straight and round, 0.02 to 0.03 across, with a socket 0.05 across round the ball at each end. The two of a pair are always parallel and equally long, one on each side of the arm, which is what keeps the lower plate level.
+Lower plate: a disc or rounded triangle 0.04 to 0.06 thick with a crossbar and two balls for each pair, and the tool, such as a suction cup, under its middle.
+Joints: each arm has a hinge on the top plate, "at" ["a*cos(B)","a*sin(B)",0], with the axis ["-sin(B)","cos(B)",0], so that positive swings it down, -40 to 60. The lower plate has three slides, two on helper groups without steps: the first helper slides along "+X", the second along "+Y" "on" the first, and the lower plate along "+Z" "on" the second, each from "-2*R" to "2*R". Each rod has a ball joint at its arm's end, two hinges at the middle of that ball: a helper group "on" the arm with the axis ["-sin(B)","cos(B)",0], and the rod "on" that helper with the axis ["drop*cos(B)","drop*sin(B)","-out"], both -360 to 360.
+Ties: six pins, one for each rod, groups rod and lower plate, "at" the middle of its lower ball. Then two with "ratio" 1, from the first arm's hinge to the second's and to the third's.
+What the app can move: all three arms together, which takes the lower plate straight up and down. A real one also goes sideways, by turning each arm by itself. Without the two ratios the plate does go sideways here, but moving one arm pulls the other two some degrees along, so none stays where it was set. Keep the ratios, and say so.
+Limits: with an arm A degrees down the lower plate is L*sin(A) + sqrt(R*R - (a + L*cos(A) - b)*(a + L*cos(A) - b)) below the hinges: in the example 61.7 at -40, 81.5 at 0 and 127.1 at 60. Stay well short of the angle where arm and rod lie in one line, 97 degrees in the example: past it the plate comes back up, and a real one jams or flips over.
+Moves: the three arms swing down together by the same angle, the rods tilt on their balls, and the lower plate goes straight down, always level.`,
+  },
+  {
     name: 'Pan and tilt mount or turntable',
     words: [
       'pan tilt', 'pan and tilt', 'tilt and pan', 'pan tilt mount', 'pan and tilt mount', 'pan tilt head', 'pan and tilt head', 'tilt mount', 'tilting mount', 'swivel mount', 'camera gimbal', 'gimbal',
       'turntable', 'turn table', 'lazy susan', 'rotary table', ...['rotating', 'revolving', 'spinning'].flatMap((turning) => ['stand', 'base', 'platform', 'display stand', 'tray'].map((kind) => `${turning} ${kind}`)),
     ],
-    yields: ['Robot arm', 'SCARA robot'],
+    yields: ['Robot arm', 'SCARA robot', 'Delta robot'],
     apart: / on(?:to)? (?:an?|the|this|that|my) (?:\w+ )?(?:turntable|turn table|lazy susan|rotary table) /,
     about: `Bodies: a fixed base, a bearing and a turning plate; that is a whole turntable or lazy susan. A pan and tilt mount also has a yoke on the plate and a cradle that tilts in it, and often two servos or two knobs. Make only the half they ask for.
 Base: a round or square foot, for a turntable 0.6 to 0.9 across and 0.05 to 0.1 high. For a mount it is 0.7 to 0.9 across, so that it does not tip, and hollow and 0.25 to 0.4 high when it houses a servo or stepper, with screw holes in its foot.

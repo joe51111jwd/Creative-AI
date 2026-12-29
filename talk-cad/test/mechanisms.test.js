@@ -6,6 +6,7 @@ import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js'
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { gearAcross } from '../src/gear.js';
 import { emptyPart, evaluate, tableOf } from '../src/model.js';
+import { driversOf } from '../src/motion.js';
 import { buildPrompt } from '../src/prompt.js';
 
 const HEADING = /HOW SUCH THINGS ARE USUALLY MADE/;
@@ -73,6 +74,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Clockwork with a pendulum': ['escapement', 'an anchor escapement', 'a pendulum clock', 'two pendulum clocks', 'clockwork', 'clockwork with a pendulum', 'a clock movement', 'a clock mechanism', 'the clock gears', 'an escape wheel with 30 teeth', 'a pair of clock hands at 12 to 1'],
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
+    'Delta robot': ['Make a delta robot', 'two delta robots', 'a delta arm', 'a parallel robot', 'a delta picker', 'a delta robot arm', 'a delta pick-and-place robot'],
     'SCARA robot': ['make me a SCARA robot', 'a scara', 'two SCARA arms', 'a selective-compliance arm', 'a Selective Compliance Assembly Robot Arm', 'a 4-axis SCARA robot', 'a SCARA pick and place robot'],
     'Pan and tilt mount or turntable': [
       'a pan tilt mount for a camera', 'a pan-tilt head', 'a pan and tilt mount', 'a tilt mount', 'a camera gimbal', 'a swivel mount for a camera', 'a turntable', 'two turntables', 'a turn table for a cake',
@@ -1294,6 +1296,88 @@ test('the quill of a SCARA robot stays upright and clears column and inner arm a
       if (Math.abs(E) === 145) assert.ok(Math.hypot(tip[0], tip[1]) > 0.12 + 0.05 && Math.abs(tip[1]) > 0.09 + 0.05);
     }
   }
+});
+
+test('a delta robot wins over a robot arm, which is still found by its own name', () => {
+  for (const said of ['make a delta robot', 'a robot arm, a robotic arm of the delta robot kind', 'a delta robot with a turntable']) {
+    assert.deepEqual(findAll('', said), ['Delta robot'], said);
+    assert.deepEqual(findAll(said), ['Delta robot'], said);
+  }
+  assert.deepEqual(findAll('', 'a delta robot with a gripper'), ['Delta robot', 'Gripper']);
+  for (const said of ['a delta wing', 'a river delta', 'two parallel arms']) assert.equal(find('', said), undefined, said);
+});
+
+test('the lower plate of a delta robot goes straight up and down and stays on all six rods by the stated joints and ties', () => {
+  says('Delta robot', 'a is from the upright middle axis to an arm\'s hinge, 0.25 to 0.35', '0.35 to 0.45', '0.1 to 0.15', '["r*cos(B)-e*sin(B)","r*sin(B)+e*cos(B)",z]', 'out = a + L - b and drop = sqrt(R*R - out*out)',
+    'R = 100, a = 30, L = 40, b = 12, w = 8 give out = 58 and drop = 81.46', '["-sin(B)","cos(B)",0], so that positive swings it down, -40 to 60', '["drop*cos(B)","drop*sin(B)","-out"]', '"-2*R" to "2*R"',
+    'two with "ratio" 1', '61.7 at -40, 81.5 at 0 and 127.1 at 60', '97 degrees in the example: past it the plate comes back up', 'reach at most 0.08 from the hinge\'s axis');
+  const made = ({ a, L, b, R = 100, w = 8 }) => {
+    const out = a + L - b;
+    const drop = Math.sqrt(R * R - out * out);
+    const wide = { min: -360, max: 360, now: 0 };
+    const slide = (group, axis, on) => ({ id: group, group, on, type: 'slide', axis, min: -2 * R, max: 2 * R, now: 0 });
+    const part = { ...emptyPart(), joints: [slide('across', '+X'), slide('along', '+Y', 'across'), slide('plate', '+Z', 'along')], ties: [] };
+    const rods = [];
+    [0, 120, 240].forEach((B, k) => {
+      const place = (r, e, z) => [`${r}*cos(${B})-${e}*sin(${B})`, `${r}*sin(${B})+${e}*cos(${B})`, z];
+      const axis = [`-sin(${B})`, `cos(${B})`, 0];
+      part.joints.push({ id: `arm_${k}`, group: `arm_${k}`, type: 'hinge', axis, at: place(a, 0, 0), min: -40, max: 60, now: 0 });
+      if (k) part.ties.push({ id: `same_${k}`, joints: ['arm_0', `arm_${k}`], ratio: 1 });
+      [-w, w].forEach((e, side) => {
+        const rod = `rod_${k}_${side}`;
+        const [top, low] = [place(a + L, e, 0), place(b, e, -drop)];
+        part.joints.push(
+          { id: `${rod}_ball`, group: `${rod}_ball`, on: `arm_${k}`, type: 'hinge', axis, at: top, ...wide },
+          { id: rod, group: rod, on: `${rod}_ball`, type: 'hinge', axis: [`${drop}*cos(${B})`, `${drop}*sin(${B})`, -out], at: top, ...wide },
+        );
+        part.ties.push({ id: `${rod}_end`, groups: [rod, 'plate'], at: low });
+        rods.push({ rod, arm: `arm_${k}`, hub: place(a, e, 0).map((v) => evaluate(v)), top: top.map((v) => evaluate(v)), low: low.map((v) => evaluate(v)) });
+      });
+    });
+    part.features = ['plate', ...[0, 1, 2].map((k) => `arm_${k}`), ...rods.map(({ rod }) => rod)].map((group) => ({ id: `${group}_body`, group, type: 'sphere', at: [0, 0, 0], d: 1 }));
+    return { part, rods, drop };
+  };
+  const apart = (p, q) => p.map((v, i) => v - q[i]);
+  const long = (v) => Math.hypot(...v);
+  for (const sizes of [{ a: 30, L: 40, b: 12 }, { a: 25, L: 35, b: 10 }, { a: 25, L: 35, b: 15 }, { a: 35, L: 45, b: 10 }, { a: 35, L: 45, b: 15 }]) {
+    const { part, rods, drop } = made(sizes);
+    const { a, L, b } = sizes;
+    assert.deepEqual(linkageProblems(part), []);
+    assert.deepEqual(driversOf(part).map((j) => j.id), ['arm_0']);
+    const mechanism = mechanismOf(part);
+    let values = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+    const heights = {};
+    for (const to of [0, -10, -20, -30, -40, -20, 0, 10, 20, 30, 40, 50, 60]) {
+      const moved = drive(mechanism, values, 'arm_0', to);
+      assert.equal(moved.stuck, null, `at ${to}`);
+      values = moved.values;
+      const at = (group, p) => pointAt(mechanism.joints, values, group, p);
+      near(values.across, 0);
+      near(values.along, 0);
+      const turn = (to * Math.PI) / 180;
+      heights[to] = drop - values.plate;
+      near(heights[to], L * Math.sin(turn) + Math.sqrt(100 ** 2 - (a + L * Math.cos(turn) - b) ** 2));
+      const ways = rods.map(({ rod, arm, hub, top, low }) => {
+        const [from, end] = [at(arm, top), at('plate', low)];
+        near(long(apart(end, from)), 100);
+        near(long(apart(end, at(rod, low))), 0);
+        near(end[2], -heights[to]);
+        // The nearest that the rod comes to the hinge of its arm.
+        const way = apart(end, from).map((v) => v / 100);
+        const back = apart(hub, from);
+        const t = Math.min(Math.max(back.reduce((sum, v, i) => sum + v * way[i], 0), 0), 100);
+        assert.ok(long(back.map((v, i) => v - way[i] * t)) > 8 + 1.5, `${rod} at ${to}`);
+        return way;
+      });
+      for (let k = 0; k < 6; k += 2) near(long(apart(ways[k], ways[k + 1])), 0);
+    }
+    if (a === 30) for (const [to, stated] of [[-40, 61.7], [0, 81.5], [60, 127.1]]) near(heights[to], stated, 0.05);
+  }
+  const { part } = made({ a: 30, L: 40, b: 12 });
+  const further = mechanismOf({ ...part, joints: part.joints.map((j) => (j.id.startsWith('arm') ? { ...j, max: 130 } : j)) });
+  const start = Object.fromEntries(part.joints.map((j) => [j.id, 0]));
+  const [before, lowest, past] = [90, 97, 104].map((to) => drive(further, start, 'arm_0', to).values.plate);
+  assert.ok(lowest < before && lowest < past);
 });
 
 test('a cradle at the stated height passes over the plate at every angle and goes round with it', () => {

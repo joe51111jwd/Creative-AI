@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { affected, readProject } from './affected.mjs';
 
 const BASE = 'refs/heads/claude/talk-cad';
-const PARTS = 2; // each one spends about 6 s of processor time on warming up the engine
+const PARTS = process.env.GITHUB_ACTIONS ? 2 : 1; // each one spends about 6 s of processor time on warming up the engine
 const SPLIT = 'test/kernel.test.js'; // the CAD engine: more work than all the others together
 
 const call = promisify(execFile);
@@ -39,7 +39,8 @@ const runs = await Promise.all([
   ...(tests.includes(SPLIT) ? Array.from({ length: PARTS }, (_, i) => run(['--test', SPLIT], { PART: `${i + 1}/${PARTS}` })) : []),
 ]);
 const failed = runs.filter((r) => !r.ok);
-const passed = runs.reduce((sum, r) => sum + Number(/^ℹ pass (\d+)/m.exec(r.said)?.[1] ?? 0), 0);
+const total = (what) => runs.reduce((sum, r) => sum + Number(new RegExp(`^ℹ ${what} (\\d+)`, 'm').exec(r.said)?.[1] ?? 0), 0);
+const left = total('skipped') ? ` GitHub also runs the other ${total('skipped')} engine tests.` : '';
 for (const { said } of failed) console.log(said);
-console.log(failed.length ? 'The quick tests fail.' : `All ${passed} quick tests that this change can break pass.`);
+console.log(failed.length ? 'The quick tests fail.' : `All ${total('pass')} quick tests that this change can break pass.${left}`);
 process.exitCode = failed.length ? 1 : 0;

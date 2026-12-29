@@ -6950,6 +6950,63 @@ test('a pocket for a piece with a closed space inside leaves nothing standing in
   assert.equal(out.pieces, 2);
 });
 
+// A block with a pocket for a round piece with teeth, and what is sunk into it.
+const gear = (d, count = 20, more = {}) => [
+  { id: 'disc', type: 'cylinder', group: 'g', at: [0, 0, 12], d, h: 8 },
+  { id: 'teeth', type: 'extrude', group: 'g', at: [d / 2 + 1, 0, 12], depth: 8, shape: { kind: 'path', start: [-3, -2.5], to: [[2.5, -1], [2.5, 1], [-3, 2.5]] }, repeat: { circle: { count } }, ...more },
+];
+const gearCase = (...steps) => part([block(80, 80, 20, { shape: { kind: 'rect', w: 80, h: 80, r: 8 } }), ...steps, pocketFor('g', { gap: 0.3 })]);
+
+test('a pocket for a gear takes less than two seconds of processor time', async (t) => {
+  const own = await loadKernel();
+  const took = [40, 40.2, 39.8].map((d) => {
+    const p = gearCase(...gear(d));
+    const from = process.cpuUsage();
+    const out = own.build(p);
+    const { user, system } = process.cpuUsage(from);
+    clean(out);
+    return (user + system) / 1e6;
+  });
+  // Between so many faces this takes seconds, so only for the last one.
+  const least = leastGap(...own.body().solids);
+  assert.ok(least >= 0.95 * 0.3 && least < 0.301, `the gap is ${least}`);
+  t.diagnostic(`${took.map((s) => s.toFixed(2)).join(', ')} s`);
+  assert.ok(Math.min(...took) < 2, `${took} s`);
+});
+
+test('a pocket for a straight piece is made from its outline, with holes, curves and turned too', async () => {
+  let offsets = 0;
+  const own = await loadKernel((lib) => ({ makeOffset: (...args) => (offsets++, lib.makeOffset(...args)) }));
+  const wave = { kind: 'path', start: [-12, 0], to: [{ curve: [[-10, 9], [10, 14], [12, 0]] }, { curve: [[10, -14], [-6, -8], [-12, 0]], smooth: true }] };
+  const bore = { id: 'bore', type: 'hole', group: 'g', axis: '-Z', at: [0, 0, 20], d: 8, depth: 'through' };
+  // How much of the block goes: the outline moved out by the gap, and as deep as the piece and the gap below it.
+  for (const [name, steps, removed] of [
+    ['a bore', [gear(40)[0], bore], PI * (20.3 ** 2 - 3.7 ** 2) * 8.3],
+    ['a gear with a bore', [...gear(30, 6), bore]],
+    ['a curved knob', [{ id: 'knob', type: 'extrude', group: 'g', at: [0, 0, 12], depth: 8, shape: wave }]],
+    ['a bar that lies turned', [{ id: 'bar', type: 'extrude', group: 'g', axis: '+X', at: [-15, 0, 14], depth: 30, shape: { kind: 'rect', w: 6, h: 5 }, rot: { axis: 'Z', deg: 20 } }]],
+  ]) {
+    const out = own.build(gearCase(...steps));
+    clean(out);
+    const all = own.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
+    const least = leastGap(all[0], all[1]);
+    assert.ok(least >= 0.95 * 0.3 && least < 0.301, `${name}: the gap is ${least}`);
+    if (removed) near((6400 - (4 - PI) * 64) * 20 - measureVolume(all[0]), removed, 1e-4);
+  }
+  assert.equal(offsets, 0);
+});
+
+test('a pocket for a piece whose sides slant, or that has a step, keeps the gap', () => {
+  for (const steps of [
+    [{ id: 'cone', type: 'cylinder', group: 'g', at: [0, 0, 12], d: 20, d2: 16, h: 8 }],
+    [gear(20)[0], { id: 'hub', type: 'cylinder', group: 'g', axis: '-Z', at: [0, 0, 12], d: 8, h: 5 }],
+  ]) {
+    clean(kernel.build(gearCase(...steps)));
+    const [base, piece] = kernel.body().solids.sort((a, b) => b.boundingBox.width - a.boundingBox.width);
+    near(leastGap(base, piece), 0.3, 1e-2);
+  }
+});
+
 // A block with a pocket for the group "g", which is shaped like a tray, cup or cap.
 const caseFor = (g, ...more) => part([block(100, 80, 40), { id: 'g', group: 'g', ...g }, pocketFor('g', { gap: 0.4 }), ...more]);
 const trayStep = { type: 'extrude', at: [0, 0, 10], depth: 40, shape: { kind: 'rect', w: 50, h: 40 }, hollow: { t: 2, open: ['+Z'] } };

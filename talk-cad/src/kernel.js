@@ -5968,6 +5968,69 @@ export function createKernel(r) {
     return null;
   }
 
+  // The two flat ends of a solid that runs straight from one to the other, as { end, way, long }: one of them, the way
+  // out of it and how far off the other is. Null for any other solid.
+  function straightEnds(solid) {
+    const faces = solid.faces.map((face) => ({ face, type: face.geomType }));
+    if (faces.some(({ type }) => !['PLANE', 'CYLINDRE', 'EXTRUSION_SURFACE'].includes(type))) return null;
+    const flat = faces.filter(({ type }) => type === 'PLANE').map(({ face }) => ({ face, way: unit(face.normalAt().toTuple()), at: face.center.toTuple() }));
+    // The ends of a piece with many sides have the most edges, so those are tried first.
+    const tried = flat.map((side) => ({ ...side, edges: side.face.edges.length })).sort((a, b) => b.edges - a.edges).slice(0, 6);
+    for (const { face, way, at } of tried) {
+      const along = flat.filter((side) => Math.abs(dot(side.way, way)) > 1e-9);
+      if (along.length !== 2) continue;
+      const other = along.find((side) => dot(side.way, way) < 0);
+      const long = other ? dot(add(at, other.at, -1), way) : 0;
+      if (!(long > TOL)) continue;
+      // All other edges go straight across, so no side is slanted or bulges. The volume tells it once more, but not
+      // exactly: OpenCascade is a little off with free curves.
+      const straight = solid.edges.every((edge) => {
+        const [from, to] = [edge.startPoint, edge.endPoint].map((p) => p.toTuple());
+        const [a, b] = [from, to].map((p) => dot(add(at, p, -1), way));
+        if (Math.abs(a - b) < TOL) return Math.min(Math.abs(a), Math.abs(a - long)) < TOL;
+        return edge.geomType === 'LINE' && Math.abs(dist(from, to) - long) < 1e-6;
+      });
+      const holds = r.measureArea(face) * long;
+      if (straight && Math.abs(volumeOf(solid) - holds) < holds * 1e-3) return { end: face, way, long };
+    }
+    return null;
+  }
+
+  // A solid that runs straight between two flat ends, larger all round by the gap: its outline moved out and extruded
+  // again. The outline also tells whether the gap is kept, which is far quicker than between all the faces of
+  // a gear. Null for any other solid, and when it does not work out.
+  function largerStraight(solid, gap) {
+    try {
+      const ends = straightEnds(solid);
+      if (!ends) return null;
+      const { way, long } = ends;
+      // It is shifted before its outline moves out: OpenCascade spoils a free curve that is shifted after that.
+      const end = ends.end.clone().translate(way.map((v) => v * gap));
+      const outer = end.clone().outerWire();
+      const holes = end.clone().innerWires();
+      const areaIn = (wire) => r.measureArea(r.makeFace(wire.clone()));
+      const moved = [outer, ...holes].map((wire, i) => {
+        // Which way is out depends on how the wire runs. A hole gets smaller.
+        const right = (out) => (i ? areaIn(out) < areaIn(wire) : areaIn(out) > areaIn(wire));
+        const first = wire.clone().offset2D(gap);
+        const out = right(first) ? first : wire.clone().offset2D(-gap);
+        return right(out) && keepsClear(out, wire, gap) ? out : null;
+      });
+      if (moved.includes(null)) return null;
+      // A hole has to run the other way round than the outside, or the face gets larger by it.
+      const inner = moved.slice(1).map((hole) => (
+        r.measureArea(r.makeFace(moved[0], [hole])) < areaIn(moved[0]) ? hole : hole.clone().flipOrientation()
+      ));
+      const out = r.basicFaceExtrusion(r.makeFace(moved[0], inner), new r.Vector(way.map((v) => -v * (long + 2 * gap))));
+      const [area, ...open] = moved.map(areaIn);
+      const holds = open.reduce((left, hole) => left - hole, area);
+      const off = Math.abs(volumeOf(out) / (long + 2 * gap) - holds);
+      return sound(out) && off < Math.min(holds * 1e-3, ...open.map((hole) => hole / 2)) ? out : null; // no hole was filled up
+    } catch {
+      return null;
+    }
+  }
+
   // A loft with a dome drawn again, larger all round by the gap: its outside can't be moved in one go.
   // Null for any other step, and when it does not work out.
   function largerDomes(f, gap, num) {
@@ -6189,6 +6252,11 @@ export function createKernel(r) {
     for (const { body, chain } of pocketShapes(piece.body, piece.chain, num)) {
       const whole = [];
       for (const solid of body.solids) {
+        const straight = largerStraight(solid, gap);
+        if (straight) {
+          whole.push(straight);
+          continue;
+        }
         const out = offsetSolid(solid, gap);
         // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
         if (!out || !keepsClear(outerShell(out), solid, gap)) break;

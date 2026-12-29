@@ -882,6 +882,8 @@ export function createKernel(r) {
     return { middle: level - side * rad, side };
   }
 
+  const wallOf = new WeakMap(); // wrapped text -> the axis of its wall, and the radius of the ends of its letters that are not seen
+
   // The letters of a text around a round wall "wrap" across, each facing straight out from the axis that the text
   // stands up along. They are cut to a ring, so that their feet and tops follow the wall.
   // `around` gives what roundsOf() tells of the body so far, if there is one.
@@ -931,11 +933,13 @@ export function createKernel(r) {
     const [foot, tall] = [Math.min(...ys) - 1, Math.max(...ys) - Math.min(...ys) + 2];
     const [whole, core] = [high, low].map((radius) => r.makeCylinder(radius, tall, add(center, up, foot), up));
     const ring = whole.cut(core);
-    return r.makeCompound(spots.filter((_, i) => shape[ONLY] === undefined || i === shape[ONLY]).map(({ letter, half, angle }) => {
+    const wrapped = r.makeCompound(spots.filter((_, i) => shape[ONLY] === undefined || i === shape[ONLY]).map(({ letter, half, angle }) => {
       const way = add(out.map((x) => x * Math.cos(angle)), right, Math.sin(angle));
       const from = Math.sqrt(low ** 2 - half ** 2) * 0.99; // just below where its sides meet the ring
       return drawLetters([letter]).sketchOnPlane(new r.Plane(add(center, way, from), cross(up, way), way)).extrude(high + 1 - from).intersect(ring);
     }));
+    wallOf.set(wrapped, { center, up, hidden: f.op === 'cut' ? high : low });
+    return wrapped;
   }
 
   // With `flip`, texts are mirrored in place and all else stays as it is.
@@ -2661,10 +2665,12 @@ export function createKernel(r) {
     const oneByOne = () => list.reduce((acc, t) => acc[how](t), body);
     // makeCompound deletes the solids it is given, and the highlight still needs them.
     const plain = lieApart ? () => body[how](r.makeCompound(list.map((s) => s.clone()))) : oneByOne;
-    if (how !== 'cut' && (list.length < 2 || lieApart)) return plain();
     const atOnce = () => allAtOnce(body, list, how).out;
+    // replicad's own fuse and cut work everything out twice, which counts for a text with all its letters.
+    if (how !== 'cut' && list.length === 1 && list[0].solids.length > 1) return firstGood([atOnce], isReal) ?? plain();
+    if (how !== 'cut' && (list.length < 2 || lieApart)) return plain();
     if (how !== 'cut') return firstGood([atOnce], (out) => fusesWell(body, list, out)) ?? plain();
-    // replicad's own cut works everything out twice, which takes seconds on a freely curved face.
+    // Working a cut out twice takes seconds on a freely curved face.
     const curved = body.faces.some((face) => !PLAIN.has(face.geomType));
     if (list.length < 2) return (curved && firstGood([atOnce], (out) => staysWithin(body, out))) || plain();
     if (lieApart) return firstGood(curved ? [atOnce, plain, oneByOne] : [plain, atOnce, oneByOne], (out) => staysWithin(body, out)) ?? plain();
@@ -2870,6 +2876,36 @@ export function createKernel(r) {
 
   // ---------- edges ----------
 
+  // The faces or edges of a shape, each once. replicad's own lists compare each with all before it, which takes
+  // seconds on a body with thousands.
+  function eachOf(shape, what) {
+    const oc = r.getOC();
+    const { TopAbs_SHAPE, [`TopAbs_${what.toUpperCase()}`]: kind } = oc.TopAbs_ShapeEnum;
+    const explorer = new oc.TopExp_Explorer(shape.wrapped, kind, TopAbs_SHAPE);
+    const met = new Map();
+    const out = [];
+    for (; explorer.More(); explorer.Next()) {
+      const piece = explorer.Current();
+      const id = oc.ReplicadShapeHasher.HashCode(piece, r.HASH_CODE_MAX);
+      const same = met.get(id) ?? met.set(id, []).get(id);
+      if (same.some((x) => x.wrapped.IsSame(piece))) {
+        piece.delete();
+        continue;
+      }
+      same.push(r.cast(piece));
+      out.push(same.at(-1));
+    }
+    explorer.delete();
+    return out;
+  }
+
+  // Which way a face looks at a point on it. A flat one looks the same way everywhere, so it is asked once.
+  const flatWays = new WeakMap();
+  function wayAt(face, p) {
+    if (!flatWays.has(face)) flatWays.set(face, face.geomType === 'PLANE' ? unit(face.normalAt(p).toTuple()) : null);
+    return flatWays.get(face) ?? unit(face.normalAt(p).toTuple());
+  }
+
   // Tells whether an edge or face is one of these.
   function sameIn(pieces) {
     const byHash = Map.groupBy(pieces, (piece) => piece.hashCode);
@@ -2901,7 +2937,7 @@ export function createKernel(r) {
     return { owners, find };
   }
 
-  const edgeInfo = (body) => describe(ownersOf(body.faces).owners);
+  const edgeInfo = (body) => describe(ownersOf(eachOf(body, 'face')).owners);
 
   // What edgeInfo() gives for a body made from one with these `faces` and `listed` edges. Only what changed is
   // looked at, as a face that is still the same has the same edges.
@@ -2922,8 +2958,8 @@ export function createKernel(r) {
       if (two.length < 2) continue; // seam of a round face
       let smooth = false;
       try {
-        const [a, b] = two.map((f) => f.normalAt(mid).toTuple());
-        smooth = Math.abs(dot(unit(a), unit(b))) > 0.9998 && dot(a, b) > 0;
+        const [a, b] = two.map((f) => wayAt(f, mid));
+        smooth = dot(a, b) > 0.9998;
       } catch {
         // keep the edge when the normals cannot be read
       }
@@ -3150,7 +3186,7 @@ export function createKernel(r) {
         const edge = own.find((x) => x.isSame(e.edge));
         const side = edge.orientation === 'forward' ? 1 : -1;
         const spots = e.type === 'LINE' ? [0, 1] : Array.from({ length: 25 }, (_, i) => i / 24);
-        const turn = Math.acos(Math.max(-1, Math.min(1, dot(...e.faces.map((x) => unit(x.normalAt(e.mid).toTuple()))))));
+        const turn = Math.acos(Math.max(-1, Math.min(1, dot(...e.faces.map((x) => wayAt(x, e.mid))))));
         return {
           e,
           pts: spots.map((t) => flat(edge.pointAt(t).toTuple())),
@@ -3404,11 +3440,11 @@ export function createKernel(r) {
     return out;
   }
 
-  // "round" and "hollow" change a step's own solids, not the part. A cut can only be rounded.
+  // "round" and "hollow" change a step's own solids, not the part. A cut and a text with "wrap" can only be rounded.
   function takes(f, what, warn) {
     if (f[what] === undefined || f[what] === null) return false;
-    if (wraps(f)) {
-      warn(`"${what}" was left out: it does not work with "wrap"`);
+    if (wraps(f) && what === 'hollow') {
+      warn('"hollow" was left out: it does not work with "wrap"');
       return false;
     }
     const op = f.op ?? 'add';
@@ -3477,6 +3513,8 @@ export function createKernel(r) {
     return cut;
   }
 
+  const smaller = (used, asked) => `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit`;
+
   // Fillets like blend() with `whole`, but leaves the rim of a flat side for a second go. All at once, the edges
   // where two outlines cross often come out as a faulty solid.
   function filletRimLast(body, f, num) {
@@ -3509,7 +3547,7 @@ export function createKernel(r) {
     let first = null;
     const list = once(() => tipsOf(body));
     for (const used of [asked, asked / 2, asked / 4, asked / 8].filter((v) => !(v > most))) {
-      const less = used < asked ? `rounded by ${+used.toFixed(3)} mm, because ${+asked.toFixed(3)} mm does not fit` : null;
+      const less = used < asked ? smaller(used, asked) : null;
       for (const times of [0, 1.5, 2.5, 4.5, 7]) {
         try {
           if (times && !list().length) break;
@@ -3568,6 +3606,168 @@ export function createKernel(r) {
     return null;
   }
 
+  // The largest radius up to `asked`, in steps of 0.01 mm, for which no two strips that a fillet takes up overlap.
+  function roomFor(edges, asked) {
+    const crowded = crowding(edges, 'fillet');
+    const fits = (rad) => !crowded(rad * 1.01).tight.size;
+    if (fits(asked)) return asked;
+    let [low, high] = [0, Math.ceil(asked * 100)];
+    while (high - low > 1) {
+      const mid = Math.floor((low + high) / 2);
+      if (fits(mid / 100)) low = mid;
+      else high = mid;
+    }
+    return low / 100;
+  }
+
+  // How to bring one letter to the place of another: from a point of each, straight there, or around the wall
+  // of a "wrap". `from` gives a point as it is seen from another, the same for letters that are alike.
+  function movesOf(wall) {
+    if (!wall) return { from: (p, q) => add(q, p, -1), move: (s, p, q) => s.clone().translate(add(q, p, -1)) };
+    const { center, up } = wall;
+    const flat = (p) => add(add(p, center, -1), up, -dot(add(p, center, -1), up));
+    const angle = (p, q) => Math.atan2(dot(cross(flat(p), flat(q)), up), dot(flat(p), flat(q)));
+    const rise = (p, q) => dot(add(q, p, -1), up);
+    return {
+      from: (p, q) => [size(flat(q)), angle(p, q), rise(p, q)],
+      move: (s, p, q) => s.clone().rotate(angle(p, q) * 180 / Math.PI, center, up).translate(up.map((v) => v * rise(p, q))),
+    };
+  }
+
+  // The outline of a letter with straight sides along `up` that are all `picked`, and flat ends that are picked whole or
+  // not at all, or null for any other. The loops are corners as [x, y] from `o` over `u` and `v`, with the letter on
+  // their left, and `ends` has for each end how far along `up` it lies and whether it is picked.
+  function straightLetter(solid, all, picked, up) {
+    const along = (p) => dot(p, up);
+    const levels = all.flatMap((e) => [along(e.pts[0]), along(e.pts[4])]);
+    const [low, high] = [Math.min(...levels), Math.max(...levels)];
+    const at = (level) => all.filter((e) => [0, 4].every((i) => Math.abs(along(e.pts[i]) - level) < 1e-6));
+    const flat = [at(low), at(high)];
+    const sides = all.filter((e) => Math.abs(dist(e.pts[0], e.pts[4]) - (high - low)) < 1e-6 && Math.abs(Math.abs(along(e.pts[0]) - along(e.pts[4])) - (high - low)) < 1e-6);
+    if (all.some((e) => e.type !== 'LINE') || sides.length * 3 !== all.length || solid.faces.length !== sides.length + 2) return null;
+    if (flat.some((end) => end.length !== sides.length || new Set(end.map((e) => picked.has(e))).size > 1) || !sides.every((e) => picked.has(e))) return null;
+    const u = unit(cross(up, Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    const v = cross(up, u);
+    const o = flat[0][0].pts[0];
+    const left = flat[0].map((e) => [0, 4].map((i) => [dot(add(e.pts[i], o, -1), u), dot(add(e.pts[i], o, -1), v)]));
+    const meet = ([a, b], [c, d]) => Math.hypot(a - c, b - d) < 1e-5;
+    const loops = [];
+    while (left.length) {
+      const loop = [...left.pop()];
+      while (!meet(loop[0], loop.at(-1))) {
+        const i = left.findIndex((ends) => ends.some((p) => meet(p, loop.at(-1))));
+        if (i < 0) return null;
+        const [[a, b]] = left.splice(i, 1);
+        loop.push(meet(a, loop.at(-1)) ? b : a);
+      }
+      loops.push(loop.slice(1));
+    }
+    const area = (loop) => loop.reduce((sum, [x, y], i) => sum + x * loop.at(i - 1)[1] - loop.at(i - 1)[0] * y, 0) / -2;
+    loops.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)));
+    return {
+      o, u, v, up,
+      loops: loops.map((loop, i) => ((area(loop) > 0) === !i ? loop : loop.toReversed())),
+      ends: flat.map((end, i) => ({ level: i * (high - low), round: picked.has(end[0]) })),
+    };
+  }
+
+  // Such a letter with its edges rounded by `rad`, or null when that fails. A fillet gives the same faces, but takes ten
+  // times as long to find them. Here the outline of the rounding from end to end is moved along each side and
+  // turned around each corner, and those strips are sewn to the ends.
+  function roundedLetter({ o, u, v, up, loops, ends }, rad, volume) {
+    const oc = r.getOC();
+    const [low, high] = ends.map(({ level, round }, i) => (round ? level + (i ? -rad : rad) : level));
+    if (!(high - low > TOL)) return null;
+    const place = ([x, y], z) => add(add(add(o, u, x), v, y), up, z);
+    const go = ([x, y], [a, b], way) => [x + a * way, y + b * way];
+    const swept = (Maker, wire, ...how) => {
+      const maker = new oc[Maker](wire.wrapped, ...how);
+      const strip = r.cast(maker.Shape());
+      for (const x of [maker, ...how]) x.delete?.();
+      return strip;
+    };
+    const profile = (p, inward) => {
+      const spot = (deep, z) => place(go(p, inward, deep * rad), z);
+      const arcs = ends.map(({ level, round }, i) => (round ? [r.makeThreePointArc(spot(0, [low, high][i]), spot(1 - Math.SQRT1_2, [low, high][i] + (i ? 1 : -1) * rad * Math.SQRT1_2), spot(1, level))] : []));
+      return r.assembleWire([...arcs[0], r.makeLine(spot(0, low), spot(0, high)), ...arcs[1]]);
+    };
+    // What a round end takes off along 1 mm of a side, and around a corner by 1 radian, which is less far out.
+    const corner = (1 - Math.PI / 4) * rad ** 2;
+    const rounds = ends.filter(({ round }) => round).length;
+    let want = volume;
+    const strips = [];
+    const rims = ends.map(() => []);
+    for (const loop of loops) {
+      const next = (i) => (i + 1) % loop.length;
+      const ways = loop.map((p, i) => {
+        const q = loop[next(i)];
+        const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        return [(q[0] - p[0]) / long, (q[1] - p[1]) / long];
+      });
+      const inwards = ways.map(([x, y]) => [-y, x]);
+      const turns = ways.map(([x, y], i) => {
+        const [a, b] = ways.at(i - 1);
+        return Math.atan2(a * y - b * x, a * x + b * y);
+      });
+      const back = turns.map((turn) => rad * Math.tan(Math.abs(turn) / 2));
+      const lines = ends.map(() => []);
+      loop.forEach((p, i) => {
+        const j = next(i);
+        const [from, to] = [go(p, ways[i], back[i]), go(loop[j], ways[i], -back[j])];
+        const turn = Math.abs(turns[j]);
+        const side = Math.sign(turns[j]); // 1 where the letter sticks out, and -1 in a nook
+        const middle = go(to, inwards[i], side * rad);
+        const half = go([0, 0], go(inwards[i], inwards[j], 1), 1 / (2 * Math.cos(turn / 2)));
+        const line = add(place(to, 0), place(from, 0), -1);
+        strips.push(swept('BRepPrimAPI_MakePrism', profile(from, inwards[i]), new oc.gp_Vec(...line), false, true));
+        strips.push(swept('BRepPrimAPI_MakeRevol', profile(to, inwards[i]), new oc.gp_Ax1(new oc.gp_Pnt(...place(middle, 0)), new oc.gp_Dir(...up.map((x) => x * side))), turn, false));
+        want -= side * (rad * back[j] - rad ** 2 * turn / 2) * (ends[1].level - ends[0].level);
+        want -= rounds * (corner * size(line) + turn * (side > 0 ? rad ** 3 / 6 : 2 * rad * corner - rad ** 3 / 6));
+        ends.forEach(({ level, round }, k) => {
+          const deep = round ? rad : 0;
+          lines[k].push(r.makeLine(place(go(from, inwards[i], deep), level), place(go(to, inwards[i], deep), level)));
+          const wide = side * (rad - side * deep);
+          if (Math.abs(wide) > 1e-9) lines[k].push(r.makeThreePointArc(...[inwards[i], half, inwards[j]].map((way) => place(go(middle, way, -wide), level))));
+        });
+      });
+      lines.forEach((list, k) => rims[k].push(r.assembleWire(list)));
+    }
+    return sewn(() => [...strips, ...rims.map(([outer, ...holes]) => r.makeFace(outer, holes))], want);
+  }
+
+  // Fillets a text letter by letter, all with one radius: the one asked for, or else the largest that all have room
+  // for. Letters that are alike are made once. Gives null when that does not work out.
+  function filletLetters(text, asked, up, { edges, skip }, num) {
+    const spared = skip(text);
+    const all = edgeInfo(text);
+    const picked = new Set(pickEdges(text, all, edges, num).filter((e) => !spared(e.edge)));
+    const { from, move } = movesOf(wallOf.get(text));
+    const kinds = new Map();
+    const letters = text.solids.map((solid) => {
+      const own = sameIn(eachOf(solid, 'edge'));
+      const list = all.filter((e) => own(e.edge));
+      const start = list[0].pts[0];
+      const key = JSON.stringify(list.map((e) => [e.type, picked.has(e), e.pts.map((p) => from(start, p).map((v) => Math.round(v * 1e4)))]));
+      if (!kinds.has(key)) kinds.set(key, { solid, start, edges: list.filter((e) => picked.has(e)), straight: once(() => straightLetter(solid, list, picked, up)) });
+      return { kind: kinds.get(key), start };
+    });
+    const room = Math.min(...[...kinds.values()].map((kind) => roomFor(kind.edges, asked)));
+    for (const used of [room, asked / 2, asked / 4, asked / 8].filter((v, i) => v > 0 && (!i || v < room))) {
+      try {
+        for (const kind of kinds.values()) {
+          const takes = sameIn(kind.edges.map(({ edge }) => edge));
+          kind.made = !kind.edges.length ? kind.solid : (kind.straight() && roundedLetter(kind.straight(), used, volumeOf(kind.solid)))
+            || blend(kind.solid, { type: 'fillet', r: used, skip: (e) => !takes(e) }, num, () => {}, true);
+        }
+        const solid = r.makeCompound(letters.map(({ kind, start }) => (start === kind.start ? kind.made : move(kind.made, kind.start, start))));
+        return { solid, used, less: used < asked ? smaller(used, asked) : null, from: text };
+      } catch {
+        // smaller
+      }
+    }
+    return null;
+  }
+
   // Rounds a step's own solids before they are placed and joined, while their
   // edges are still simple. One that cannot take the radius gets a half, a quarter
   // or an eighth of it, or only on some edges, or else stays sharp. Gives each solid
@@ -3587,6 +3787,8 @@ export function createKernel(r) {
         // A rounded rim cannot be opened, so rounding every edge spares it.
         const isOpen = (solid) => {
           if ((edges ?? 'all') !== 'all') return () => false;
+          const wall = wallOf.get(solid);
+          if (wall) return (face) => face.geomType === 'CYLINDRE' && Math.abs(size(cross(add(face.pointOnSurface(0.5, 0.5).toTuple(), wall.center, -1), wall.up)) - wall.hidden) < TOL;
           if (f.op === 'cut') return mouth(f, points(f.at, num)[i], num);
           if (!f.hollow) return () => false;
           const half = halved(f, num, solid, points(f.at, num)[i]);
@@ -3600,6 +3802,11 @@ export function createKernel(r) {
         const sides = f.hollow ? [f.hollow.open ?? '+Z'].flat().map((o) => axisOf(o).dir) : [];
         const tipsOf = (solid) => (f.op === 'cut' ? [] : tips(solid).filter(({ out }) => sides.every((dir) => dot(dir, out) < 0.6)));
         const fit = (skip) => filletToFit(s, asked, { edges, skip, tipsOf, crossed: trimmedWithin(f) }, num, warn);
+        const lettered = f.type === 'extrude' && !f.hollow && !trimmedWithin(f) && textsIn(f.shape).length ? filletLetters(s, asked, axisOf(f.axis).dir, { edges, skip }, num) : null;
+        if (lettered) {
+          less = lettered.less ?? less;
+          return lettered;
+        }
         // Faint creases may not keep the other edges from being rounded, unless they were picked.
         const withoutFaint = () => {
           if ((edges ?? 'all') !== 'all' || !s.edges.some(faint(s))) return null;
@@ -6221,7 +6428,7 @@ export function createKernel(r) {
 
   // Whether a step rounds its solid and is not hollow yet.
   function onlyRounded(f, num) {
-    if (f.round === undefined || f.round === null || f.hollow || !takes(f, 'round', () => {})) return false;
+    if (f.round === undefined || f.round === null || f.hollow || wraps(f) || !takes(f, 'round', () => {})) return false;
     try {
       return num(typeof f.round === 'object' ? f.round.r : f.round) > 0;
     } catch {
@@ -7997,7 +8204,7 @@ export function createKernel(r) {
       return mesh;
     };
     // The same at every tolerance, and listing the faces of a large body is slow.
-    if (solid) made.smooth ??= smoothEdges(made.faces ??= solid.faces);
+    if (solid) made.smooth ??= smoothEdges(made.faces ??= eachOf(solid, 'face'));
     return {
       faces: made.faces,
       body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2, made.smooth)] : [],

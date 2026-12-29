@@ -1,5 +1,6 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
+import { getOC } from 'replicad';
 import { wrongFields } from '../src/fields.js';
 import { layOut, unknownChars } from '../src/letters.js';
 import { paramsUsed, scaleWhole } from '../src/model.js';
@@ -222,6 +223,57 @@ test('twenty letters are put on a plate in under a second', () => {
     return (user + system) / 1e3;
   });
   assert.ok(Math.min(...times) < 1000, `${times} ms`);
+});
+
+const sign = { id: 'sign', type: 'extrude', depth: 4, shape: { kind: 'rect', w: 200, h: 40 } };
+const soft = (text, round, more = {}, h = 8) => words(text, { at: [0, 0, 4], round, ...more }, h);
+
+test('a long text gets round edges in under two seconds, with one radius that fits all its letters', () => {
+  const times = [8, 8.1, 7.9].map((h) => {
+    const start = process.cpuUsage();
+    const { volume, problems } = kernel.build(part([sign, soft('MADE IN NEW YORK 2026', 0.3, {}, h)]));
+    const { user, system } = process.cpuUsage(start);
+    assert.deepEqual(problems.map(({ text }) => text), ['rounded by 0.22 mm, because 0.3 mm does not fit']);
+    if (h === 8) assert.ok(Math.abs(volume / 32523.8317 - 1) < 1e-3, `${volume}`); // with 0.15 mm, found by halving
+    return (user + system) / 1e3;
+  });
+  assert.ok(Math.min(...times) < 2000, `${times} ms`);
+});
+
+test('letters with straight sides are rounded just as a fillet does it, on any face, raised and cut in', () => {
+  // The volumes are those of a fillet of the whole text.
+  const block = { id: 'block', type: 'extrude', at: [0, 0, -30], depth: 60, shape: { kind: 'rect', w: 60, h: 60 } };
+  const on = (text, more, shape = {}) => {
+    const step = words(text, { at: [0, 0, 30], depth: 2, round: 0.3, ...more });
+    return build(block, { ...step, shape: { ...step.shape, ...shape } }).volume;
+  };
+  const same = (got, want) => assert.ok(Math.abs(got - want) < 1e-3, `got ${got}, wanted ${want}`);
+  same(on('ABA', { axis: '-X', at: [-30, 0, 0] }), 216327.5395);
+  same(on('ABA', { axis: '-Y', op: 'cut', at: [0, 30, 0] }), 215669.3567);
+  same(on('ROAR', {}, { angle: 33, c: [2, 3], h: 8 }), 216265.0216);
+  same(on('AA', { round: { r: 0.3, edges: { face: '+Z' } } }), 216209.9726);
+  same(on('AA', {}, { also: [{ kind: 'circle', d: 5, c: [0, -12] }] }), 216246.7121);
+});
+
+test('a rounded text leaves one sound solid', () => {
+  for (const more of [{}, { op: 'cut', axis: '-Z' }]) {
+    assert.deepEqual(kernel.build(part([sign, soft('NOON 26', 0.2, more)])).problems, []);
+    const body = kernel.body();
+    assert.equal(body.solids.length, 1);
+    assert.ok(new (getOC().BRepCheck_Analyzer)(body.wrapped, true).IsValid());
+  }
+});
+
+test.slow('a text with "wrap" gets round edges, raised and cut in, and none where it goes into the wall', () => {
+  const at = { at: [0, -40, 50] };
+  for (const op of ['add', 'cut']) {
+    const change = (...texts) => texts.map((step) => Math.abs(all(cylinder(), { ...step, op }).volume - Math.PI * 40 ** 2 * 95));
+    const [sharp, round, one, sharpOne] = change(name(at, 'ANNA'), name({ ...at, round: 0.4 }, 'ANNA'), name({ ...at, round: 0.4 }, 'A'), name(at, 'A'));
+    assert.ok(round < sharp - 2 && round > sharp * 0.93, `${op}: ${round} of ${sharp}`);
+    assert.ok(sharpOne - one > 0.5 && one > sharpOne * 0.93, `${op}: ${one} of ${sharpOne}`);
+  }
+  const [less] = kernel.build(part([cylinder(), name({ ...at, round: 1.5 }, 'ANNA')])).problems;
+  assert.match(less.text, /^rounded by [\d.]+ mm, because 1\.5 mm does not fit$/);
 });
 
 const missing = (names, many = true) => `the letter${many ? 's' : ''} ${names} ${many ? 'miss' : 'misses'} the surface: make the text smaller or place it where the body is flat`;

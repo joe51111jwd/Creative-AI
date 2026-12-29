@@ -20,7 +20,7 @@ import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
 import { picturesToCheck, sidesTogether } from './choose.js';
 import { movementText } from './movement.js';
-import { REMEMBERED, SIDE_NAMES, insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from './sides.js';
+import { REMEMBERED, SIDE_NAMES, insideAsked, movementWords, sideShown, sidesMentioned, viewAsked } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { sayingsFor } from './sayings.js';
@@ -135,6 +135,7 @@ let loose = []; // the last phrases that were answered but changed nothing: the 
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
+let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let removed = null; // the last of those, while it can be brought back, and what was known of it
 let adding = 0; // photos still being opened, which are asked about together
@@ -586,6 +587,7 @@ function clearAgain(c, part, left) {
   Object.assign(c, left, { part, talk: s.talk.filter((t) => !since.talk.includes(t)), pictures: left.pictures.filter((p) => !stay.includes(p)) });
   Object.assign(s, { talk: since.talk, asks: [], filed: false });
   lately = [];
+  cutOff = null;
   forgetSides();
   camera.forget();
   returnPictures(stay, since.picturesOf);
@@ -598,6 +600,7 @@ function swapTalk(c, parts, left) {
   Object.assign(s, { talk, asks, filed, units });
   owed = null;
   lately = [];
+  cutOff = null;
   forgetSides();
   camera.forget();
   [shown, named] = [sides, names];
@@ -635,6 +638,7 @@ function startPart(opened = false) {
   good.clear();
   shots = [];
   lately = [];
+  cutOff = null;
   forgetSides();
   rec?.newPart();
   owed = null;
@@ -826,6 +830,8 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const asksSayings = commandIn(text, [[ASKS_SAYINGS]]);
   if (!asksSayings) leaveExample(); // asking what there is to say is no start on a part of their own
   const filler = via === 'voice' && onlyFiller(text) && !answersYesNo(text, s.ask.text);
+  const before = via === 'voice' && cutOff && Date.now() - cutOff.at <= JOIN ? cutOff.text : '';
+  if (!filler) cutOff = null; // an "um" does not come between two halves of a sentence
   if (!filler) problem(''); // an "um" must not take the Try again button away
   if (!filler && !asksSayings) showSayings(false); // with both hands on the part, going on talking puts it away
   caption(text);
@@ -898,7 +904,9 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
     if (camera.live) taken.push({ shot: now ?? camera.grab(), text: `The camera as they finished saying "${quote}".`, at: Date.now(), quote, main: true });
     shots.push(...taken);
     lately = [...lately, ...taken].slice(-LATELY);
-    if (movementShown(text)) addMovement(quote);
+    const moving = movementWords(text, before);
+    if (moving) addMovement(moving.slice(0, 60));
+    else if (via === 'voice') cutOff = { text, at: Date.now() };
   }
   drawUndo();
   save();
@@ -2399,6 +2407,7 @@ function lookAgain() {
   auto = { ...noLooks(), changed: auto.changed, together: auto.together, rest: auto.rest };
   shots = [];
   lately = [];
+  cutOff = null;
 }
 
 // Every side this recording relies on has to be in it, so the pictures kept earlier are written into it too.

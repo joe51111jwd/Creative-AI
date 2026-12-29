@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainWords } from '../src/model.js';
-import { insideAsked, movementShown, sideShown, sidesMentioned, viewAsked } from '../src/sides.js';
+import { insideAsked, movementShown, movementWords, sideShown, sidesMentioned, viewAsked } from '../src/sides.js';
 
 const check = (cases) => {
   for (const [sentence, side] of cases) assert.equal(sideShown(sentence), side, sentence);
@@ -247,7 +247,7 @@ test('a sentence that shows a movement is known', () => {
   for (const sentence of [
     'it goes like this', 'It opens like this.', 'watch how it moves', 'this slides out', 'see, it opens up', 'it moves like that',
     'Okay, so the lid opens up like this', 'you turn it like this', 'and this is how you open it', "that's how it goes", 'see how the drawer slides', 'watch the lid close',
-    'this little door swings open', 'It doesn’t come off, it slides like this', 'they fold this way', 'it slides out 30 mm', 'you can pull it out like that', 'it opens',
+    'this little door swings open', 'It doesn’t come off, it slides like this', 'they fold this way', 'it slides out 30 mm', "now we're gonna open it up like this", 'you can pull it out like that', 'it opens',
   ]) assert.equal(movementShown(sentence), true, sentence);
 });
 
@@ -257,4 +257,18 @@ test('a sentence about looks, sizes, wishes or faults shows no movement', () => 
     'show me how it opens', 'I want to see how it opens', "I can't see how it moves", "let's see how it goes", 'it should not open like that', "it doesn't move like that", 'why does it move like that',
     'it opens up too far', 'it opens the wrong way', 'make sure it opens up', 'this turns out too big', 'the hole goes all the way through', 'this goes here', 'there are two slides', 'it is 3.5 mm thick',
   ]) assert.equal(movementShown(sentence), false, sentence);
+});
+
+test('a movement is also known when a pause cut its sentence in two', () => {
+  for (const [before, text, words] of [
+    ["now we're gonna open it up", 'like this', "now we're gonna open it up like this"],
+    ["Except this time we're gonna open it up.", 'Like this.', "Except this time we're gonna open it up Like this."],
+    ['you turn the knob', 'this way', 'you turn the knob this way'],
+    ['and then the drawer', 'slides like that', 'slides like that'],
+    ['watch how the lid', 'closes', 'watch how the lid closes'],
+    ['It has a hinge', 'it opens like this', 'it opens like this'],
+    ['', 'it opens like this', 'it opens like this'],
+    ['it does not open', 'like this', ''], ['It does not open.', 'Like this.', ''], ["you can't slide it", 'that way', ''],
+    ['', 'like this', ''], ['the front looks', 'like this', ''], ['when I open it', 'it looks like this', ''], ['it is a block', 'like this', ''],
+  ]) assert.equal(movementWords(text, before), words, `${before} | ${text}`);
 });

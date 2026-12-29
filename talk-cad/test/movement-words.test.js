@@ -58,3 +58,33 @@ test('the row goes with the sentence, before the sides shown earlier', async () 
   assert.deepEqual(await sizeOf(request.pictures[at]), [960, 392], 'two frames beside each other, under their captions');
   assert.deepEqual(bench.errors, []);
 });
+
+test('a sentence that a pause cut in two sends one row', async () => {
+  let side = 2;
+  // How many rows go with these phrases, said `pause` apart, while the thing moves before the last one.
+  async function rows(phrases, pause = 2000, between = () => {}) {
+    const from = bench.asked.length;
+    const last = phrases.at(-1);
+    for (const words of phrases) {
+      if (words === last) {
+        await between();
+        if (phrases.length > 1) await wait(pause - 900);
+        await turnTo((side = side === 2 ? 1 : 2));
+      }
+      await speak(words);
+    }
+    const sent = () => bench.asked.slice(from).filter((a) => a.prompt.split('NEW words:\n')[1]?.split('\n').includes(last));
+    for (let i = 0; i < 200 && !sent().length; i++) await wait(50);
+    assert.ok(sent().length, `"${last}" is sent`);
+    await idle();
+    return bench.asked.slice(from).filter((a) => rowIn(a) >= 0).map((a) => list(a)[rowIn(a)].match(/for "(.*?)"/)[1]);
+  }
+  const open = "now we're gonna open it up";
+  assert.deepEqual(await rows([open, 'like this']), [`${open} like this`]);
+  assert.deepEqual(await rows([open, 'like this'], 10000), [], 'too long ago');
+  assert.deepEqual(await rows(['it does not open', 'like this']), [], 'denied');
+  assert.deepEqual(await rows(['it opens like this']), ['it opens like this']);
+  assert.deepEqual(await rows(['it opens like this', 'like this']), ['it opens like this'], 'sent already');
+  assert.deepEqual(await rows([open, 'like this'], 2000, () => bench.page.evaluate(() => document.querySelector('#new').click())), [], 'about another part');
+  assert.deepEqual(bench.errors, []);
+});

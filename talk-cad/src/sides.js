@@ -131,7 +131,7 @@ const IT = "(?:it|this|that|they|these|those|you|we|i|(?:the|this|that|these|tho
 const WAY = '(?:out|in|up|down|open|shut|closed|back|forwards?|backwards?|around|round|over|off|apart|away|sideways|along|all the way)';
 const MOVEMENT_SHOWN = [
   // "It goes like this", "you open it like that". In "when I open it it looks like this" the look is shown.
-  `(?:\\b${does(SHOWN_MOVING)}|\\b(?:it|they|these|those|you|we|i|can|will|would|should|to) (?:${SHOWN_MOVING}))(?: (?!(?:looks?|is|are|was|were|seems?|feels?)\\b)[\\w']+){0,3} (?:like (?:this|that)|this way|that way)\\b`,
+  `(?:\\b${does(SHOWN_MOVING)}|\\b(?:it|they|these|those|you|we|i|can|will|would|should|to|gonna) (?:${SHOWN_MOVING}))(?: (?!(?:looks?|is|are|was|were|seems?|feels?)\\b)[\\w']+){0,3} (?:like (?:this|that)|this way|that way)\\b`,
   // "Watch how it moves", but not "I want to see how it moves", which asks for it.
   `(?:\\b(?:watch|notice|look(?: at)?)|(?<!\\b(?:to|me|i) )\\bsee|\\b(?:this|that|here)(?: is|'s)) how ${IT} (?:${does(MOVING)}|${MOVING}|turns?|folds?|tilts?|lifts?|comes? (?:off|out|apart))\\b`,
   `\\b(?:this|that)(?: is|'s) how ${IT} goes?$`,
@@ -143,3 +143,11 @@ const DENIED = /\b(?:why|not|never|cannot|stop|\w+n't)\b/;
 
 // Whether a sentence says that the person is showing how something moves.
 export const movementShown = (sentence) => sentence.split(/[.,!?;:]+(?!\d)/).map(tidy).some((part) => !DENIED.test(part) && MOVEMENT_SHOWN.some((pattern) => pattern.test(part)));
+
+// The words that show a movement, or ''. A pause can cut a sentence in two, so when `text` shows
+// none by itself, it is also read as the end of `before`, the phrase heard just before it.
+export function movementWords(text, before = '') {
+  if (movementShown(text)) return text;
+  const joined = `${before.replace(/[\s.,!?;:]+$/, '')} ${text}`;
+  return before && movementShown(joined) ? joined : '';
+}

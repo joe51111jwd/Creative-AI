@@ -33,7 +33,7 @@ test('words, sides and marks are kept', async () => {
   await speak('It is an L shaped bracket with two holes in the bottom.');
   await wait(1200);
   await speak('this is the back');
-  await until(() => document.querySelector('[data-side=back]').textContent === 'Back, seen');
+  await until(() => document.querySelector('.sides [data-side=back]').textContent === 'Back, seen');
   assert.equal(await bench.page.locator('.sides .seen').count(), 1);
   await namesNoSide();
   await bench.page.keyboard.press('m');
@@ -184,7 +184,7 @@ test('building live asks for no side either, and a side they name is still ticke
   await recording();
   await namesNoSide();
   await speak('this is the back');
-  await until(() => document.querySelector('[data-side=back]').textContent === 'Back, seen');
+  await until(() => document.querySelector('.glance [data-side=back]').textContent === 'Back, seen');
   await namesNoSide();
   await page.click('#stop-recording');
   await until(() => /Watch it back|Press to stop now/.test(document.querySelector('#record').textContent));

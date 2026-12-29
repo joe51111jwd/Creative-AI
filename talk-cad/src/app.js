@@ -396,6 +396,7 @@ function newPart() {
   shots = [];
   lately = [];
   forgetSides();
+  rec?.newPart();
   owed = null;
   auto = noLooks();
   camera.forget();

@@ -37,6 +37,10 @@
 .sides li::before { content: ''; position: absolute; left: 0; top: 9px; width: 18px; height: 18px; border: 2px solid #ffffff80; border-radius: 50% }
 .sides .seen { color: #fff; font-weight: 600 }
 .sides .seen::before { content: '✓' / ''; border-color: #fff; background: #fff; color: #0b1a45; font: 700 14px/18px var(--head); text-align: center }
+.glance { flex: none; display: flex; gap: 18px; padding: 5px 20px; overflow-x: auto; white-space: nowrap; font-size: 15px; line-height: 20px; color: #ced8f5 } [data-record=only] .glance { display: none }
+.glance li { position: relative }
+.glance li::before { content: '○' / ''; display: inline-block; width: 18px }
+.glance .seen { color: #fff; font-weight: 600 } .glance .seen::before { content: '✓' / '' }
 .aloud-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 #record dl { margin: 0; display: grid } #record dt { font-size: 14px; color: #ced8f5; padding-top: 8px; border-top: 1px solid #ffffff38 } #record dd { margin: 0 0 8px; font: 600 18px/1.25 var(--head); font-variant-numeric: tabular-nums }
 .level { display: inline-block; vertical-align: middle; width: 160px; height: 8px; margin-right: 10px; border-radius: 4px; background: #0b1a45; overflow: hidden } .level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s }

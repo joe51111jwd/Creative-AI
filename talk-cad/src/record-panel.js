@@ -1,6 +1,6 @@
 // The recording side of the screen: what is being captured right now, which
 // sides have been seen, and the sessions kept so far.
-import { sideShown } from './sides.js';
+import { FACES, sideShown } from './sides.js';
 import { trace } from './trace.js';
 
 const SHOW = [
@@ -13,6 +13,8 @@ const SHOW = [
   ['edge', 'Edge-on'],
   ['details', 'Holes, slots, steps'],
 ];
+// While the model builds there is room for one line, so only the short names are in it.
+const GLANCE = FACES.map((id) => [id, id[0].toUpperCase() + id.slice(1)]);
 const GUIDE = 'Turn it slowly all the way round, then bring holes and small details up close.';
 const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
@@ -56,16 +58,21 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   }
   // Each side counts once, whether a picture showed it first or they named it.
   function tick(id, by, cause) {
-    let entry = live.sides.find((li) => li.dataset.side === id);
-    if (!entry) {
+    if (live.seen.has(id)) return;
+    live.seen.add(id);
+    for (const list of [live.list, live.glance]) {
       // Not every part opens, so the inside is listed only once it has been seen.
-      live.sides.push((entry = sideItem(['inside', 'Inside'])));
-      live.list.append(entry);
+      if (id === 'inside') list.append(sideItem(['inside', 'Inside']));
+      const entry = [...list.children].find((li) => li.dataset.side === id);
+      entry?.classList.add('seen');
+      entry?.append(el('span', { className: 'aloud-only' }, ', seen'));
     }
-    if (entry.classList.contains('seen')) return;
-    entry.classList.add('seen');
-    entry.append(el('span', { className: 'aloud-only' }, ', seen'));
     trace('side', { side: id, by }, cause);
+  }
+  function noneSeen() {
+    live.seen = new Set();
+    live.list.replaceChildren(...SHOW.map(sideItem));
+    live.glance.replaceChildren(...GLANCE.map(sideItem));
   }
   function mark(cause) {
     const id = trace('mark', {}, cause);
@@ -116,10 +123,13 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.again = el('button', { id: 'reconnect', hidden: true, onclick: reconnect }, 'Reconnect camera');
     live.select = el('select', { ariaLabel: 'Camera', onchange: () => onDevice(live.select.value) });
     live.picture.replaceChildren(live.camera, live.select, (live.tip = el('p', { className: 'where' })));
-    live.sides = SHOW.map(sideItem);
+    live.list = el('ul', { className: 'sides' });
+    live.glance = el('ul', { className: 'glance', ariaLabel: 'Sides seen so far' });
+    noneSeen();
     box.replaceChildren(
       el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), (live.unheard = el('span', { className: 'unheard', role: 'status' })), el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
-      el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), (live.list = el('ul', { className: 'sides' }, ...live.sides)),
+      live.glance,
+      el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), live.list,
         el('h2', {}, 'Being recorded'), facts));
     const [track] = stream.getVideoTracks();
     limits(track);
@@ -201,6 +211,9 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     },
     seen(side, cause) {
       if (live) tick(side, 'picture', cause);
+    },
+    newPart() {
+      if (live) noneSeen();
     },
     words(state, reason) {
       if (!live) return;

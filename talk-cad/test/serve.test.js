@@ -48,6 +48,28 @@ test('a recording goes on being saved through bad requests', async () => {
   assert.equal(readFileSync(path.join(folder, 'events.ndjson'), 'utf8'), 'before after');
 });
 
+test('the list of recordings names the part of each one whose project can be read', async () => {
+  const block = { name: 'Stapler', features: [{ id: 'body' }] };
+  const projects = {
+    '20261201-100000': JSON.stringify({ part: block }),
+    '20261201-110000': null,
+    '20261201-120000': '{ "part": { "name": "Sta',
+    '20261201-130000': JSON.stringify({ part: { ...block, features: [] } }),
+    '20261201-140000': 'null',
+  };
+  const session = (id) => JSON.stringify({ id, started: '2026-12-01T10:00:00.000Z', finished: true });
+  for (const [id, project] of Object.entries(projects)) {
+    mkdirSync(path.join(home, id));
+    writeFileSync(path.join(home, id, 'session.json'), session(id));
+    if (project !== null) writeFileSync(path.join(home, id, 'project.json'), project);
+  }
+  const res = await get('/rec/list');
+  assert.equal(res.status, 200);
+  const listed = (await res.json()).filter(({ id }) => id in projects).map(({ id, part }) => [id, part]);
+  assert.deepEqual(listed.reverse(), Object.keys(projects).map((id, i) => [id, i ? undefined : 'Stapler']));
+  for (const id of Object.keys(projects)) assert.equal(readFileSync(path.join(home, id, 'session.json'), 'utf8'), session(id));
+});
+
 const temporary = path.join(home, 'temporary');
 mkdirSync(temporary);
 process.env.TMPDIR = temporary; // where the server puts a photo while it converts it

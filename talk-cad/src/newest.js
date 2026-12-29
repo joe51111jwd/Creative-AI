@@ -5,6 +5,8 @@ const MOST_PICTURES = 12; // as many as are opened with a recording
 
 export const recordingFile = (id, name) => `/rec/${encodeURIComponent(id)}/file/${name}`;
 const readJson = (id, name) => fetch(recordingFile(id, name)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+/** What a recording in the list is called: as the person typed it, else as the app named its part. */
+export const nameOf = (session) => session.name || session.part || '';
 export const hasSteps = (part) => part?.features?.length > 0;
 
 /** Everything that happened, without the lines that were only half written. */

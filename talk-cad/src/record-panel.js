@@ -1,5 +1,6 @@
 // The recording side of the screen: what is being captured right now, which
 // sides have been seen, and the sessions kept so far.
+import { nameOf } from './newest.js';
 import { FACES, sideShown } from './sides.js';
 import { trace } from './trace.js';
 
@@ -52,11 +53,12 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
         el('label', { className: 'switch' }, only, el('span', {}, el('b', {}, 'Only record, do not build'), el('small', {}, 'Nothing is sent to Claude. The recording keeps exactly what it would have been sent.')))));
 
     function row(s) {
-      const when = new Date(s.started);
-      const name = s.name || when.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const when = new Date(s.started).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const called = nameOf(s);
+      const name = called || when;
       const remove = el('button', { className: 'delete', onclick: () => (armed === remove ? move() : arm()), onblur: disarm });
       const li = el('li', {}, el('a', { href: `review.html?id=${s.id}` },
-        el('b', {}, name),
+        el('span', { className: 'what' }, el('b', {}, name), ...(called ? [' ', el('small', {}, when)] : [])),
         el('span', {}, s.seconds ? time(s.seconds) : 'cut off')), remove);
       remove.calm = () => Object.assign(remove, { textContent: 'Delete', ariaLabel: `Delete ${name}` });
       remove.calm();

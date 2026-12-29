@@ -160,14 +160,16 @@ test('the notes can be read and changed while watching back', async () => {
   await page.route('**/notes', (r) => r.abort());
   await page.getByRole('button', { name: 'Save notes' }).click();
   await until(() => document.querySelector('#noted').textContent === 'The notes could not be saved.');
-  assert.equal(await text('#title'), 'Shelf bracket');
+  assert.match(await text('#title'), /^Shelf bracket \d/);
   await page.unroute('**/notes');
 
   await page.getByRole('button', { name: 'Save notes' }).click();
   await until(() => document.querySelector('#noted').textContent === 'Notes saved.');
   assert.match(read(id, 'SUMMARY.md'), /Both holes go right through\./);
   const titles = () => page.evaluate(() => [document.querySelector('#title').textContent, document.querySelector('#which').selectedOptions[0].text, document.title]);
-  const want = ['Left shelf bracket', 'Left shelf bracket', 'Left shelf bracket · Talk CAD'];
+  const date = await text('#title small');
+  assert.match(date, /\d/);
+  const want = [`Left shelf bracket ${date}`, `Left shelf bracket · ${date}`, `Left shelf bracket · ${date} · Talk CAD`];
   assert.deepEqual(await titles(), want);
 
   await page.reload();

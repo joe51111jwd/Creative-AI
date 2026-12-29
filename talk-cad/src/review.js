@@ -1,11 +1,12 @@
 // Plays a recording back: camera and screen in step, every event on a timeline,
 // and for any event, what caused it and what it caused.
 import { fileName } from './model.js';
-import { hasSteps, newestModel, readEvents, recordingFile, viewsOf } from './newest.js';
+import { hasSteps, nameOf, newestModel, readEvents, recordingFile, viewsOf } from './newest.js';
 
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id') ?? (await fetch('/rec/list').then((r) => r.json()))[0]?.id;
 const file = (name) => recordingFile(id, name);
+const make = (tag, text) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text });
 const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1).padStart(4, '0')}`;
 
 const LANES = [
@@ -41,7 +42,8 @@ const WORDS = {
   mic: (e) => `Mic ${e.state}${e.reason ? ` (${e.reason})` : ''}`,
 };
 
-const title = (s) => s.name || new Date(s.started).toLocaleString();
+const date = (s) => new Date(s.started).toLocaleString();
+const title = (s) => [nameOf(s), date(s)].filter(Boolean).join(' · ');
 const list = await fetch('/rec/list').then((r) => r.json());
 $('which').replaceChildren(...list.map((s) => new Option(title(s), s.id, false, s.id === id)));
 $('which').onchange = () => (location.search = `?id=${$('which').value}`);
@@ -63,7 +65,8 @@ const byId = new Map(events.map((e) => [e.id, e]));
 const views = new Map(events.filter((e) => e.type === 'view').map((e) => [e.view, e.file]));
 const length = Math.max(1, summary.seconds * 1000);
 function entitle() {
-  $('title').textContent = title(session);
+  const name = nameOf(session);
+  $('title').replaceChildren(name || date(session), ...(name ? [' ', make('small', date(session))] : []));
   document.title = `${title(session)} · Talk CAD`;
 }
 entitle();
@@ -244,7 +247,6 @@ function pick(e) {
   picked = null;
 }
 
-const make = (tag, text) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text });
 function link(e) {
   const p = make('p');
   const b = make('button', `${clock(e.t)}  ${(WORDS[e.type]?.(e) ?? e.type).slice(0, 130)}`);

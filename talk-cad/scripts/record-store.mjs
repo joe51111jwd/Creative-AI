@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +51,16 @@ const patch = async (dir, more) => {
   }
   return all;
 };
+// What the app built in this recording, or nothing when there is no such file, it is damaged or no step was made.
+async function partName(dir) {
+  try {
+    const { part } = JSON.parse(await readFile(path.join(dir, 'project.json'), 'utf8'));
+    const name = part.features.length > 0 && part.name.trim();
+    return name ? { part: name } : {};
+  } catch {
+    return {};
+  }
+}
 async function free() {
   const { bavail, bsize } = await statfs(HOME);
   return bavail * bsize;
@@ -95,7 +105,11 @@ export async function record(req, res, url) {
     if (id === 'info') return send(200, { home: HOME, free: await free(), updates: true, ...version, ...latest() });
     if (id === 'list') {
       const ids = (await readdir(HOME)).filter((d) => ID.test(d)).sort().reverse();
-      return send(200, await Promise.all(ids.map((d) => readSession(path.join(HOME, d)).then((s) => ({ ...s, id: d })))));
+      return send(200, await Promise.all(ids.map(async (d) => {
+        const dir = path.join(HOME, d);
+        const [session, part] = await Promise.all([readSession(dir), partName(dir)]);
+        return { ...session, ...part, id: d };
+      })));
     }
     if (id === 'new' && req.method === 'POST') {
       const about = JSON.parse(await body(req));

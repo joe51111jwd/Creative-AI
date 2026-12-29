@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3909,11 +3909,24 @@ test('what a file is for says which kind to save', () => {
       assert.equal(fileAsked(withoutStart(plainWords(said))), format, said);
     }
   }
-  for (const said of ['Make it stronger for printing', 'Leave a gap for the printer', 'Save some room for the printer', 'Save space for printing', 'Save the lid for printing', 'Save it for later', 'Save it for the lid', 'Save it for printing and make it wider', 'Save it for the printer on the left', "Don't save it for printing", 'It is for 3D printing', 'Print it', 'Export it for fusion of the two halves', 'It has to print flat', 'A case for my printer', 'A CAD file']) {
+  for (const said of ['Make it stronger for printing', 'Leave a gap for the printer', 'Save some room for the printer', 'Save space for printing', 'Save the lid for printing', 'Save it for later', 'Save it for the lid', 'Save it for printing and make it wider', 'Save it for the printer on the left', "Don't save it for printing", 'It is for 3D printing', 'Export it for fusion of the two halves', 'It has to print flat', 'A case for my printer', 'A CAD file']) {
     assert.equal(fileAsked(plainWords(said)), null, said);
     assert.equal(fileNamed(plainWords(said)), null, said);
   }
   for (const said of ['for printing', 'for Fusion', 'as a CAD file']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
+test('asking to print the model asks for an STL, and words about the part or a question do not', () => {
+  const plain = (said) => withoutStart(plainWords(said));
+  for (const said of ['Print it', 'Print this.', 'print that', 'Print the part', 'print the model', 'Okay, print my model please', '3D print it', '3D print this', '3-D print the part', 'three d print it', 'Can you print it, please?', "Let's print it", 'I want to print it', 'I want to 3D print this', "I'd like to print the part now", 'We need to print this', "I'm ready to print it", 'Get it ready to print', 'get it ready for printing', 'Get the model ready for 3D printing', 'make it ready for the printer', 'I want to get this ready to print']) {
+    assert.equal(fileAsked(plain(said)), 'stl', said);
+    assert.equal(printAsked(plain(said)), true, said);
+  }
+  for (const said of ['Print the name on the lid', 'Print JAMES on the front', 'Print it on the lid', 'Print this on the front', 'It will be printed in PLA', 'Can I print this?', 'Could I 3D print it?', 'How do I print it?', 'Should I print this?', 'Will it print?', "Don't print it", "I don't want to print it", 'I want to print my name on it', 'I want to print it in one piece', 'Print it and make it wider', 'Print the part number on the back', 'Get it ready for the screws', 'Print', 'The print is on the left']) {
+    assert.equal(fileAsked(plain(said)), null, said);
+    assert.equal(printAsked(plain(said)), false, said);
+  }
+  for (const said of ['Save it as an STL', 'Save it for 3D printing']) assert.equal(printAsked(plain(said)), false, said);
 });
 
 test('a kind of file that cannot be made is answered with the closest one that can', () => {

@@ -3623,14 +3623,21 @@ const FILE_USES = {
 };
 const usePatterns = (start) => Object.entries(FILE_USES).map(([format, uses]) => [format, new RegExp(`^${start}(?:${uses})$`)]);
 const SAVE_FOR = usePatterns(`${SAVE_IT} `);
+const WANT_TO = "(?:(?:i|we) (?:want|need|would like)|(?:i'd|we'd) like|(?:i'm|i am|we're|we are) ready) to";
+const PRINT_IT = new RegExp(`^(?:${WANT_TO} )?(?:${THREE_D}print ${THE_MODEL}|(?:get|make) ${THE_MODEL} ready (?:${FILE_USES.stl}))$`);
 const AS_STL = asKind(FILE_KINDS.stl);
 const SAVE_PIECES = new RegExp(`^(?:save|export|download) (?:all )?(?:(?:the|my|its) )?pieces (?:(?:side[ -]by[ -]side|apart)(?: ${AS_STL})?|${AS_STL})$`);
 
-// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL", 'step' for "export it for Fusion" or "give me the STEP file", 'json' for "save the project", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
+// Whether a whole sentence in plain words asks to print the model: "print it", "I want to 3D print this", "get it ready for printing".
+// Not "print the name on the lid", which is about the part, or "can I print this", which is a question.
+export const printAsked = (plain) => PRINT_IT.test(plain);
+
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", 'step' for "export it for Fusion" or "give me the STEP file", 'json' for "save the project", 'pieces' for "save the pieces side by side", 'film' for "save the animation".
 // Null for anything else. "Save the step" may be about a step of the part, so there it takes "file".
 export function fileAsked(plain) {
   if (/^save (?:a|the|my|this) step$/.test(plain)) return null;
   if (SAVE_PIECES.test(plain)) return 'pieces';
+  if (printAsked(plain)) return 'stl';
   return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 

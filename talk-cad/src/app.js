@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1443,6 +1443,7 @@ const COMMANDS = [
 ];
 
 const SAVE_COMMANDS = [
+  [{ exec: printAsked }, () => saveAloud('stl', null, true)],
   [{ exec: fileAsked }, (format) => saveAloud(format)],
   [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, (format) => saveAloud(format, whichPiece), () => Date.now() < whichFile],
@@ -1665,7 +1666,7 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
     const refused = fileRefused(command);
     if (refused) askWhichFile(refused);
     else {
-      toSave.push({ format: fileAsked(command), ...pieceFileAsked(command, s.part), words, by: null });
+      toSave.push({ format: fileAsked(command), ...pieceFileAsked(command, s.part), toPrint: printAsked(command), words, by: null });
       say('I will save it after this.');
     }
   }
@@ -2447,8 +2448,12 @@ async function saveIfReady() {
   if (ready().length && engine.busy()) await engine.settled(); // what could not be built is told with the file
   const files = ready();
   toSave = toSave.filter((file) => !files.includes(file));
-  const different = new Map(files.map(({ format, piece }) => [`${format} ${piece ?? ''}`, { format, piece }]));
-  for (const { format, piece } of different.values()) saveAloud(format, piece);
+  const different = new Map();
+  for (const { format, piece, toPrint } of files) {
+    const key = `${format} ${piece ?? ''}`;
+    different.set(key, { format, piece, toPrint: toPrint || different.get(key)?.toPrint });
+  }
+  for (const { format, piece, toPrint } of different.values()) saveAloud(format, piece, toPrint);
 }
 
 // Forgets those files, as the change they were to come after failed.
@@ -4187,7 +4192,8 @@ function refuseFile(answer) {
 }
 
 // Saves what was asked for in words, or only the `piece` of that name. The menu is closed then, so the page says how it went.
-async function saveAloud(format, piece = null) {
+// The page cannot start a printer, so for a file `toPrint` it says where to open it.
+async function saveAloud(format, piece = null, toPrint = false) {
   if (!hasSteps(s.part)) return say(NOTHING_YET);
   if (piece && !aloneNamed(piece, s.part)) return say(`There is no ${piece} to save any more.`);
   if (!format || (piece && !PIECE_FILES.includes(format))) {
@@ -4198,13 +4204,14 @@ async function saveAloud(format, piece = null) {
   if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');
   if (format === 'film' && filmButton().disabled) return say('The film is already being made.');
   say(format === 'film' ? PREPARING_FILM : 'Preparing the file.');
-  await saveFile(format, true, piece);
+  await saveFile(format, true, piece, toPrint);
 }
 
 const PREPARING_FILM = 'Preparing the film.'; // its own words, so that its progress never covers what is said about another file
+const OPEN_TO_PRINT = "To print it, open this file in your printer's own program.";
 let filesInMaking = 0;
 
-async function saveFile(format, aloud = false, piece = null) {
+async function saveFile(format, aloud = false, piece = null, toPrint = false) {
   whichFile = 0; // the menu answers it too
   const note = $('save-result');
   if (!piece && allHidden(format)) {
@@ -4261,7 +4268,8 @@ async function saveFile(format, aloud = false, piece = null) {
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
     const other = format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '';
-    tell(`Saved ${filename}${what}.${other}${guesses && ` ${guesses}`}${later}`, say);
+    const next = toPrint ? ` ${OPEN_TO_PRINT}` : '';
+    tell(`Saved ${filename}${what}.${other}${next}${guesses && ` ${guesses}`}${later}`, say);
   } catch (e) {
     if (e.code === 'declined') tell('Not saved.');
     else tell(`Could not save: ${e.message || e.code}.`, problem);

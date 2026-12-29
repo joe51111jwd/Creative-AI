@@ -98,6 +98,15 @@ test('what the file is for says which kind to save, at once or as the answer to 
   assert.equal(bench.asked.length, 0);
 });
 
+test('"print it" saves the STL and says where to open it', async () => {
+  const saved = bench.page.waitForEvent('download');
+  await type('print it');
+  assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
+  await said("Saved shelf-bracket.stl. To print it, open this file in your printer's own program. Bottom holes from front edge and back hole height are still guesses.");
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+});
+
 test('"save the animation" makes no film of a part that cannot move', async () => {
   let files = 0;
   const count = () => files++;

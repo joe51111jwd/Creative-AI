@@ -9,7 +9,7 @@ const W = 1280, H = 960;
 const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H); renderer.shadowMap.enabled = true; renderer.toneMapping = T.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
-const scene = new T.Scene(); scene.background = new T.Color('#8d8478');
+const scene = new T.Scene(), wall = new T.Color('#8d8478'); scene.background = wall.clone();
 scene.environment = new T.PMREMGenerator(renderer).fromScene(new T.RoomEnvironment(), 0.04).texture;
 const sun = new T.DirectionalLight('#fff', 2); sun.position.set(-120, -160, 260); sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200 }); sun.shadow.mapSize.set(2048, 2048); scene.add(sun);
@@ -37,7 +37,8 @@ window.setPart = ({ vertices, normals, triangles, color = '#9aa3aa' }) => {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3)); g.setIndex(triangles);
   part = new T.Mesh(g, new T.MeshStandardMaterial({ color, metalness: 0.55, roughness: 0.42 })); part.castShadow = part.receiveShadow = true; scene.add(part);
 };
-window.shoot = ({ rot = [0, 0, 0], eye, look = [0, 0, 10], fov = 32, rule }) => {
+window.shoot = ({ rot = [0, 0, 0], eye, look = [0, 0, 10], fov = 32, rule, light = 1 }) => {
+  sun.intensity = 2 * light; scene.environmentIntensity = light; scene.background.copy(wall).multiplyScalar(light);
   part.rotation.set(...rot.map((d) => (d * Math.PI) / 180)); part.position.set(0, 0, 0); part.updateMatrixWorld();
   const b = new T.Box3().setFromObject(part, true); part.position.z = -b.min.z;
   if (scale) scene.remove(scale); scale = null;

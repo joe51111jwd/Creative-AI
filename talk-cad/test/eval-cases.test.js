@@ -1,7 +1,7 @@
-// The cases of the accuracy check: what they model, and which side of the part each shot looks at.
+// The cases of the accuracy check: what they model, and which side of the part each shot looks at and in which pose.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CASES, sideOf } from '../scripts/eval-cases.mjs';
+import { CASES, posed, sideOf } from '../scripts/eval-cases.mjs';
 import { shapeScore } from '../scripts/shape-score.mjs';
 import { clone } from '../src/model.js';
 import { piecesOf } from '../src/pieces.js';
@@ -43,4 +43,28 @@ test('a part that is turned over or stood on edge shows another side', () => {
 test('a slanted shot that shows two sides about equally has none', () => {
   assert.equal(sideOf({ eye: [110, -190, 180], look: [0, 0, 8] }), null);
   assert.equal(sideOf({ rot: [180, 0, 0], eye: [100, -180, 150], look: [0, 0, 8] }), null);
+});
+
+const box = CASES.find((c) => c.name === 'hinged-box').truth;
+
+test('a pose moves the joints it names and leaves the true part closed', () => {
+  const two = { ...box, joints: [...box.joints, { id: 'drawer', type: 'slide', group: 'drawer', axis: '-Y', min: 0, max: 30, now: 5 }] };
+  assert.deepEqual(posed(two, { lid_hinge: 80 }).joints.map((j) => j.now), [80, 5]);
+  assert.deepEqual(posed(two, { drawer: 0 }).joints.map((j) => j.now), [0, 0]);
+  assert.deepEqual(two.joints.map((j) => j.now), [0, 5]);
+  assert.deepEqual(posed(two), two);
+});
+
+test('a pose that the part cannot take is refused', () => {
+  assert.throws(() => posed(box, { lid: 80 }), /"lid", which is not a joint/);
+  assert.throws(() => posed(box, { lid_hinge: 200 }), /from 0 to 110/);
+  assert.throws(() => posed(box, { lid_hinge: '80 deg' }), /from 0 to 110/);
+});
+
+test('every shot of every case has a pose and a light that work', () => {
+  for (const c of CASES) for (const shot of c.turns.flatMap((t) => t.shots ?? [])) {
+    assert.doesNotThrow(() => posed(c.truth, shot.pose), c.name);
+    const { light = 1 } = shot;
+    assert.ok(light > 0 && light <= 1, `${c.name}: light ${light}`);
+  }
 });

@@ -25,7 +25,7 @@ import { plainMesh } from './sheet.mjs';
 import { shapeScore, throughHoles } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { applyLine, emptyPart, lineReader, modelText } from '../src/model.js';
-import { CASES, sideOf } from './eval-cases.mjs';
+import { CASES, posed, sideOf } from './eval-cases.mjs';
 
 const { values: opt, positionals: only } = parseArgs({
   allowPositionals: true,
@@ -87,11 +87,27 @@ async function runCase(c, run) {
     const truthOut = kernel.build(c.truth, { fine: true });
     if (truthOut.problems.length) throw new Error(JSON.stringify(truthOut.problems));
     truthOut.body = kernel.body().clone();
-    await page.evaluate((m) => window.setPart(m), plainMesh(truthOut));
+    const place = (part) => JSON.stringify(part.joints.map((j) => j.now));
+    const meshes = new Map([[place(c.truth), plainMesh(truthOut)]]); // one for each pose
+    let shown = '';
+    const show = async (part) => {
+      const at = place(part);
+      if (at === shown) return;
+      if (!meshes.has(at)) {
+        const out = kernel.build(part, { fine: true });
+        if (out.problems.length) throw new Error(`joints at ${at}: ${JSON.stringify(out.problems)}`);
+        meshes.set(at, plainMesh(out));
+      }
+      await page.evaluate((m) => window.setPart(m), meshes.get(at));
+      shown = at;
+    };
     const turns = [];
     for (const [i, turn] of c.turns.entries()) {
       const photos = [];
-      for (const shot of turn.shots ?? []) photos.push({ data: await page.evaluate((s) => window.shoot(s), shot), side: sideOf(shot) });
+      for (const shot of turn.shots ?? []) {
+        await show(posed(c.truth, shot.pose));
+        photos.push({ data: await page.evaluate((s) => window.shoot(s), shot), side: sideOf(shot) });
+      }
       photos.forEach(({ data }, k) => writeFileSync(`${base}-${i}-${k}.jpg`, Buffer.from(data, 'base64')));
       turns.push({ say: opt.silent ? undefined : turn.say, photos });
     }

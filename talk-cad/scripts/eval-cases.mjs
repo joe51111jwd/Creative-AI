@@ -16,7 +16,21 @@ export function sideOf({ rot = [0, 0, 0], eye, look = [0, 0, 10] }) {
   return most.v >= CLEAR * next.v ? most.side : null;
 }
 
-const P = (features) => ({ name: 'truth', params: {}, notes: [], features });
+// Each case is a true part and the turns of talk and pictures that show it. A shot has
+// `eye`, `look`, `fov`, `rot` and `rule`, and may also have:
+//   pose   where joints stand, in degrees or mm by id, such as { lid_hinge: 80 }; the others stay as in the true part
+//   light  1 is a bright room, as when left out, and about 0.15 a dark one
+const P = (features, joints = []) => ({ name: 'truth', params: {}, notes: [], features, joints: joints.map((j) => ({ min: 0, now: 0, ...j })) });
+
+/** The part with its joints where `pose` puts them. */
+export function posed(part, pose = {}) {
+  for (const [id, now] of Object.entries(pose)) {
+    const joint = part.joints.find((j) => j.id === id);
+    if (!joint) throw new Error(`the pose names "${id}", which is not a joint of the part`);
+    if (!(now >= joint.min && now <= joint.max)) throw new Error(`the pose puts "${id}" at ${now}, but it goes from ${joint.min} to ${joint.max}`);
+  }
+  return { ...part, joints: part.joints.map((j) => ({ ...j, now: pose[j.id] ?? j.now })) };
+}
 
 export const CASES = [
   {
@@ -64,6 +78,20 @@ export const CASES = [
       { say: 'now the ruler is across the short side', shots: [{ eye: [10, -30, 260], look: [10, 0, 0], rule: { len: 150, at: [41, -23, 0], rot: [0, 0, 90] } }] },
       { say: 'and this is how thick it is, standing on its edge', shots: [{ rot: [90, 0, 0], eye: [0, -30, 170], look: [0, 0, 40], fov: 18, rule: { len: 60, at: [-3, -3, 46.2] } }] },
       { say: 'ruler over the slot, then the hole', shots: [{ eye: [0, -20, 190], look: [0, 0, 6], fov: 26, rule: { len: 60, at: [-18, 0, 6.2] } }, { eye: [31, -10, 130], look: [31, 0, 6], fov: 18, rule: { len: 60, at: [27.5, 0, 6.2] } }] },
+    ],
+  },
+  {
+    // A box with a hinged lid: shut, open, and both in a dark room.
+    name: 'hinged-box',
+    truth: P([
+      { id: 'body', type: 'extrude', depth: 24, shape: { kind: 'rect', w: 70, h: 44, r: 3 } },
+      { id: 'hollow', type: 'shell', t: 2.5, open: ['+Z'] },
+      { id: 'lid', type: 'extrude', group: 'lid', at: [0, 0, 24], depth: 4, shape: { kind: 'rect', w: 70, h: 44, r: 3 } },
+    ], [{ id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 22, 24], max: 110 }]),
+    turns: [
+      { say: "this is a little box with a lid, it's seventy wide, forty four deep and 28 tall when it's shut", shots: [{ eye: [110, -190, 130] }] },
+      { say: 'the lid is hinged at the back and opens like this', shots: [{ eye: [110, -190, 150], look: [0, 0, 28], pose: { lid_hinge: 80 } }] },
+      { shots: [{ eye: [110, -190, 150], look: [0, 0, 28], pose: { lid_hinge: 80 }, light: 0.15 }, { eye: [110, -190, 130], light: 0.15 }] },
     ],
   },
   // From here on the shape is the challenge: no ruler, no sizes in the words.

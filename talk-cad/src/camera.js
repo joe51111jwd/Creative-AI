@@ -29,6 +29,7 @@ const PIECE_MOST = 1600; // px, the longest side of that picture
 const PART_LONG = 1500; // px, the longest side of a picture cut to the part
 const PART_GROWS = 2.2; // most times it is enlarged for that; beyond it there is only blur
 const REMEMBER = 8000; // ms of small frames, to show a movement from
+const JUST = 30000; // ms a movement that has ended waits for a request to take it along
 const FRAME = 480; // px, the longest side of one
 const CAPTION = 32; // px, the strip above each in the picture of a movement
 
@@ -372,6 +373,9 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   let part = null; // the cells it covered when it last moved
   let drawnAt = []; // when the last full-size pictures were drawn
   let frames = []; // the last seconds, small and not encoded: { canvas, sig, at }
+  let ended = null; // the last movement that came to rest and was not sent: { shown, at }
+  let used = 0; // until when what moved was sent already
+  let using = false; // a movement was sent before it had ended, so the rest of it counts as sent too
   const coming = new Set(); // chosen, but still being turned into a JPEG
   let serial = 0;
   const small = document.createElement('canvas');
@@ -526,6 +530,8 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
   function forgetMovement() {
     previous = null;
     frames = [];
+    ended = null;
+    using = false;
     box = null;
     boxed = null;
     still = 0;
@@ -535,6 +541,19 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     recent = [];
     part = null;
     change.fill(0);
+  }
+
+  const withTimes = async (shown) => Object.assign(await drawMovement(shown), { at: shown.map((f) => f.at) });
+
+  // Several short movements with pauses between them become one, as long as none of them was sent.
+  function noteMovement(now) {
+    if (using) {
+      used = now;
+      using = still < 2;
+    } else if (still === 2) {
+      const shown = pickMovement(frames.filter((f) => f.at >= used));
+      if (shown) ended = { shown, at: now };
+    }
   }
 
   function watch() {
@@ -562,6 +581,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     if (held && (differ(held.sig, now) > OTHER || Date.now() - held.since >= HOLD)) settle();
     // Turned so slowly that each look seems still, it is another scene all the same.
     if (still > 2 && rest && differ(rest, now) >= SAME) still = 0;
+    noteMovement(frames.at(-1).at);
     if (first || still > 2) return;
 
     tally('candidates for a new side');
@@ -622,7 +642,20 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     // Its `at` holds when each frame was taken.
     async movement() {
       const shown = pickMovement(lately());
-      return shown && Object.assign(await drawMovement(shown), { at: shown.map((f) => f.at) });
+      if (!shown) return null;
+      ended = null;
+      used = Date.now();
+      using = still < 2;
+      return withTimes(shown);
+    },
+    // The movement that has just come to rest with the part in view, for a request without words.
+    // It is given out once, unless that request fails and gives it back. Null when there is none.
+    endedMovement() {
+      const taken = ended;
+      if (!taken || Date.now() - taken.at > JUST || [taken.shown.at(-1).sig, previous].some((sig) => sig && isEmpty(sig))) return null;
+      ended = null;
+      used = taken.at;
+      return { picture: withTimes(taken.shown), giveBack: () => (ended ??= taken) };
     },
     async addPhoto(file) {
       const bitmap = await openPhoto(file);
@@ -683,6 +716,7 @@ export function createCamera(video, { onViews = () => {}, onDark = () => {}, wan
     forget() {
       empty = [];
       frames = [];
+      ended = null;
       held = null;
       coming.clear();
       views.forEach((v) => URL.revokeObjectURL(v.url));

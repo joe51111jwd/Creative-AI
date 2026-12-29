@@ -1,6 +1,6 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
-import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
+import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
 import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
@@ -1087,9 +1087,12 @@ const cutToPart = (pics) => Promise.all(pics.map(async (p) => {
   return cut ? { ...p, ...cut, text: `${p.text} Cut close around the part.` } : p;
 }));
 
-async function pictures(task, said, shots, sides) {
+async function pictures(task, said, shots, sides, movement) {
   const out = [];
   const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
+  // Shown without a word, it goes last and has a place of its own, unless there is hardly room for the part and its model.
+  const moved = room > 3 && (await movement?.picture.catch(() => null));
+  const places = moved ? room - 1 : room;
   const add = (shot, text, side = shot && saidSide(shot)) => {
     if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
     return out.push({ shot, blob: shot.blob, text: side ? `${text} They said this is ${SIDE_NAMES[side].toLowerCase()}.` : text });
@@ -1191,8 +1194,8 @@ async function pictures(task, said, shots, sides) {
       if (add(v, newSide(v, camera.views)) && v === newest && v.close && !goesCut(v)) out.push({ blob: v.close, text: 'A closer cut of that same new side, for small details.' });
     }
     // Another whole side tells more than a closer cut of the camera, unless that cut shows the newest side.
-    if (cut && out.length > room && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
     const known = knownBefore(newest, camera.views);
+    if (cut && out.length + (moved && known ? 1 : 0) > places && !camera.same(main.shot, newest)) out.splice(out.indexOf(cut), 1);
     if (known) add(known.view, known.text);
   }
   for (const p of taken.toReversed()) addTaken(p);
@@ -1210,7 +1213,8 @@ async function pictures(task, said, shots, sides) {
     const left = camera.views.filter((v) => (!v.sent || !camera.live) && !out.some((o) => o.shot && shows(o.shot, v)));
     sidesFirst(left, there).forEach(addSide);
   }
-  const chosen = out.slice(0, room);
+  const chosen = out.slice(0, places);
+  if (moved) chosen.push({ blob: moved, text: UNSAID_MOVEMENT });
   return CUT_TO_PART.includes(task) ? cutToPart(chosen) : chosen;
 }
 
@@ -1329,7 +1333,10 @@ async function ask(task, unprompted = false, beside = false) {
   }
   // Before waiting: what is said meanwhile goes in the next one. A rough sketch has no joints, so a movement waits for the request after it.
   const sent = shots.filter((p) => (p.movement ? task !== 'rough' && !beside && !together : !unprompted));
-  const gather = () => pictures(task, said, beside ? [] : shots, together && sidesTogether(camera.views, report?.box)).catch(() => []);
+  // One shown without a word goes with a look. While they talk it stays for their sentence, or for the look after it.
+  const silent = ['look', 'fill'].includes(task) && !beside && !midPhrase() && !s.talk.some((t) => t.fresh) && !sent.some((p) => p.movement);
+  const movement = silent ? camera.endedMovement() : null;
+  const gather = () => pictures(task, said, beside ? [] : shots, together && sidesTogether(camera.views, report?.box), movement).catch(() => []);
   if (together) auto.together = true;
   let pics = await gather();
   while (pics.some((p) => takenOut.has(current(p.shot)))) pics = await gather(); // taken out while the others were gathered
@@ -1347,6 +1354,7 @@ async function ask(task, unprompted = false, beside = false) {
     ok = mine.ended = true;
   } catch (e) {
     if (gone()) return;
+    movement?.giveBack();
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
     if (aside.includes(mine) && !cannotAsk(e.code)) {
       // The session has moved on without it, so nothing waits for another try.

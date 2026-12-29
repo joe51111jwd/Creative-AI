@@ -66,7 +66,7 @@ Press Start and it **builds as you talk and records at the same time**.
 
 The top of the page shows the version it runs and when that update landed, and says so when a newer one is out.
 
-To update, close the Terminal window it runs in, then `git pull` and start it again.
+To update, `git pull` and reload the page. If the server itself or its libraries changed, it starts again on its own first, after any recording or answer from Claude that is under way (`scripts/update.mjs`).
 
 The published page is a Claude artifact instead: it uses the viewer's own Claude account, needs no key, and never records.
 

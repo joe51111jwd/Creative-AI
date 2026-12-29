@@ -54,7 +54,7 @@ Read this when you come back. Rewrite it fully at the end of every session. Fact
 
 ## Gotchas and landmines
 - Live building is on by default (D-006). It uses the `claude` command signed in on the computer and that plan's usage. Recording alone does not need it.
-- A server that is already running keeps its old code. Close its Terminal window before starting an updated copy.
+- A running server loads its own new code when a page is reloaded, never during a recording or an answer (`talk-cad/scripts/update.mjs`). One started before that existed has to be closed once.
 - A sentence must never wait for the pictures to be worked in. See `overtake` and `land` in `talk-cad/src/app.js`, and `test/live.test.js`.
 - `record.test.js` checks the camera's frame rate, so it can fail when other browsers run at the same time. Run it alone before believing it.
 - Recordings are large and may show a person's face, voice and room. They are ignored by git. Never commit one.

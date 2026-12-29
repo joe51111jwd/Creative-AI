@@ -7,17 +7,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ask } from './ask.mjs';
 import { HOME, record, version } from './record-store.mjs';
+import { WAITING, followCode, keepRunning } from './update.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
 
-export function serve(port = 4747, answer = ask) {
+export function serve(port = 4747, answer = ask, update = null) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     // Only this page may use it: not another website, nor a name pointed at this machine.
     const own = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '');
     const from = req.headers.origin;
     if (!own || (from && from !== `http://${req.headers.host}`)) return res.writeHead(403).end();
+    update?.note(req, res, url);
     if (url.pathname.startsWith('/rec/')) return record(req, res, url);
     // The page asks this when it opens and when a session starts.
     if (url.pathname === '/claude') {
@@ -55,6 +57,16 @@ export function serve(port = 4747, answer = ask) {
     }
     const file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
+    if (update && path.extname(file) === '.html' && await update.due()) {
+      if (!update.busy()) {
+        res.on('close', () => {
+          answer.close?.();
+          update.restart();
+        });
+      }
+      res.writeHead(503, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', Connection: 'close' });
+      return res.end(WAITING);
+    }
     try {
       const data = await readFile(file);
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
@@ -67,12 +79,15 @@ export function serve(port = 4747, answer = ask) {
   return new Promise((ok, no) => server.once('error', no).listen(port, '127.0.0.1', () => ok(server)));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+const started = process.argv[1] === fileURLToPath(import.meta.url) && !process.argv.includes('--check');
+if (started && !process.send) keepRunning(process.argv.slice(2));
+else if (started) {
+  process.on('disconnect', () => process.exit());
   const port = Number(process.env.PORT ?? 4747);
   const address = `http://localhost:${port}`;
   let running = false;
   try {
-    await serve(port);
+    await serve(port, ask, followCode());
   } catch (e) {
     if (e.code !== 'EADDRINUSE') throw e;
     running = await fetch(`${address}/rec/info`).then((r) => r.ok && r.json(), () => false);
@@ -80,8 +95,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.error(`Another program is using port ${port}. Start Talk CAD on another one: PORT=4848 ./start.command`);
       process.exit(1);
     }
-    // It would go on running the code it was started with.
-    if (running.commit !== version.commit) {
+    // One from before it could update itself goes on running the code it was started with.
+    if (!running.updates && running.commit !== version.commit) {
       console.error('An older Talk CAD is still running in another Terminal window. Close that window, then start this again.');
       process.exit(1);
     }

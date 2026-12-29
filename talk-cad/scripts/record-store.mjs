@@ -55,7 +55,7 @@ export async function record(req, res, url) {
   const [, , id, action, ...rest] = url.pathname.split('/').map(decodeURIComponent);
   await mkdir(HOME, { recursive: true });
   try {
-    if (id === 'info') return send(200, { home: HOME, free: await free(), ...version, ...latest() });
+    if (id === 'info') return send(200, { home: HOME, free: await free(), updates: true, ...version, ...latest() });
     if (id === 'list') {
       const ids = (await readdir(HOME)).filter((d) => ID.test(d)).sort().reverse();
       return send(200, await Promise.all(ids.map((d) => readJson(path.join(HOME, d, 'session.json')).then((s) => ({ ...s, id: d })))));

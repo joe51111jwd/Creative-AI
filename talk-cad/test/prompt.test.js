@@ -200,6 +200,36 @@ test('Claude is told to decide first whether a body is a shell, bent sheet or so
   assert.match(prompt.slice(prompt.indexOf('---- NOW')), /every body whether it is a shell, bent sheet or solid, and send it that way at once/);
 });
 
+const roundedText = () => GUIDE.slice(GUIDE.indexOf('For a body that is rounded all over'), GUIDE.indexOf('\nWhen there is a MODEL picture'));
+
+test('Claude is told which step suits a rounded body', () => {
+  const shape = GUIDE.slice(GUIDE.indexOf('\nSHAPE FIRST'), GUIDE.indexOf('\nSIZES'));
+  const rounded = roundedText();
+  assert.ok(rounded && shape.includes(rounded));
+  assert.match(rounded, /egg, bean or pebble is a "sphere" with "size"/);
+  assert.match(rounded, /outline changes along its length is a "loft" with "ruled":false, and "dome":\{"start":"height","end":"height"\} where an end is round/);
+  assert.match(rounded, /handle, stem or spout that bends is a "sweep"/);
+  assert.match(rounded, /Where one round piece runs into another, put "blend" on the second\./);
+  assert.match(rounded, /block with a "round" is right only when its faces are really flat/);
+  assert.ok(rounded.length < 1200, `${rounded.length} characters go with every request`);
+});
+
+test('the rounded example in the prompt builds as one body with a soft joint', async () => {
+  const lines = roundedText().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => l.feature.type), ['sweep', 'sphere']);
+  const kernel = await loadKernel();
+  const build = (features) => {
+    const part = emptyPart();
+    for (const feature of features) assert.equal(applyLine(part, { feature }).kind, 'feature');
+    const out = kernel.build(part);
+    assert.deepEqual(out.problems, []);
+    return out;
+  };
+  const [neck, knob] = lines.map((l) => l.feature);
+  const { blend, ...sharp } = knob;
+  assert.ok(build([neck, knob]).volume > build([neck, sharp]).volume + 1, 'the blend fills the joint');
+});
+
 test('Claude is told to fit inside pieces between the walls that hold them', () => {
   const prompt = buildPrompt({ part: emptyPart() });
   const shape = prompt.slice(prompt.indexOf('\nSHAPE FIRST'), prompt.indexOf('\nSIZES'));

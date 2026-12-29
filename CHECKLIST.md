@@ -140,3 +140,20 @@ Before you say "done", "finished", or "complete", all of these are true:
 
 ### T-010: Split `src/app.js`
 - [ ] C-010a No behavior change, all tests still pass
+
+### T-012: Hollow a body with a rounded corner on the open side
+- [ ] C-012a A failing test first. An extrude along +Y, 36 deep, with the path outline start [-85, 28], to [[-83, 52], [83, 40], [86, 28, 4]] and `hollow: { t: 2, open: ['-Z'] }` stays solid ("a wall of 2 mm does not fit"). With the last corner sharp, or rounded corners only on the closed side, it hollows
+- [ ] C-012b It hollows, with the same wall everywhere, and the corner still ends up rounded
+- [ ] C-012c The same for a curved top (arcs) and for several rounded corners along the open side, which is how Claude draws the top arm of a hand tool
+
+### T-013: Notice when an inside part pokes out
+- [ ] C-013a A failing test: a thin blade inside a hollow arm that is taller than the arm and shows through its top
+- [ ] C-013b The build reports it in plain words, naming both bodies, so the repair request can fix it. Parts meant to stick out, such as a pin through a hole made for it, are not reported
+
+### T-014: Keep the model after every answer
+- [ ] C-014a A failing test: two answers in a row under one request number leave two model files. `src/app.js` names them after the `requests` counter, so the second replaces the first; in one real recording six of them were lost that way
+- [ ] C-014b `SUMMARY.md` and the review page point at the right file for each answer
+
+### T-015: Page tests on a fresh copy
+- [ ] C-015a `playwright` is in `devDependencies` of `talk-cad/package.json`, pinned like the others, and the README says how to get its browser
+- [ ] C-015b `start.command` does not download that browser for someone who only wants to run the app

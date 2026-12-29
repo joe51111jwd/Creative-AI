@@ -26,6 +26,10 @@ Kanban board. The work queue for every agent.
 - T-008 | P1 | unassigned | CHECKLIST.md#t-008 | Talk CAD: fix what the first real recordings show (no milestone yet, needs the brief)
 - T-009 | P2 | unassigned | CHECKLIST.md#t-009 | Talk CAD: thin walls, post heights and forked parts come out wrong (no milestone yet, needs the brief)
 - T-010 | P3 | unassigned | CHECKLIST.md#t-010 | Talk CAD: split `src/app.js`, about 1,050 lines against the 300 line rule (no milestone yet, needs the brief)
+- T-012 | P1 | unassigned | CHECKLIST.md#t-012 | Talk CAD: hollow a body whose outline has a rounded corner on the open side (no milestone yet, needs the brief)
+- T-013 | P2 | unassigned | CHECKLIST.md#t-013 | Talk CAD: notice when a part inside pokes out through the body around it (no milestone yet, needs the brief)
+- T-014 | P3 | unassigned | CHECKLIST.md#t-014 | Talk CAD: a recording keeps the model after every answer, not only the last one per request number (no milestone yet, needs the brief)
+- T-015 | P3 | unassigned | CHECKLIST.md#t-015 | Talk CAD: `npm test` runs the page tests on a fresh copy (no milestone yet, needs the brief)
 - T-005 | P3 | unassigned | CHECKLIST.md#t-005 | Example backlog card, delete when real cards exist (M2)
 
 ## Next

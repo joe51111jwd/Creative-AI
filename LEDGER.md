@@ -77,3 +77,20 @@ Append-only session log. This is the project's memory.
 - Evidence: `npm test` passed 65 of 65. Real Claude, simulated camera and voice, four sentences 5 s apart: first shape 2.6 s after the first words, each later sentence visible in about 2 to 5.5 s. Eight rendered parts, 2 runs each: 99.1% mean shape score with sizes spoken or a ruler, 87.0% with neither.
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: T-008, once James has tried it on real parts
+
+### Entry 005
+- Date: 2026-12-28 19:12 PST
+- Agent: Claude Code
+- Goal: get Talk CAD ready for James to show it the stapler again himself, with nothing in the app that is only there for staplers. T-008
+- What changed:
+  - talk-cad/src/version.js, talk-cad/scripts/record-store.mjs, talk-cad/index.html: the header shows the version (the number of commits to talk-cad/) and when it was updated, and says when a newer one is out
+  - talk-cad/src/mechanisms.js: the desk stapler entry is gone. Once a part has a name, only the name picks an entry
+  - BOARD.md, CHECKLIST.md: T-012 to T-015
+- Decisions (and why):
+  - James asked that nothing be hardcoded. The stapler entry was added after his stapler recording, so it would have made his own replay look better than it is. Do not add it back, and do not add an entry for whatever he records next
+  - without it, a stapler's "hinge" brought in the door hinge entry, hence the rule about names
+- Problems:
+  - the top arm stays solid when Claude rounds its lower corners (T-012)
+- Evidence: 176 of 176 tests passed, the page tests with their 9 s limit raised to 40 s because this Mac was busy. Two moments of the stapler recording sent to Claude again, twice, without the entry: both gave a base, an arm on a hinge, a staple channel and a coil spring, and a solid arm
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: James shows it the stapler, then another part

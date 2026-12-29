@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applySent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent } from '../src/linkage.js';
+import { applySent, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent } from '../src/linkage.js';
+import { emptyPart } from '../src/model.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
 const slide = (group, dir, more) => ({ id: group, group, type: 'slide', dir, min: -500, max: 500, ...more });
@@ -296,6 +297,38 @@ test('a_new_tie_brings_the_pieces_together_with_the_crank_where_it_stands', () =
     assert.equal(one.joints[0].now, 60);
     assert.ok(wristGap(one) < 0.01);
   }
+});
+
+// As answered(), for a design that nobody asked to see open.
+function answeredClosed(part, places, { before, kept } = {}) {
+  const sent = new Map();
+  for (const [id, now] of Object.entries(places)) applySent(part, { joint: { ...part.joints.find((j) => j.id === id), now } }, sent);
+  closeSent(part, sent, before);
+  settleSent(part, sent, kept);
+  return Object.fromEntries(part.joints.map((j) => [j.id, j.now]));
+}
+const hinged = (more) => ({ ...emptyPart(), joints: [{ id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 20, 20], min: 0, max: 110, now: 0, ...more }] });
+
+test('a_design_that_nobody_asked_to_see_open_ends_closed', () => {
+  assert.equal(answeredClosed(hinged(), { lid_hinge: 45 }).lid_hinge, 0);
+  assert.equal(answeredClosed(hinged({ min: 10 }), { lid_hinge: 45 }).lid_hinge, 10, 'the end nearest to 0');
+  assert.equal(answeredClosed(hinged({ min: -90, max: -5 }), { lid_hinge: -45 }).lid_hinge, -5);
+});
+
+test('closing_a_design_leaves_what_stood_there_before_or_was_moved_by_hand', () => {
+  assert.equal(answeredClosed(hinged({ now: 45 }), { lid_hinge: 45 }, { before: hinged({ now: 45 }).joints }).lid_hinge, 45);
+  assert.equal(answeredClosed(hinged(), { lid_hinge: 45 }, { kept: new Set(['lid_hinge']) }).lid_hinge, 45);
+});
+
+test('tied_pieces_of_a_design_still_meet_once_it_is_closed', () => {
+  const part = partSaid('engine');
+  const values = answeredClosed(part, { crank_turn: 60, piston_slide: 9, rod_swing: 80 });
+  for (const id of ['crank_turn', 'piston_slide', 'rod_swing']) near(values[id], 0);
+  assert.ok(wristGap(part) < 0.01);
+  const held = partSaid('engine');
+  held.joints.find((j) => j.id === 'crank_turn').min = 20;
+  near(answeredClosed(held, { crank_turn: 60 }).crank_turn, 20);
+  assert.ok(wristGap(held) < 0.01);
 });
 
 test('an_answer_that_asks_too_much_stops_at_the_last_place_within_reach', () => {

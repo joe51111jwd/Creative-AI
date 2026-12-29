@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isPlural, isStandIn, jointsNamed, jointsOpened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -25,7 +25,7 @@ import { driversOf, roundOf, valuesAt } from './motion.js';
 import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, centerAsked, fitAsked, insideAsked, movementWords, overAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
-import { applySent, arrived, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
+import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
 import { TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
@@ -2857,6 +2857,7 @@ async function repair(mine) {
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
   mine.turned.clear(); // it is sent the part as they left it
+  mine.stood = clone(s.part.joints ?? []);
   mine.limited.clear();
   mine.flipped.clear();
   mine.removed.clear();
@@ -3236,12 +3237,16 @@ function take(given, mine) {
   draw();
 }
 
+// The first full version of a design is shown and saved closed, unless their words ask for another pose.
+const standsClosed = (mine) => mine.task === 'fill' && s.invented && !mine.given?.some((p) => p.shot) && !s.talk.some((t) => t.who === 'person' && asksToSeeOpen(t.text));
+
 // Moves the joints that an answer turned, once it is all in, with everything tied to them.
 function settleJoints(mine) {
   if (!going(mine) || mine.stopped) return;
   if (mine === turn && mine.now) takeLate([], mine, true);
   if (!(mine.before || mine.sent.size)) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
+  if (standsClosed(mine)) closeSent(s.part, mine.sent, mine.stood ?? mine.part.joints);
   const moved = settleSent(s.part, mine.sent, mine.turned);
   mine.sent.clear();
   if (!moved) return;

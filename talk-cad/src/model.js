@@ -4199,6 +4199,68 @@ function movedFar(joints, far, up, ends) {
   return { places: joints.map((j) => within(j, j.now + ((up ? 1 : -1) * (j.max - j.min)) / 5)) };
 }
 
+// Any word for open, raised or pulled out, or an angle, may ask for a pose, so it counts as one unless it clearly says something else.
+// What is clear is taken out first: a denial, how the thing works ("it can open to 90 degrees") and its shape ("an open top").
+// What can be read both ways, as "an open box with a lid", is left in: then Claude's reading of it stands.
+const re = (said) => new RegExp(said, 'gi');
+const CLAUSE = '[^,.;:!?]';
+const NUMBER_WORD = '(?:a|and|hundred|(?:twen|thir|four?|fif|six|seven|eigh|nine)(?:ty|teen)|ten|eleven|twelve|one|two|three|four|five|six|seven|eight|nine)';
+const DEGREES = `(?:\\d[\\d.]*|${NUMBER_WORD}(?:[ -]${NUMBER_WORD})*)[ -]?(?:°|deg(?:rees?)?\\b)`;
+const SHOWN = '(?:show(?:s|n|ed|ing)?|see|seen|display(?:ed)?|drawn?|pos(?:e|ed|ing)|render(?:ed)?|view(?:ed)?|pictured?|looks?)';
+const POSE_MOVE = '(?:open|swing|slide|tilt|turn|rotate|fold|unfold|flip|lift|raise|lower|pull|push|pop|spring|snap|go|come|move|hinge|pivot|extend|lean|recline|spin|bend|adjust|close|shut|drop|stop)';
+const MOVED = '(?:open(?:ed)?|swung|slid|tilted|turned|rotated|folded|unfolded|flipped|lifted|raised|pulled|pushed|popped|moved|extended|bent|adjusted|set|held|kept|left|locked)';
+// How far and which way, after a word for moving: "open to about 90 degrees", "slide the drawer out".
+const POSE_WAY = `(?: (?:it|them|(?:the|its) \\w+|open|up|out|back|down|over|away|forwards?|sideways|(?:out|in)wards?|all the way|fully|wide|half ?way|(?:and|or) ${DEGREES}|about|around|roughly|at (?:least|most)|only|to|by|at|through|from|past|between|${DEGREES}|\\d[\\d.]*))*`;
+const SIDE = '(?:top|bottom|front|back|rear|side|end|face)s?';
+const FORM = '(?:hole|bore|slot|cut|cut-?out|rib|wall|edge|corner|chamfer|bevel|groove|notche?|channel|pocket|thread|countersink|gusset|bend|elbow|taper|slope|surface|rim|lip|border|ridge|bump|dot|letter|lettering|text|logo|pattern)s?';
+const WISH = '(?:you|me|want|like|love|need|prefer|sure|remember)';
+
+const NOT = "\\b(?:(?<!why )not|never|(?:do|does|is|are|should|must|wo|ca)n['’]?t|without)\\b(?! (?:fully|completely|entirely|quite|all the way|too|just|only)\\b)";
+const DENIED = re(`${NOT} (?:${SHOWN}|leave|have|keep|make|put|want|need)\\b(?:(?!\\b(?:but|and)\\b)${CLAUSE})*|${NOT}(?:(?!\\b(?:but|and|with|just|only|${SHOWN})\\b)${CLAUSE})*`);
+
+const NO_POSE = [
+  // How it works.
+  `(?<!\\b${SHOWN}\\b${CLAUSE}*)\\b(?:when|whenever|(?<!as )if|while|once|until|unless|after|before)\\b(?! (?:that|this)\\b)(?:(?!\\b(?:${SHOWN}|with|please|leave|make)\\b)${CLAUSE})*`,
+  `\\b(?:can|could|may|might) (?:\\w+ )?be (?:\\w+ )?${MOVED}\\b${POSE_WAY}`,
+  `(?<!\\b(?:you|we) )\\b(?:could|should|must|may|might) (?:(?:also|only|then|just|still|\\w+ly) )?${POSE_MOVE}\\b${POSE_WAY}`,
+  `(?:\\b(?:can|will|would|does|do|that|which)|(?<!\\b${WISH} )\\bto) (?:(?:also|only|then|just|still|\\w+ly) )?${POSE_MOVE}\\b${POSE_WAY}`,
+  `(?<!\\b(?:with|show|see|leave|have|keep|put|draw) (?:the|its|all|both) )\\b${POSE_MOVE}e?s\\b${POSE_WAY}`,
+  `\\b(?:lets?|letting|allows?|allowing) (?!(?:me|us)\\b)(?:(?!(?:be|stand|stay)\\b)\\w+ ){1,3}?(?:to )?${POSE_MOVE}\\b${POSE_WAY}`,
+  `(?:\\b(?:stays|holds|keeps|props)|(?<!\\b${WISH} )\\bto (?:hold|keep|prop)|\\bfor (?:holding|keeping|propping))\\b(?: (?!(?:and|with|but)\\b)[\\w-]+){0,5}? (?:open|up|${DEGREES}|an angle)(?!\\w)${POSE_WAY}`,
+  '\\bopen (?:and|or) (?:close|shut)\\b',
+  `\\bopened (?:from|using|via|by(?! (?:about |around )?${DEGREES}| \\d))\\b`,
+  `\\b(?:up to|(?:from|between) \\S+ (?:to|and)|adjustable (?:to|by)|through) ${DEGREES}`,
+  `${DEGREES} (?:max(?:imum)?|at most|of (?:travel|movement|motion|rotation|swing|freedom)|celsius|fahrenheit|[cf])\\b`,
+  // Its shape.
+  `\\bopen[ -](?:${SIDE}(?! (?:doors?|drawers?|lids?|flaps?|covers?|panels?|hatch(?:es)?)\\b)|(?:topp|bottom|front|back|sid|end|fac)ed|frames?|shelf|shelves|shelving|mesh|grid|lattice|structure|design|spanner|wrench)\\b`,
+  `(?<!\\b${SHOWN}\\b${CLAUSE}*)(?<!\\b(?:at|on|in) (?:the|its) )\\b${SIDE}(?: (?:is|are|left|kept|wide|fully|completely))* open\\b`,
+  `\\bopen (?:at|on|to|from|towards?) (?:(?:the|its|one|both|two|all|either|each) )?${SIDE}\\b`,
+  `\\b${FORM}(?: (?:in|on|through|into|along) (?:the|its|each|an?) \\w+)?(?: (?!(?:and|with|the|its|opened|open|standing|${SHOWN})\\b)[\\w-]+){0,3}? (?:${DEGREES}|an angle\\b)`,
+  `(?:${DEGREES}|\\b(?:raised|lifted|extended|tilted|turned))[ -](?:\\w+ )?${FORM}\\b`,
+  `\\b${FORM} (?:is |are )?(?:raised|extended|tilted)\\b`,
+  '\\ban? \\S+[ -]degree (?!(?:angle|tilt|lean|open|opening|pose|position)\\b)\\w+',
+].map(re);
+
+const POSE = new RegExp([
+  '\\b(?:open(?:ed)?|ajar|unfolded|extended|raised|lifted|tilted|swung|turned|rotated|at an angle)\\b',
+  '\\b(?:pulled|pushed|slid|folded|flipped|popped|drawn|propped) (?:all the way |half ?way |partly |slightly |fully )?(?:out|up|back|down|forwards?)\\b',
+  '\\b(?:half(?: ?way)?|part(?:ly| ?way)|slightly|fully|all the way) (?:out|up)\\b(?! of\\b)',
+  `\\b(?:with|have|leave|put|${SHOWN}) (?:the|its|both|all)(?: \\w+){1,2} (?:up|out)(?=$|[,.;:!?]| (?:and|so|please|by|\\d))`,
+  '(?:^|[,.;:!?] ?|\\b(?:and|then|now|so|please|you|to) )(?:pull|slide|lift|raise|tilt|swing|flip|fold|unfold|turn|rotate|extend) (?:it|them|both|everything|the|its)\\b',
+  '°|\\bdeg(?:rees?)?\\b|\\d(?:deg|degrees?)\\b',
+].join('|'), 'i');
+
+/** Whether words may ask to see a piece open or at an angle, as a design is otherwise shown closed. */
+export function asksToSeeOpen(text) {
+  let asksNotClosed = false;
+  let said = text.trim().replace(/\s+/g, ' ').replace(DENIED, (denied) => {
+    asksNotClosed ||= /\b(?:closed?|shut)\b/i.test(denied);
+    return ',';
+  });
+  for (const other of NO_POSE) said = said.replace(other, ',');
+  return asksNotClosed || POSE.test(said);
+}
+
 const OTHER_WAYS = [
   { said: /^(?<way>open|close|shut)(?: up)? (?<piece>(?:the|both|everything) .+|both|everything)$/ },
   { said: /^(?:lift|raise)(?: up)? (?<piece>the .+)$/, way: 'open', hinge: true, lifts: true },

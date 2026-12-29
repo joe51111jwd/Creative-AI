@@ -360,6 +360,15 @@ export function applySent(part, line, sent) {
   return { ...res, moves: Boolean(held) && within(own, to) !== own.now };
 }
 
+// For a design that nobody asked to see open: makes 0 the place of the joints that an answer set to another one than in
+// `before`, the joints it was given. settleSent() then takes them there, or to the end of their way that is nearest.
+export function closeSent(part, sent, before = []) {
+  for (const [id, to] of sent) {
+    const place = to ?? part.joints?.find((j) => j.id === id)?.now;
+    if (place !== before.find((j) => j.id === id)?.now) sent.set(id, 0);
+  }
+}
+
 // Once an answer is in: moves the joints in `sent` to their places and everything tied to them along, as far as the pieces
 // can go. Joints in `kept` were moved by hand since, and win. Pieces that the answer left apart, such as by a new tie, are
 // brought together from where every joint stands at 0. Changes the part, and gives whether any joint moved.

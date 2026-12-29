@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aboutOne, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, jointsNamed, jointsOpened, jointStop, keepOwn, lastGone, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, piecesBrought, piecesListed, placedJoints, plainWords, printAsked, putBackIn, quickEdit, pointsOnly, quickEdits, readSizes, rejectsLast, removalNamed, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -6166,4 +6166,37 @@ test('a short "is" after a name is read as "is" before a size, and stays a posse
 
   const twoWalls = withParams({ side: size('Side wall thickness', 2), back: size('Back wall thickness', 2) });
   for (const said of both("the wall's 3 mm")) assert.equal(read(said, twoWalls), null, 'which wall?');
+});
+
+test('a word for open or an angle keeps the pose of a design, unless it clearly says something else', () => {
+  for (const text of [
+    'show it open', 'Show it half open.', 'a box with a lid, show it half open please', 'half open', 'A case with the lid open',
+    'a cabinet with its drawer pulled out 20 mm', 'I want to see it opened up', 'leave the door ajar', 'show the arm at an angle',
+    'draw it with the lid at 45 degrees', 'a hinge standing at forty five degrees', 'Open it.', 'a tin with a lid, and open the lid',
+    'I want the lid to be open', 'the flap should be open', 'show it in the open position', 'a folding knife, show it unfolded',
+    'A box with a hinged lid. I want the lid at 45 degrees.', 'put the lid at 45 degrees', 'set the lid to 45 degrees', 'have the lid at 30 degrees',
+    'I want the lid at an angle', 'A laptop opened to 120 degrees', 'make it open at 45 degrees', 'A box with a hinged lid, and the lid is open',
+    'A box with a hinged lid, lid open', 'can you show it to me open', 'keep the arm at ninety degrees', 'a case, its doors are open', 'a cabinet, drawer pulled out',
+    'show me an open treasure chest', 'make an open laptop', 'make me a laptop that is open', 'a treasure chest that is open', 'a laptop, open',
+    'make a laptop and make it open', 'I want to see inside, so open the lid', 'a laptop opened 90 degrees', 'a laptop open at 100 degrees',
+    'the lid should be at 45 degrees', 'the lid is at 45 degrees', 'with the lid tilted 30 degrees', 'with the lid raised', 'with the lid at a 45 degree angle',
+    'a toolbox with the lid up', 'pull the drawer out', 'can you open the lid', 'I want you to open the lid', 'show how it looks when it is open',
+    'a lid that can open to 90 degrees, shown at 30°', 'a lid that opens and is open now', 'a box with an open top and the drawer pulled out',
+    "don't show it closed", 'not closed but open', 'not fully open', 'a box with thick walls open at 45 degrees', 'a cabinet with an open front door',
+    // These can mean either, so what Claude made of them stands.
+    'an open box with a lid', 'a phone stand at 60 degrees', 'the doors open to 90 degrees',
+  ]) assert.equal(asksToSeeOpen(text), true, text);
+  for (const text of [
+    'a box with a hinged lid', 'a lid that opens', 'the lid can open to 90 degrees', 'I want the lid to open 110 degrees',
+    'a box with an open top', 'leave the top open', 'a tray with the front left open', 'a cover that swings open', 'a clip with a latch that stays open',
+    'the drawer slides out 80 mm', "don't show it open", 'do not leave the lid open', 'show it closed, not half open', 'show me how it opens',
+    'a bracket with a hole at 45 degrees', 'keep it closed', 'a bottle opener', 'a crate with both ends open',
+    'the lid should open to 90 degrees', 'it can be opened to 120 degrees', 'when the lid is open, the tray slides out',
+    'a box, the top is open', 'a crate, one side open', 'a jar that is easy to open', 'a wedge to keep the door at 10 degrees', 'make a hole at 45 degrees',
+    'put the holes at 45 degrees', 'I want the lid to go to 110 degrees', 'the lid is not open', 'a tray, open at the top', 'let the lid open',
+    'a lid that opens 90 degrees', 'doors that open and close', 'a hinge that turns from 0 to 110 degrees', 'the arm rotates through ninety degrees',
+    'you can open it to 90 degrees', 'do not show it with the lid open', "the lid shouldn't be open", 'a box with a 45 degree chamfer', 'a 90 degree bracket',
+    'a lid with raised letters', 'a hinge with 110 degrees of travel', 'an open-ended spanner', 'a prop to hold the lid open', 'a cabinet with two doors',
+    'a box 80 mm wide with a sliding drawer and a cut-out in the front', 'holes in the lid at 30 degrees', 'the lid can stop at 90 or 110 degrees', 'a lid that opens to 90 or 110 degrees',
+  ]) assert.equal(asksToSeeOpen(text), false, text);
 });

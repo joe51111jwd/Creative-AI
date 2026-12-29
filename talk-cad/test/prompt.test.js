@@ -763,6 +763,18 @@ test('the guide for words alone leaves out what is about photos and rulers, and 
   assert.doesNotMatch(words, /undefined|\n\n\n/);
 });
 
+test('a design stands closed in the example, and a real part as it is held', () => {
+  const places = (guide) => [...guide.matchAll(/"now":(\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(places(WORDS_MOVING).length > 1);
+  assert.ok(places(WORDS_MOVING).every((now) => now === 0));
+  assert.doesNotMatch(WORDS_MOVING, /half open/);
+  assert.match(WORDS_MOVING, /Leave "now" at 0 for every joint, unless they ask to see it open or at an angle\./);
+  assert.match(MOVING, /hinged along its back edge, shown half open:\n/);
+  assert.match(MOVING, /"max":110,"now":45\}\}\n/);
+  assert.match(MOVING, /show the part as turned\. When a report says/);
+  assert.doesNotMatch(MOVING, /Leave "now" at 0/);
+});
+
 test('a check of something made from words alone looks at screws and small gaps, and adds nothing for looks', () => {
   const now = buildPrompt({ part: emptyPart(), task: 'check', real: false }).split('---- NOW ----')[1];
   assert.match(now, /screws fit their holes and can be reached/);

@@ -94,6 +94,7 @@ let stopped = null; // what stopped the pieces where they stand, and the joints 
 let refused = null; // the step their own change broke, and the sentence that says so
 let claude = null;
 let blocked = ''; // why Claude cannot be asked at all: it stays on screen until a request succeeds
+let serverGone = false; // whether that is because the server on this computer has stopped
 let nextTry = 0; // when it may be asked again while blocked
 let pause = 0; // from one try to the next while blocked
 let tryTimer = 0;
@@ -1128,7 +1129,10 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
   });
   const full = await claude.ask({
     prompt, images: blobs, effort, model, signal: mine.stop.signal,
-    onModel: (which) => (answeredBy = which ?? model),
+    onModel(which) {
+      answeredBy = which ?? model;
+      if (serverGone) unblock(); // it is back
+    },
     onText(t) {
       first ??= performance.now() - began;
       lineIn.push(t);
@@ -1151,7 +1155,7 @@ async function ask(task, unprompted = false, beside = false) {
   if (building && !claude) await connecting;
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
   if (!beside && turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
-  if (building && blocked && Date.now() < nextTry) return tryLater(task);
+  if (building && blocked && Date.now() < nextTry && !(serverGone && task === 'talk')) return tryLater(task);
   if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside(task === 'look' && !owed ? aside.filter((mine) => !isCheck(mine)) : aside);
   dropJudge();
@@ -1222,6 +1226,7 @@ async function ask(task, unprompted = false, beside = false) {
     }
     if (mine === turn) notCompared(mine);
     failedTask = wanted;
+    if (serverGone && e.code !== 'not_running') unblock();
     if (!block(e)) {
       // Showing a side or saying it once is enough, as both hands may be on the part.
       const words = wanted === 'talk' && said.length > 0;
@@ -1317,12 +1322,13 @@ function keepModel(mine, part) {
   viewer.sheet(hasInside(part)).then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
 }
 
-// Signed out, not installed, or the plan is used up: every request would fail, so what they say waits.
+// Signed out, not installed, the server gone, or the plan is used up: every request would fail, so what they say waits.
 function block(e) {
   if (!cannotAsk(e.code) && !usedUp(e)) return false;
   clearTimeout(againTimer);
   againTimer = 0;
-  pause = usedUp(e) ? USED_UP : SIGNED_OUT;
+  serverGone = e.code === 'not_running';
+  pause = usedUp(e) ? USED_UP : serverGone ? AGAIN[Math.min(misses++, AGAIN.length - 1)] : SIGNED_OUT;
   blocked = errorCopy(e);
   problem(blocked);
   return true;
@@ -1330,6 +1336,7 @@ function block(e) {
 function unblock() {
   clearTimeout(tryTimer);
   blocked = '';
+  serverGone = false;
   nextTry = 0;
   problem('');
 }
@@ -1860,6 +1867,10 @@ function stopTurn() {
   unmended = nothingLeft();
   clearTimeout(timer);
   clearTimeout(tryTimer);
+  if (serverGone) {
+    unblock(); // the next request finds out again
+    failedTask = null;
+  }
   stopAgain();
   misses = 0;
   clearTimeout(auto.timer);
@@ -1974,8 +1985,9 @@ function sayWorking(cause) {
 }
 
 function problem(text, retry = false) {
-  if (text) trace('shown', { where: 'problem', text }, why);
-  const shown = [blocked, text && text !== blocked ? text : trouble].filter(Boolean).join(' ');
+  const lasting = serverGone && recorder?.on ? '' : blocked; // the recorder has its own sentence for that
+  if (text && (text !== blocked || lasting)) trace('shown', { where: 'problem', text }, why);
+  const shown = [lasting, text && text !== blocked ? text : trouble].filter(Boolean).join(' ');
   const line = $('problem').firstElementChild;
   $('problem').hidden = !shown;
   if (line.textContent !== shown) line.textContent = shown; // or it is read aloud again at every sentence

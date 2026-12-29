@@ -54,48 +54,6 @@ test('a step that never finishes without its blend either is left out', async ()
   }
 });
 
-test('a movement is built once it rests, and at once when it ends or something else changes', async (t) => {
-  const sent = [];
-  globalThis.Worker = class {
-    constructor() {
-      setTimeout(() => this.onmessage({ data: { type: 'ready' } }));
-    }
-    postMessage({ id, type, part }) {
-      if (type === 'build') sent.push(part.name);
-      setTimeout(() => this.onmessage({ data: { type: 'reply', id, out: { problems: [] } } }));
-    }
-  };
-  const engine = createEngine({ onBuilt() {}, onChecked() {}, onStatus() {} });
-  const build = (name, rest) => engine.build({ name, params: {}, features: [], notes: [] }, [], null, true, null, rest);
-  for (const name of ['a', 'b', 'c']) build(name, 40);
-  assert.ok(engine.busy());
-  assert.deepEqual(sent, []);
-  await engine.settled();
-  assert.deepEqual(sent, ['c']);
-  const long = 60000; // the test would run out of time if this were waited for
-  const waits = new Set();
-  const { setTimeout: begin, clearTimeout: end } = globalThis;
-  t.after(() => Object.assign(globalThis, { setTimeout: begin, clearTimeout: end }));
-  globalThis.setTimeout = (run, ms, ...more) => {
-    const clock = begin(run, ms, ...more);
-    if (ms > long / 2 && ms <= long) waits.add(clock);
-    return clock;
-  };
-  globalThis.clearTimeout = (clock) => {
-    waits.delete(clock);
-    end(clock);
-  };
-  build('d', long);
-  engine.hurry();
-  await engine.settled();
-  build('e', long);
-  build('f');
-  await engine.settled();
-  assert.deepEqual(sent, ['c', 'd', 'f']);
-  // One that still runs keeps the tests of every change open for the whole minute.
-  assert.equal(waits.size, 0, 'no wait goes on once it is called off');
-});
-
 test('a linkage that cannot go its whole way is in the report', async () => {
   const gear = (group, max) => ({ id: `${group}_turn`, group, axis: '+Z', at: [0, 0, 0], min: 0, max, now: 0 });
   const { problems } = await build([ball], () => false, { joints: [gear('small', 360), gear('big', 90)], ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: 0.5 }] });

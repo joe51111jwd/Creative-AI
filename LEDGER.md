@@ -1306,3 +1306,31 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: pictures, captions, answers, models and `tried.patch` are in `/tmp/t009h2`, which macOS clears after a while. `moving-pebble-case`, once with the option: none of its 7 requests had the new words, so nothing changed there. Shape 41.7, lid moved the right way (100).
 - Brief conflicts or change requests: none
 - Next step: for the owner to decide whether the pockets being there counts for more than 2.3 points. If so, run it again with more runs before building a detector
+
+### Entry 043
+- Date: 2026-12-29 12:16 PST
+- Agent: Claude Code
+- Goal: a dragged piece or slider follows the hand on every frame, T-045d (C-045c, C-045d, card #1241)
+- What changed:
+  - `talk-cad/src/app.js`: `turnJoint()` only works out the place and shows it, at once for the first move in a frame and at most once per frame (`followHand()`). `settleTurn()` builds, draws and saves once, 150 ms after the last move or when the hand lets go
+  - `talk-cad/src/engine.js`: the wait for a movement to rest (`rest`, `hurry()`) is gone, as the page waits by itself now. Its test in `test/engine.test.js` went with it
+  - `talk-cad/test/drag.test.js`: new. `test/undo.test.js` expects one save per movement instead of one per step, `test/tied.test.js` waits a frame
+- Measured in the page, 60 moves of the wheel slider, one per frame, on the press of `test/smooth.test.js` with 25 blocks added: 50 steps, 5 joints, 2 ties. The browser's clock counts in steps of 0.1 ms
+
+  | ms per movement, before | middle | 95 % | longest |
+  | --- | --- | --- | --- |
+  | `poseJoints()` | 0.1 | 0.2 | 1.2 |
+  | `engine.build()` | 0.1 | 0.2 | 0.2 |
+  | `draw()` | 0.6 | 0.8 | 0.8 |
+  | `save()` | 0.2 | 0.3 | 0.6 |
+  | the whole movement, before | 1.1 | 1.5 | 3.1 |
+  | **the whole movement, after** | **0.4** | **0.6** | **2.2** |
+
+  Once at rest, `settleTurn()` took 1.3 ms.
+- What it shows: the four calls were never slow enough to miss a frame here (16.7 ms), so they alone do not explain "it then updates after I stop moving it". The sizes in the view do: they come from the engine, so they still change only at rest. That is C-045e
+- Decisions (and why):
+  - whatever takes the part as it is calls `settleTurn()` first: undo, redo, an edit, words, a line of an answer, a request, a new part, Stop, a file, and the page being hidden or closed
+  - the first move in a frame shows at once and does not wait for the next frame, or the piece would be one frame behind the hand
+- Problems: during a long drag without a rest nothing is saved, so a crash of the browser in the middle loses that one movement
+- Brief conflicts or change requests: none
+- Next step: C-045e, the sizes in the view during a drag

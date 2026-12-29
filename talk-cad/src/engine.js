@@ -17,7 +17,6 @@ const join = (old, job) => ({
   still: old.still && job.still,
   theirs: old.theirs === false ? false : job.theirs ?? old.theirs,
   done: [...old.done, ...job.done],
-  at: old.at && job.at, // what cannot wait takes the rest along
 });
 
 // A step together with the sizes it uses.
@@ -110,18 +109,6 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   let showing = null; // the part that shows, until a newer one is asked for
   const costly = {}; // for each kind of look, the steps and sizes on which it cost a worker: it is not tried on them again
 
-  let wake = () => {}; // ends the wait for a movement to rest
-  async function rested() {
-    while (next.at > performance.now()) {
-      let clock;
-      await new Promise((ok) => {
-        wake = ok;
-        clock = setTimeout(ok, next.at - performance.now());
-      });
-      clearTimeout(clock);
-    }
-  }
-
   const start = () => (builder = startWorker(onStatus, start));
 
   // Files are made in a worker of their own, so the model keeps moving meanwhile.
@@ -193,7 +180,6 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
   async function run() {
     let again = false;
     while (next) {
-      if (next.at) await rested();
       const job = (current = next);
       next = null;
       let retried = false;
@@ -232,19 +218,12 @@ export function createEngine({ onBuilt, onChecked, onStatus, limit = 30000, expo
     // `ghosts` are the steps to light up. `still` is for changes that must not move
     // the person's view. `theirs` says in words what the person changed; it is null when
     // nothing changed and false for any other change, which a merged build then counts as.
-    // `rest` is how many ms to wait for a newer one first, which then waits anew.
     // Resolves once nothing is left to build.
-    build(part, ghosts = [], cause = null, still = false, theirs = false, rest = 0) {
-      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [], at: rest && performance.now() + rest };
+    build(part, ghosts = [], cause = null, still = false, theirs = false) {
+      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [] };
       next = next ? join(next, job) : job;
-      wake();
       checking = touching = showing = null;
       return (running ??= run());
-    },
-    // The movement is over, so its build waits no longer.
-    hurry() {
-      if (next) next.at = 0;
-      wake();
     },
     settled: () => running ?? Promise.resolve(),
     busy: () => Boolean(running),

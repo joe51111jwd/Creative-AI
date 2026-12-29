@@ -219,15 +219,16 @@ let spoken = []; // what was read aloud lately: its words, and until when the mi
 // ---------- pieces ----------
 
 let built = null; // the part as the view last got it from the engine
-const REST = 150; // ms without a step after which a movement rests
+const REST = 150; // ms without a step after which the hand rests
 const TO_START = 400; // ms in which the pieces glide to where a round begins
 let round = null; // one full round of how the model on show works, or null when nothing of it moves
 let roundOfWhat = ''; // all that decides how that goes
 let grabbed = null; // the undo step from a grab that stopped the playing, which the first move after it shares
+let moving = null; // while a joint is moved by hand: its `id`, the `angle` that does not show yet or null, the frame that will show it, and the clock that runs out when the hand rests
 let player = null; // while a round plays: that round, the groups it is of when not everything plays, where the joints stand on screen, and how far along it is. The part stays as it is.
 let pace = 1; // how fast it plays, kept until the page is loaded again
 
-const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: () => engine.hurry(), onLift: () => drawLooks(), onPick: pickStep });
+const viewer = createViewer({ canvas: $('view'), ruler: $('rule'), labels: $('dims'), onGrab: takeOver, onTurn: turnJoint, onRest: settleTurn, onLift: () => drawLooks(), onPick: pickStep });
 
 const engine = createEngine({
   limit: store.get(`${STORE}-build-limit`) ?? undefined, // only the tests set one
@@ -374,7 +375,7 @@ const panel = createPanel({
   onGrab: takeOver,
   onTurn: turnJoint,
   onStop: (id) => stopThere([id]),
-  onRest: () => engine.hurry(),
+  onRest: settleTurn,
 });
 
 // ---------- the part ----------
@@ -442,11 +443,41 @@ function turnJoint(id, angle, first) {
     first = true;
   }
   edits++;
-  if (first && !(grabbed && grabbed === past.at(-1))) remember(clone(s.part));
+  if (first) settleTurn(); // the move before it belongs to the undo step before
+  if (first && !(grabbed && grabbed === past.at(-1))) {
+    remember(clone(s.part));
+    drawUndo();
+    $('redo').disabled = true;
+  }
   grabbed = null;
+  clearTimeout(moving?.clock);
+  moving = { id, angle, frame: moving?.frame ?? null, clock: setTimeout(settleTurn, REST) };
+  if (moving.frame === null) followHand();
+}
+
+// Shows the pieces, the sliders and their numbers where the hand has them by now, and leaves all else to settleTurn().
+// Any more moves within the same frame wait for the next one.
+function followHand() {
+  cancelAnimationFrame(moving.frame);
+  const { id, angle } = moving;
+  Object.assign(moving, { angle: null, frame: null });
+  if (angle === null || !s.part.joints?.some((j) => j.id === id)) return;
+  moving.frame = requestAnimationFrame(followHand);
   standAt(moveTied(s.part, id, angle), [id]);
   poseJoints();
-  engine.build(s.part, [], why, true, null, REST);
+  panel.pose(Object.fromEntries(s.part.joints.map((j) => [j.id, j.now])));
+  drawStopped();
+}
+
+// Finishes a move by hand: the engine, the rest of the page and the store get it once, when the hand rests or lets go.
+// Whatever takes the part as it is, or puts another in its place, calls this first.
+function settleTurn() {
+  if (!moving) return;
+  followHand();
+  cancelAnimationFrame(moving.frame);
+  clearTimeout(moving.clock);
+  moving = null;
+  engine.build(s.part, [], why, true, null);
   draw();
   save();
 }
@@ -714,6 +745,7 @@ const removedNote = (text) => `I removed your note "${text}" because it is wrong
 
 const SIZED = 'with that size';
 function edit(change, ghosts = [], theirs = 'after that change') {
+  settleTurn();
   loose = [];
   edits++;
   remember(clone(s.part));
@@ -1048,6 +1080,7 @@ const changeSaid = (left, again) => (left.partEnds ? null : takenBackSaid(left, 
 
 // Words without an answer yet, or a check or look they asked for, count as the first step. Infinity is everything, back to the start of this part.
 function undo(steps = 1) {
+  settleTurn();
   const cancelled = cancel() ? 1 : 0;
   const done = cancelled + step(past, future, tookBack, steps === Infinity ? changesHere(past) : steps - cancelled);
   const changes = changesText(done);
@@ -1059,6 +1092,7 @@ function undo(steps = 1) {
 
 // Infinity is everything that was taken back in this part.
 function redo(steps = 1) {
+  settleTurn();
   const done = step(future, past, putBack, steps === Infinity ? changesHere(future) : steps);
   if (!done) say('Nothing to redo.');
   else if (Number.isFinite(steps) && done < steps) say(`Put back ${changesText(done)}, there was nothing more to redo.`);
@@ -1224,6 +1258,7 @@ function leaveExample() {
 }
 
 function unshelve() {
+  settleTurn();
   endPlay();
   ({ s, past, future, cleared } = shelved);
   shelved = null;
@@ -1847,6 +1882,7 @@ function correction(text, last) {
 }
 
 function heard(text, { picture = null, via = 'voice', cause = why, retry = retryOffered(), previous = justSaid } = {}) {
+  settleTurn();
   mayRetry = retry; // before anything below hides the button
   why = trace('heard', { text, via }, cause);
   const piece = pieceNamed(text, s.part);
@@ -2159,6 +2195,7 @@ const warnings = () => [...new Set((report?.problems ?? []).filter((p) => p.leve
 async function mendDesign() {
   if (!mendWaits()) await engine.lookedOver();
   if (!mendDue()) return;
+  settleTurn();
   if (mendWaits() || engine.busy()) return sawSomething();
   const found = warnings();
   if (found && found !== auto.mended) return ask('check', true);
@@ -2326,6 +2363,7 @@ async function pictures(task, said, shots, sides, movement) {
   if (enough) {
     // To answer a complaint, or words about a piece it has made, Claude has to see its own model.
     const about = task === 'words' && s.part.features.length && said.some((t) => saysWrong(t.text) || piecesNamed(t.text, s.part).length);
+    settleTurn(); // or the picture shows another place than the words beside it
     if (about && out.length < room && !engine.busy()) {
       const model = await viewer.sheet(hasInside(s.part)).catch(() => null);
       if (model) out.push({ blob: model, text: modelText(s.part), model: true });
@@ -2334,6 +2372,7 @@ async function pictures(task, said, shots, sides, movement) {
   }
   const quick = task === 'rough' || task === 'words';
   await (quick ? Promise.race([engine.settled(), wait(GLIMPSE)]) : engine.settled());
+  settleTurn();
   const model = s.part.features.length && !engine.busy() ? await viewer.sheet(hasInside(s.part)) : null;
   // Whole photos come before any closer cut; those that do not fit go in the next look.
   for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, NEW_SIDE);
@@ -2742,6 +2781,7 @@ async function ask(task, unprompted = false, beside = false) {
   if (task === 'look' || task === 'fill') auto.sideFirst = false;
   if (task === 'fill' && !auto.pieces && byPiece()) claude?.ahead?.(TOGETHER + 1); // and one for words
   const quick = task === 'rough' || task === 'words';
+  settleTurn();
   const mine = {
     task, unprompted, asked: !unprompted && wanted !== 'talk', // what follows their words by itself, with pictures left over, they did not ask for
     stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
@@ -3405,6 +3445,7 @@ async function makePiece(mine) {
   const found = piecesOf(s.part, camera.views).find((p) => p.id === mine.id); // as it is by now
   if (!found?.pictures.length) return;
   const { pictures: _, ...piece } = found;
+  settleTurn();
   Object.assign(mine, { piece, part: clone(s.part) });
   mine.turned.clear();
   mine.limited.clear();
@@ -3623,6 +3664,7 @@ function asTheyLeftIt(line, mine) {
 // the answer's first one, and undoing a later change of the same answer takes its notes back too.
 const take = (line, mine) => (isAhead(mine) ? takeOn(line, mine) : beneath(() => takeOn(line, mine)));
 function takeOn(given, mine) {
+  settleTurn();
   const renamed = mine.task !== 'quick' && giveWay(given, mine);
   const line = asTheyLeftIt(mine.said.length ? given : withOwnLabel(given, s.part), mine);
   if (!line) return;
@@ -3753,6 +3795,7 @@ function settleJoints(mine) {
 }
 
 function stopTurn() {
+  settleTurn();
   const { mend } = auto;
   loose = [];
   checkWanted = false;
@@ -4888,7 +4931,12 @@ async function loadPictures(part) {
   camera.putBack(shots);
   draw();
 }
-globalThis.claude?.hot?.snapshot?.(forReload);
+globalThis.claude?.hot?.snapshot?.(() => {
+  settleTurn();
+  return forReload();
+});
+addEventListener('pagehide', settleTurn);
+document.addEventListener('visibilitychange', () => document.hidden && settleTurn());
 
 // Names at most three things: "the lid, the rim, the arm and 2 more".
 function namesOf(things) {
@@ -5052,6 +5100,7 @@ async function saveAllAloud(formats) {
 
 // All that a file needs from the part as it is now, as the part may change before and while the file is made.
 function fileNow(format, aloud, piece = null) {
+  settleTurn();
   const alone = piece && pieceAlone(piece, s.part);
   const part = alone?.part ?? clone(s.part);
   return {

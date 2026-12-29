@@ -839,7 +839,7 @@ test('the newest 20 undo steps are kept', async () => {
   assert.equal(await undoOff(), true);
 });
 
-test('a moving slider writes the undo steps once', async () => {
+test('a moving slider writes the part and the undo steps once', async () => {
   const { page } = bench;
   const part = {
     name: 'Box',
@@ -852,7 +852,7 @@ test('a moving slider writes the undo steps once', async () => {
   };
   await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
   await nameIs('Box');
-  const writes = await page.getByLabel('top lid', { exact: true }).evaluate((slider) => {
+  const writes = await page.getByLabel('top lid', { exact: true }).evaluate(async (slider) => {
     const real = Storage.prototype.setItem;
     const keys = [];
     Storage.prototype.setItem = function (k, v) {
@@ -863,10 +863,11 @@ test('a moving slider writes the undo steps once', async () => {
       slider.value = angle;
       slider.dispatchEvent(new Event('input'));
     }
+    await new Promise((ok) => setTimeout(ok, 400));
     Storage.prototype.setItem = real;
     return keys;
   });
-  assert.equal(writes.filter((k) => k === 'talk-cad').length, 4);
+  assert.equal(writes.filter((k) => k === 'talk-cad').length, 1);
   assert.equal(writes.filter((k) => k === 'talk-cad-undo').length, 1);
   const angle = (want) => until((n) => document.querySelector('#joint-top_lid').valueAsNumber === n, want);
   await page.reload();

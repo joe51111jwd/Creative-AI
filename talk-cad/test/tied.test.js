@@ -9,12 +9,13 @@ const open = (part) => bench.page.setInputFiles('#open', { name: 'part.json', mi
 const joint = (id) => bench.page.locator(`#joint-${id}`);
 const now = async (id) => Number(await joint(id).inputValue());
 const near = async (id, want, off = 0.5) => assert.ok(Math.abs((await now(id)) - want) <= off, `${id} stands at ${await now(id)}, not ${want}`);
-const slideTo = (id, ...stops) => joint(id).evaluate((input, all) => {
+const slideTo = (id, ...stops) => joint(id).evaluate(async (input, all) => {
   input.dispatchEvent(new PointerEvent('pointerdown'));
   for (const value of all) {
     input.value = value;
     input.dispatchEvent(new Event('input'));
   }
+  await new Promise((ok) => requestAnimationFrame(ok)); // the place shows with the next frame
 }, stops);
 const stopped = (want) => until((t) => document.querySelector('#stopped').textContent === t, want);
 

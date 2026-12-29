@@ -101,6 +101,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/motion.js` | works out by itself which joints to move, and one full round of that to play or to save |
 | `src/stroke.js` | works out how far a piece goes that another one moves, such as a piston on a crank |
 | `src/egg.js` | works out the surface of an egg shape, laid out so that holes are cut into it quickly |
+| `src/organic.js` | works out smooth skins: a thin sheet that curves in two directions, and forms that melt into each other, which no step uses yet |
 | `src/coil.js` | draws a coil spring at any length without the CAD engine, fast enough for a moving part |
 | `src/gear.js` | works out the outline of a gear with curved teeth that mesh, flat or as a cone |
 | `src/gear-tooth.js` | works out the outline of a gear drawn as a shape, and of the toothed rack that fits it |

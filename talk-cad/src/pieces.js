@@ -61,6 +61,7 @@ function dimensions(f, num) {
       const [long, side, flat] = [0, 1, 2].map((k) => extent(f.path.map((p) => num(p[k])))).sort((a, b) => b - a);
       return [long + thin, side + thin, flat + wide];
     }
+    case 'sheet': return [0, 1, 2].map((k) => extent(f.rows.flat().map((p) => num(p[k]))) + num(f.t));
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     case 'gear': return [gearAcross(f), gearAcross(f), f.h].map(num);
     case 'rack': return [rackLong(f), rackHigh(f), f.w].map(num);

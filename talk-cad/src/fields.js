@@ -24,6 +24,7 @@ const STEPS = table({
   loft: 'sections! ruled dome',
   sweep: 'path! sections!',
   sphere: 'd/size!',
+  sheet: 'rows! t! corners',
   copy: 'of! mirror move shift',
   pocket: 'for! gap!',
   shell: 't! open',

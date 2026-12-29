@@ -61,6 +61,7 @@ test('a step without a size it needs names that field, and those that are not kn
     [{ type: 'extrude', height: 5, shape: { kind: 'polygon' } }, 'error: "depth" is missing; "height" is not known on an extrude; "af" in "shape" is missing'],
     [{ type: 'cylinder', r: 5 }, 'error: "d" and "h" are missing; "r" is not known on a cylinder'],
     [{ type: 'sphere' }, 'error: "d" is missing'],
+    [{ type: 'sheet', wall: 2 }, 'error: "rows" and "t" are missing; "wall" is not known on a sheet'],
     [{ type: 'fillet' }, 'error: "r" is missing'],
     [{ type: 'hole', d: 2, cbore: { d: 4 } }, 'error: "depth" in "cbore" is missing'],
     [{ type: 'loft', sections: [{ h: 0, shape: rect }, { t: 1, shape: rect }] }, 'error: "h" in "sections" is missing'],
@@ -124,6 +125,7 @@ test('other spellings, and fields that are on their way, are known', () => {
   known({ id: 'a', type: 'fillet', d: 2 });
   known({ id: 'a', type: 'chamfer', size: 2 });
   known({ id: 'a', type: 'sphere', size: [1, 2, 3] });
+  known({ id: 'a', type: 'sheet', rows: [], t: 2, corners: 0.5 });
   known({ id: 'a', type: 'loft', sections: [], ruled: false, dome: 2 });
   known({ id: 'a', type: 'sweep', path: [[0, 0, 0], [0, 0, 9]], sections: [{ t: 0, shape: rect }] });
   known({ id: 'a', type: 'copy', of: 'b', mirror: 'X', move: [1, 0, 0], rot: { axis: 'Z', deg: 90 } });
@@ -138,6 +140,7 @@ test('every field the kernel looks for on a step is known', async () => {
     revolve: { profile: [[0, 0], [5, 0], [0, 5]] },
     cylinder: { d: 5, h: 5 },
     sphere: { d: 5 },
+    sheet: { t: 2, rows: [[[-20, -20, 0], [20, -20, 0]], [[-20, 20, 0], [20, 20, 5]]] },
     hole: { d: 2 },
     tube: { d: 2, path: [[0, 0, 0], [0, 0, 9]] },
     spring: { d: 10, wire: 1, h: 20, turns: 5 },

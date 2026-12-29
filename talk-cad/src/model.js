@@ -17,7 +17,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'cam', 'rack', 'bought', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'thread', 'gear', 'cam', 'rack', 'bought', 'loft', 'sweep', 'sheet', 'copy', 'fillet', 'chamfer', 'shell', 'pocket'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -991,8 +991,8 @@ const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', '
 const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint and the slot of a tie may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(['axis', 'along'].includes(key) && Array.isArray(value));
-// Keys in a step whose numbers are counts or degrees.
-const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg', 'teeth', 'turn', 'helix', 'pressure', 'cone', 'partner', 'shafts'];
+// Keys in a step whose numbers are counts, degrees or fractions.
+const NOT_LENGTHS = ['count', 'turns', 'sides', 'angle', 'deg', 'teeth', 'turn', 'helix', 'pressure', 'cone', 'partner', 'shafts', 'corners'];
 
 // The step, joint or tie with its sizes under the names in `sizes`, also inside expressions.
 function renameSizes(v, sizes) {

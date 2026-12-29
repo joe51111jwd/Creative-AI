@@ -19,6 +19,7 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { loadProblems } from './load.js';
 import { evaluate, isBought, isFixed, isPlural, jointAxis, limitFault, onlyBought, paramsUsed, scopeOf } from './model.js';
 import { driversIn, orderOf, poseBefore, restOf, roundOf } from './motion.js';
+import { patchesOf, sheetNet } from './organic.js';
 import { findPivots } from './pivot.js';
 import { shadesOf } from './shades.js';
 import { findTightSlides } from './slide-fit.js';
@@ -2388,6 +2389,46 @@ export function createKernel(r) {
     return { curve, closed, spots, sign, chosen, places };
   }
 
+  // One closed skin out of the patches over a net, see organic.js. Neighbours share their poles, so sewing only has to find the pairs.
+  function skinShell(net) {
+    const oc = r.getOC();
+    const [knots, times] = [new oc.NCollection_Array1_double(1, 2), new oc.NCollection_Array1_int(1, 2)];
+    [0, 1].forEach((v) => {
+      knots.SetValue(v + 1, v);
+      times.SetValue(v + 1, 4);
+    });
+    const poles = new oc.NCollection_Array2_gp_Pnt(1, 4, 1, 4);
+    const faces = patchesOf(net).map((rows) => {
+      rows.forEach((row, i) => row.forEach((p, j) => {
+        const pole = new oc.gp_Pnt(...p);
+        poles.SetValue(i + 1, j + 1, pole);
+        pole.delete();
+      }));
+      const surface = new oc.Geom_BSplineSurface(poles, knots, knots, times, times, 3, 3, false, false);
+      const maker = new oc.BRepBuilderAPI_MakeFace(surface, 1e-6);
+      const face = r.cast(maker.Face());
+      for (const x of [surface, maker]) x.delete();
+      return face;
+    });
+    for (const x of [knots, times, poles]) x.delete();
+    const shell = sew(faces, 1e-5);
+    for (const face of faces) face.delete();
+    return shell;
+  }
+
+  // A thin shell of thickness "t" through rows of points.
+  function sheetSolid(f, num) {
+    const rows = f.rows.map((row) => row.map((p) => p.map(num)));
+    if (rows.length < 2 || rows.some((row) => row.length < 2)) throw new Error('a sheet needs at least 2 rows of at least 2 points');
+    const t = num(f.t);
+    if (!(t > 0)) throw new Error('sheet thickness must be more than 0');
+    const corners = num(f.corners ?? 0);
+    if (!(corners >= 0 && corners <= 1)) throw new Error('"corners" must be from 0 to 1');
+    const net = sheetNet(rows, t, corners);
+    if (!net.around) throw new Error('the sheet runs into itself');
+    return solidFrom(skinShell(net));
+  }
+
   // A solid along one smooth curve, with sections that change on the way: those of the layout, or `drawings` in their place.
   function sweepSolid({ curve, closed, spots, sign, chosen, places }, drawings = places.map(({ d }) => d)) {
     const draw = (i) => drawings[i].sketchOnPlane(new r.Plane(places[i].at, places[i].u, places[i].n));
@@ -2606,6 +2647,8 @@ export function createKernel(r) {
           return boughtSolid(f, at, ax, num);
         case 'sphere':
           return (f.size === undefined ? r.makeSphere(num(f.d) / 2) : eggSolid(halfWidths(f.size, num))).translate(at);
+        case 'sheet':
+          return sheetSolid(f, num).translate(at);
         case 'hole':
           return holeTool(f, at, ax.dir, num, () => dist(...box()) + size(at) + 10, early);
         default:

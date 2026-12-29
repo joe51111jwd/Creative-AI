@@ -181,7 +181,7 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   for (const from of ['side', 'front', 'above']) assert.ok(row('rows.json')[`outline ${from}`] > 0, from);
   assert.match(row('rows.json')['answers (clock)'], /^rough \d+\/\d+\/\d+s, fill /);
   for (const kind of ['processor', 'clock']) assert.ok(row('rows.json')[`rebuilds (${kind} s)`] > 0, kind);
-  assert.equal(row('rows-words.json').given, 'words only');
+  assert.equal(row('rows-words.json').given, 'words only, as a design');
   for (const file of [`${name}-1.row.json`, `${name}-words-1.row.json`]) assert.ok(existsSync(path.join(out, file)), file);
 });
 

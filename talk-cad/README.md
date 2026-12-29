@@ -129,6 +129,8 @@ node scripts/practice.mjs --label "darker pictures" [--again] [--folder recordin
 
 The accuracy check has one part of several pieces, `shape-pebble-case`: a smooth, hollow case with a hinged lid and two pieces that lift out, shown closed, open, emptied, in poor light and slanted. `npm run eval -- shape-pebble-case --shots` puts its pictures in `.eval/` without asking Claude.
 
+With `--no-pictures` the accuracy check sends only the words, with the instructions the app uses for a part made from words alone. Its rows say `words only, as a design`; don't compare them with older rows that say just `words only`, which had the instructions for a real part.
+
 Three cases show a piece while it is being moved, as one picture of six frames: `moving-pebble-case`, `moving-bottle` and `moving-clip`. Each is an older case with only that turn changed, so compare it with `shape-pebble-case`, `shape-bottle` or `shape-clip`. What is said never tells how the piece moves.
 
 Two parts test other surfaces than the usual grey metal: `shape-white-cover` in glossy white plastic and `shape-polished-knob` in polished metal. The `look` of a case in `scripts/eval-cases.mjs` sets its color, metalness and roughness.

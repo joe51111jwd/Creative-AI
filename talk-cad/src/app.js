@@ -181,10 +181,12 @@ const panel = createPanel({
   onRemove: (id) => edit(() => {
     byHand(`I removed the step "${stepName(s.part.features.find((x) => x.id === id))}" by hand. Do not add it again unless I ask.`);
     applyLine(s.part, { remove: id });
+    inFlight().forEach((r) => r.removed.add(id));
   }, [], 'without that step'),
   onTurn(id, angle, first) {
     if (first) remember(clone(s.part));
     s.part.joints.find((j) => j.id === id).now = angle;
+    inFlight().forEach((r) => r.turned.add(id));
     rebuild([], why, true, null);
     draw();
     save();
@@ -217,6 +219,9 @@ function remember(before) {
   if (past.length > 80) past.shift();
   future = [];
 }
+
+// The requests that were sent before what the person does by hand now, so their answers do not know of it.
+const inFlight = () => [turn, aside].filter(Boolean);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
 const byHand = (text) => s.talk.push({ who: 'person', text });
@@ -334,6 +339,7 @@ function swing(end, name) {
   const it = name ? `The ${name}` : 'It';
   if (joints.every((j) => j.now === j[end])) return say(`${it} is already ${word}.`);
   edit(() => joints.forEach((j) => (j.now = j[end])));
+  for (const r of inFlight()) joints.forEach((j) => r.turned.add(j.id));
   say(`${it} is ${word}.`);
 }
 
@@ -592,6 +598,7 @@ async function ask(task, unprompted = false) {
   const mine = (turn = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), errors: [], ask: null, said,
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
+    turned: new Set(), removed: new Set(), // joints moved and steps removed by hand since it was sent
   });
   const gone = () => mine !== turn && mine !== aside;
   if (building) busy(true);
@@ -752,6 +759,11 @@ function freeAside() {
 function resume(mine) {
   comeBack(mine);
   mine.now = clone(s.part);
+  // An angle set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
+  for (const joint of mine.now.joints ?? []) {
+    const was = mine.turned.has(joint.id) && mine.part.joints?.find((j) => j.id === joint.id);
+    if (was) joint.now = was.now;
+  }
   for (const line of stillWanted(mine.held.splice(0), mine.part, mine.now)) take(line, mine);
 }
 
@@ -764,8 +776,8 @@ function comeBack(mine) {
 }
 
 // For one that has ended. A rough sketch is replaced: what it found goes onto the part it was given, and sizes and
-// joint angles they have set since are kept. What they said since is asked for again on top if it
-// had changed the part, or had set a size on the spot that is now gone.
+// joint angles they have set since are kept, and steps they have removed stay away. What they said since is
+// asked for again on top if it had changed the part, or had set a size on the spot that is now gone.
 async function land(mine) {
   if (turn) await new Promise((free) => (mine.free = free));
   if (mine !== aside) return;
@@ -775,6 +787,7 @@ async function land(mine) {
   const now = s.part;
   remember((mine.before = clone(now)));
   s.part = clone(mine.part);
+  s.part.features = s.part.features.filter((f) => !mine.removed.has(f.id));
   if (now.name !== mine.part.name) s.part.name = now.name;
   for (const line of mine.held) take(line, mine);
   for (const [name, p] of Object.entries(now.params)) {
@@ -783,7 +796,7 @@ async function land(mine) {
   }
   for (const { id, now: angle } of now.joints ?? []) {
     const joint = s.part.joints?.find((j) => j.id === id);
-    if (joint && angle !== mine.part.joints?.find((j) => j.id === id)?.now) joint.now = Math.min(Math.max(angle, joint.min), joint.max);
+    if (joint && (mine.turned.has(id) || angle !== mine.part.joints?.find((j) => j.id === id)?.now)) joint.now = Math.min(Math.max(angle, joint.min), joint.max);
   }
   for (const t of s.talk) {
     if (t.who !== 'person' || mine.talk.includes(t)) continue;
@@ -813,6 +826,8 @@ async function repair(mine) {
   if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
   mine.errors = [];
+  mine.turned.clear(); // it is sent the part as they left it
+  mine.removed.clear();
   mine.repairing = true;
   if (s.talk.some((t) => t.fresh)) schedule(); // said during the answer, and waiting since
   try {
@@ -825,9 +840,18 @@ async function repair(mine) {
   }
 }
 
+// The line without what would undo a change made by hand since its request was sent, or null if nothing is left of it.
+function asTheyLeftIt(line, mine) {
+  if (mine.removed.has(line.feature?.id)) return null;
+  const joint = mine.turned.has(line.joint?.id) && s.part.joints?.find((j) => j.id === line.joint.id);
+  return joint ? { ...line, joint: { ...line.joint, now: joint.now } } : line;
+}
+
 // A note does not show, so it is no undo point of its own: `mine.notes` keeps the notes from before
 // the answer's first one, and undoing a later change of the same answer takes its notes back too.
-function take(line, mine) {
+function take(given, mine) {
+  const line = asTheyLeftIt(given, mine);
+  if (!line) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const res = applyLine(s.part, line);
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;

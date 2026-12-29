@@ -217,6 +217,99 @@ test('words that changed only a joint are asked once more when the pictures land
   assert.equal(await slider().getAttribute('max'), '45');
 });
 
+const arm = block('top', 30, 10, 4, { group: 'arm', at: [-5, 0, 5] });
+const maxIs = (want) => until((w) => document.querySelector('#joints input').max === w, String(want));
+const stepNames = () => bench.page.locator('#steps li').evaluateAll((rows) => rows.map((r) => r.dataset.step));
+async function removeStep(id) {
+  await bench.page.evaluate(() => (document.querySelector('#steps-box').open = true));
+  await bench.page.locator(`#steps li[data-step="${id}"]`).getByRole('button', { name: 'Remove', exact: true }).click();
+}
+async function sent(words, answer) {
+  const from = wordsSent();
+  bench.answers = [answer];
+  await speak(words);
+  for (let i = 0; i < 100 && wordsSent() === from; i++) await wait(50);
+  assert.equal(wordsSent(), from + 1, words);
+}
+
+test('an angle set by hand or by voice during an answer is kept, and the next request can change it', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with an arm on a hinge.', [block('base', 40, 20, 5), arm, { joint: { ...lid, now: 10 } }]);
+  await slider().waitFor();
+  await idle();
+
+  await sent('The base is a bit deeper than that.', [{ wait: 1500 }, { joint: { ...lid, max: 85, now: 10 } }, block('base', 40, 24, 5)]);
+  await slider().fill('70');
+  await dimsAre('43.8 mm', '20 mm', '34.6 mm');
+  await maxIs(85);
+  await dimsAre('43.8 mm', '24 mm', '34.6 mm');
+  assert.equal(await slider().inputValue(), '70');
+  await idle();
+
+  await sent('It stops a little earlier than that.', [{ wait: 1500 }, { joint: { ...lid, max: 60, now: 10 } }]);
+  await speak('Open it.');
+  await maxIs(60);
+  assert.equal(await slider().inputValue(), '60', 'as far open as it now goes');
+  await idle();
+
+  await sent('Open it only a little.', [{ joint: { ...lid, max: 60, now: 20 } }]);
+  await until(() => document.querySelector('#joints input').value === '20');
+  await idle();
+});
+
+test('a step removed by hand during an answer stays away until a later request adds it', async () => {
+  const knob = block('knob', 4, 4, 4, { at: [15, 0, 5] });
+  await sent('There is a knob on the base.', [knob]);
+  await until(() => document.querySelector('#steps li[data-step="knob"]'));
+  await idle();
+  await sent('The base is deeper still.', [{ wait: 1500 }, knob, block('base', 40, 26, 5)]);
+  await removeStep('knob');
+  await until(() => document.querySelectorAll('.dim')[1].textContent === '26 mm');
+  await idle();
+  assert.deepEqual(await stepNames(), ['base', 'top']);
+  await sent('Put the knob on again.', [knob]);
+  await until(() => document.querySelector('#steps li[data-step="knob"]'));
+  await idle();
+});
+
+test('what is done by hand while the pictures are studied on the side is kept as well', async () => {
+  const knob = block('knob', 4, 4, 4, { at: [15, 0, 5] });
+  await bench.page.click('#new');
+  let from = looks();
+  // The first look replaces the rough shape, and the one after it goes onto the part as it is.
+  bench.looks = [
+    [{ wait: 4000 }, { joint: { ...lid, max: 80, now: 10 } }, knob, block('base', 40, 24, 5)],
+    [{ wait: 4000 }, { joint: { ...lid, max: 70, now: 10 } }, knob, block('foot', 4, 4, 2, { at: [0, 0, -2] })],
+  ];
+  await sent('A base with an arm on a hinge and a knob.', [block('base', 40, 20, 5), arm, knob, { joint: lid }]);
+  await slider().waitFor();
+  const looking = async () => {
+    for (let i = 0; i < 300 && looks() === from; i++) await wait(50);
+    assert.equal(looks(), from + 1, 'the pictures are looked at');
+    from = looks();
+  };
+  await looking();
+  await sent('Call it a tin.', [{ rename: 'Tin' }]);
+  await removeStep('knob');
+  await slider().fill('5');
+  await slider().fill('0'); // back where it was is their choice too
+  await maxIs(80);
+  await until(() => document.querySelectorAll('.dim')[1].textContent === '24 mm');
+  assert.equal(await slider().inputValue(), '0');
+  assert.deepEqual(await stepNames(), ['base', 'top']);
+
+  await looking();
+  await sent('Call it a box.', [{ rename: 'Box' }, knob]);
+  await until(() => document.querySelector('#steps li[data-step="knob"]'));
+  await removeStep('knob');
+  await slider().fill('45');
+  await maxIs(70);
+  await until(() => document.querySelector('#steps li[data-step="foot"]'));
+  assert.equal(await slider().inputValue(), '45');
+  assert.deepEqual(await stepNames(), ['base', 'top', 'foot']);
+});
+
 test('a slide moves its group along the axis, and a hinge still turns', async () => {
   const kernel = await loadKernel();
   const build = (joint, ...steps) => {

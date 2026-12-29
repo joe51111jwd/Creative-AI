@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow, createCamera, leastNeeded, otherSide, partWindow } from '../src/camera.js';
+import { closeWindow, createCamera, leastNeeded, otherSide, partWindow, sharpness } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -165,4 +165,123 @@ test('an empty picture does not take an added photo along that Claude has not se
   seen.sent = true;
   camera.drop(none);
   assert.deepEqual(camera.views, [unseen]);
+});
+
+test('a blurred edge is less sharp than a crisp one', () => {
+  const edge = (width) => Float32Array.from({ length: 400 }, (_, i) => 200 * Math.min(1, Math.max(0, ((i % 20) - 8) / width)));
+  assert.ok(sharpness(edge(1), 20, 20) > 4 * sharpness(edge(5), 20, 20));
+  assert.equal(sharpness(new Float32Array(400).fill(90), 20, 20), 0);
+});
+
+// A camera on stripes that slide while `scene.moving`; `scene.crisp` is how sharp they are.
+async function stripes(t) {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const scene = { bars: 4, crisp: 1, moving: true, drawn: 0 };
+  let tick = 0;
+  const canvas = () => ({
+    getContext: () => ({
+      drawImage: (...a) => (scene.drawn += a.length === 9 && a[7] === 1280),
+      getImageData: (x, y, w, h) => {
+        const slide = scene.moving ? (tick % 2) * 0.02 : 0; // of a stripe
+        const data = new Uint8ClampedArray(w * h * 4);
+        for (let i = 0; i < w * h; i++) {
+          const wave = Math.sin((((i % w) / w) * scene.bars + slide) * 2 * Math.PI);
+          const [cx, cy] = [(i % w) / w, Math.floor(i / w) / h];
+          const lid = scene.open && cx >= 0.4 && cx < 0.65 && cy >= 0.3 && cy < 0.6;
+          data.fill(lid ? (Math.floor(cx * 40) % 2) * 255 : 128 + 60 * Math.max(-1, Math.min(1, wave * 8 * scene.crisp)), i * 4, i * 4 + 4);
+        }
+        return { data };
+      },
+    }),
+    toBlob: (ok) => (scene.waiting ? scene.waiting.push(ok) : ok(new Blob(['x']))),
+  });
+  const track = { readyState: 'live', muted: false, stop() {} };
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+  const before = ['document', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: false, createElement: canvas } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => stream } } });
+  const camera = createCamera({ readyState: 4, videoWidth: 2560, videoHeight: 1440, play: async () => {} });
+  await camera.start();
+  const look = async (times) => {
+    for (let i = 0; i < times; i++) {
+      tick++;
+      t.mock.timers.tick(260);
+      await new Promise((ok) => setImmediate(ok));
+    }
+  };
+  return { camera, scene, look };
+}
+
+test('a scene that never stands still is kept, and a sharper picture takes its place until it is sent', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  scene.crisp = 0.4;
+  await look(9);
+  assert.equal(camera.views.length, 1);
+  const [blurred] = camera.views;
+  const { kept } = blurred;
+  scene.crisp = 1;
+  await look(9);
+  assert.equal(camera.views.length, 1);
+  const [sharp] = camera.views;
+  assert.notEqual(sharp, blurred);
+  assert.ok(sharp.sharp > blurred.sharp);
+  assert.equal(sharp.kept, kept, 'the side does not wait longer for it');
+  sharp.sent = true;
+  scene.crisp = 3;
+  await look(9);
+  assert.deepEqual(camera.views, [sharp], 'Claude has seen it');
+  camera.stop();
+});
+
+test('a blurred scene is dropped while it moves, but kept once it is held still', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  await look(9);
+  assert.equal(camera.views.length, 1);
+  Object.assign(scene, { bars: 1, crisp: 0.2 });
+  await look(8);
+  assert.equal(camera.views.length, 1);
+  scene.moving = false;
+  await look(4);
+  assert.equal(camera.views.length, 2);
+  camera.stop();
+});
+
+test('a moving scene costs at most three full-size pictures a second', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  await look(1);
+  for (let i = 0; i < 8; i++) {
+    scene.crisp = 0.3 + i * 0.1;
+    scene.drawn = 0;
+    await look(4);
+    assert.ok(scene.drawn <= 3, `${scene.drawn} drawn`);
+  }
+  camera.stop();
+});
+
+test('a part begun while a picture is still being made starts without it', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  scene.waiting = [];
+  await look(8);
+  assert.ok(scene.waiting.length, 'one is being made');
+  camera.forget();
+  scene.waiting.forEach((ok) => ok(new Blob(['x'])));
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(camera.views.length, 0);
+  camera.stop();
+});
+
+test('an opened lid is a side of its own, and does not take the place of the closed one', async (t) => {
+  const { camera, scene, look } = await stripes(t);
+  Object.assign(scene, { moving: false, crisp: 0.2 });
+  await look(4);
+  assert.equal(camera.views.length, 1);
+  const [closed] = camera.views;
+  scene.open = true;
+  await look(8);
+  assert.equal(camera.views.length, 2);
+  assert.equal(camera.views[0], closed);
+  assert.ok(camera.views[1].sharp > closed.sharp * 2, 'sharp enough to replace it, were it the same side');
+  assert.ok(camera.same(camera.views[1], camera.views[1]) && !camera.same(closed, camera.views[1]));
+  camera.stop();
 });

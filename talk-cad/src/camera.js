@@ -12,6 +12,11 @@ const MOVED = 6; // average change in the window; camera noise stays well below
 const OTHER = 13; // two whole views further apart than this show different sides
 const DETAIL = 12; // the same for the window around the part; held steady in a real session it stayed under 10.2
 const GATHERED = 0.4; // share of all change that the window holds when one thing moved; spread evenly it is a quarter
+const HOLD = 1500; // ms the best picture of a moving scene waits for a better one
+const CLEAR = 0.25; // of the sharpest seen lately; less is blurred
+const LATELY = 12; // looks, about 3 seconds
+const BETTER = 1.2; // times as sharp, to take the place of a picture that is as good as chosen
+const SHARP_W = 320;
 
 // Which picture to let go of for the newest: the oldest Claude has seen, or else the
 // oldest the camera kept. -1 when only added photos are left that it has not seen.
@@ -57,9 +62,30 @@ export function closeWindow(change, cols = SIG_W, rows = SIG_H) {
   return { x: settle(cx, best.x, cols - w) / cols, y: settle(cy, best.y, rows - h) / rows };
 }
 
+// How sharp a grey picture is: the variance of how much each pixel stands out from the four around it.
+export function sharpness(grey, w, h) {
+  let sum = 0;
+  let square = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const edge = 4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - w] - grey[i + w];
+      sum += edge;
+      square += edge * edge;
+    }
+  }
+  const n = (w - 2) * (h - 2);
+  return square / n - (sum / n) ** 2;
+}
+
+export function greyOf(data) {
+  const grey = new Float32Array(data.length / 4);
+  for (let i = 0; i < grey.length; i++) grey[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+  return grey;
+}
+
 // The same window when it tells where the part is: null when nothing moved, or everything did.
-export function partWindow(change) {
-  const at = closeWindow(change);
+export function partWindow(change, at = closeWindow(change)) {
   let inside = 0;
   eachCell(at, (i) => (inside += change[i]));
   const all = change.reduce((sum, c) => sum + c, 0);
@@ -101,20 +127,25 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   let previous = null;
   const change = new Float32Array(SIG_W * SIG_H); // how much each cell changed lately
   let still = 0;
+  let rest = null; // what the picture looked like when it last came to a stop
+  let held = null; // the sharpest picture of the moving scene in view, not kept yet
+  let recent = []; // how sharp the last looks were
+  let drawnAt = []; // when the last full-size pictures were drawn
+  const coming = new Set(); // chosen, but still being turned into a JPEG
   let serial = 0;
   const small = document.createElement('canvas');
   small.width = SIG_W;
   small.height = SIG_H;
   const sg = small.getContext('2d', { willReadFrequently: true });
 
+  const patch = document.createElement('canvas');
+  const wg = patch.getContext('2d', { willReadFrequently: true });
+
   // A tiny grey copy: enough to tell one side of the part from another.
   function signature(source) {
     sg.drawImage(source, 0, 0, SIG_W, SIG_H);
-    const { data } = sg.getImageData(0, 0, SIG_W, SIG_H);
-    const out = new Float32Array(SIG_W * SIG_H);
-    let sum = 0;
-    for (let i = 0; i < out.length; i++) sum += out[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
-    const mean = sum / out.length;
+    const out = greyOf(sg.getImageData(0, 0, SIG_W, SIG_H).data);
+    const mean = out.reduce((a, b) => a + b, 0) / out.length;
     for (let i = 0; i < out.length; i++) out[i] -= mean; // ignore exposure changes
     return out;
   }
@@ -122,6 +153,9 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   const alike = (a, b) => differ(a.sig, b.sig) < SAME;
   // A picture does not stand for a kept side whose detail it lacks, or that side would never be sent.
   const same = (shot, side) => alike(shot, side) && !(side.at && detailDiffers(shot.sig, side.sig, side.at));
+
+  // Neither shows a detail that the other lacks, so the sharper one can stand for both.
+  const sameDetail = (a, b) => same(a, b) && same(b, a);
 
   const jpeg = (canvas, q = 0.88) => new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', q));
 
@@ -134,7 +168,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     return c;
   }
 
-  async function shotFrom(source, sw, sh, at = closeWindow()) {
+  function draw(source, sw, sh, at = closeWindow()) {
     const canvas = paint(source, sw, sh, 2400);
     // Pictures are shrunk to about 1.2 megapixels on the way to Claude, which
     // blurs small details and ruler ticks, so the part also travels at full
@@ -146,7 +180,10 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       cut.height = Math.round(sh / 2);
       cut.getContext('2d').drawImage(source, Math.round(sw * at.x), Math.round(sh * at.y), cut.width, cut.height, 0, 0, cut.width, cut.height);
     }
-    const sig = signature(source);
+    return { canvas, cut, sig: signature(source) };
+  }
+
+  async function encode({ canvas, cut, sig }) {
     const [blob, close] = await Promise.all([jpeg(canvas), cut && jpeg(cut, 0.9)]);
     return { id: ++serial, blob, close, sig, width: canvas.width, height: canvas.height, sent: false };
   }
@@ -160,15 +197,20 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
   const grab = async () => {
     if (!live()) return null;
     tally('pictures taken for modelling');
-    const at = partWindow(change);
-    return Object.assign(await shotFrom(video, video.videoWidth, video.videoHeight, closeWindow(change)), { at });
+    const cut = closeWindow(change);
+    const at = partWindow(change, cut);
+    return Object.assign(await encode(draw(video, video.videoWidth, video.videoHeight, cut)), { at });
   };
 
-  function keep(shot) {
+  // `old` is the picture of the same side that this one takes the place of.
+  function keep(shot, old) {
     shot.url = URL.createObjectURL(shot.blob);
-    shot.kept = Date.now();
-    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height });
-    views.push(shot);
+    shot.kept = old?.kept ?? Date.now(); // a better picture does not make the side wait longer
+    shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height, ...(old && { replaces: old.id }) });
+    if (old) {
+      URL.revokeObjectURL(old.url);
+      views[views.indexOf(old)] = shot;
+    } else views.push(shot);
     while (views.length > MOST_VIEWS) {
       const i = leastNeeded(views);
       if (i < 0) break;
@@ -177,26 +219,102 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     onViews(views);
   }
 
+  // How sharp the live picture is where the part is.
+  function sharpAt(at) {
+    const { videoWidth: w, videoHeight: h } = video;
+    const height = Math.round((SHARP_W * h) / w);
+    if (patch.width !== SHARP_W || patch.height !== height) Object.assign(patch, { width: SHARP_W, height });
+    wg.drawImage(video, w * at.x, h * at.y, w / 2, h / 2, 0, 0, SHARP_W, height);
+    return sharpness(greyOf(wg.getImageData(0, 0, SHARP_W, height).data), SHARP_W, height);
+  }
+
+  const clear = (sharp) => sharp >= Math.max(...recent) * CLEAR;
+  const isEmpty = (sig) => empty.some((e) => differ(e, sig) < SAME);
+
+  // Where a picture would go: 'new' for a place of its own, the kept side it is a
+  // sharper picture of, or null when it adds nothing. A changed detail makes a new side only
+  // when held steady: while the part moves, every look differs around it.
+  function placeFor({ sig, at, sharp }, steady) {
+    if (isEmpty(sig)) return null;
+    if ([...views, ...coming].every((v) => otherSide(sig, v.sig, steady && at))) return 'new';
+    return views.find((v) => !v.sent && !v.added && sameDetail({ sig, at }, v) && sharp > v.sharp * BETTER) ?? null;
+  }
+
+  // Three full-size pictures a second at most. Moving scenes get two of them, so
+  // that a part held still never has to wait.
+  function hold(cut, look, most) {
+    const now = Date.now();
+    drawnAt = drawnAt.filter((t) => now - t < 1000);
+    if (drawnAt.length >= most) return false;
+    drawnAt.push(now);
+    tally('pictures taken for modelling');
+    held = { ...draw(video, video.videoWidth, video.videoHeight, cut), ...look, since: held?.since ?? now };
+    return true;
+  }
+
+  // Lets go of the held picture, and keeps it if it is worth a place.
+  function settle(steady) {
+    const best = held;
+    held = null;
+    if (!best || !(steady || clear(best.sharp))) return;
+    const place = placeFor(best, steady);
+    if (place) save(best, place);
+  }
+
+  async function save(best, place) {
+    coming.add(best);
+    const shot = await encode(best);
+    // A new part was begun, or the scene turned out to show no part.
+    if (!coming.delete(best) || isEmpty(best.sig)) return;
+    shot.sharp = best.sharp;
+    shot.at = best.at ?? place.at;
+    if (place === 'new') keep(shot);
+    else if (views.includes(place) && !place.sent) keep(shot, place);
+  }
+
   function forgetMovement() {
     previous = null;
     still = 0;
+    rest = null;
+    held = null;
+    recent = [];
     change.fill(0);
   }
 
-  async function watch() {
+  function watch() {
     if (!live()) return forgetMovement();
     if (document.hidden) return;
     tally('looks for a new side');
     const now = signature(video);
+    const first = !previous;
     if (previous) {
       still = differ(now, previous) < 3.5 ? still + 1 : 0;
       for (let i = 0; i < change.length; i++) change[i] = change[i] * FADE + Math.abs(now[i] - previous[i]);
     }
     previous = now;
-    // Held steady for half a second, and unlike every side already kept.
-    if (still !== 2) return;
-    const at = partWindow(change);
-    if (views.every((v) => otherSide(now, v.sig, at)) && empty.every((sig) => differ(sig, now) >= SAME)) keep(await grab());
+    if (held && (differ(held.sig, now) > OTHER || Date.now() - held.since >= HOLD)) settle();
+    // Turned so slowly that each look seems still, it is another scene all the same.
+    if (still > 2 && rest && differ(rest, now) >= SAME) still = 0;
+    if (first || still > 2) return;
+
+    tally('candidates for a new side');
+    const cut = closeWindow(change);
+    const sharp = sharpAt(cut);
+    const look = { sig: now, at: partWindow(change, cut), sharp };
+    recent = [...recent, sharp].slice(-LATELY);
+    const wanted = placeFor(look, still === 2);
+    if (still < 2) {
+      if (wanted && clear(sharp) && (!held || sharp > held.sharp)) hold(cut, look, 2);
+      return;
+    }
+    // Held steady for half a second: keep it now, unless a sharper one of this scene was caught on the way.
+    const better = held && sameDetail(held, look) && held.sharp > sharp * BETTER;
+    if (wanted && !better && !hold(cut, look, 3)) {
+      still = 1; // too many just now, so the next look tries again
+      return;
+    }
+    rest = now;
+    settle(!!wanted);
   }
 
   return {
@@ -228,6 +346,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
       stream?.getTracks().forEach((t) => t.stop());
       stream = null;
       video.srcObject = null;
+      forgetMovement();
     },
     flip() {
       return this.start(facing === 'environment' ? 'user' : 'environment');
@@ -235,7 +354,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     grab,
     async addPhoto(file) {
       const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      const shot = await shotFrom(bitmap, bitmap.width, bitmap.height);
+      const shot = await encode(draw(bitmap, bitmap.width, bitmap.height));
       bitmap.close();
       shot.added = true;
       keep(shot);
@@ -256,6 +375,8 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     },
     forget() {
       empty = [];
+      held = null;
+      coming.clear();
       views.forEach((v) => URL.revokeObjectURL(v.url));
       views = [];
       onViews(views);

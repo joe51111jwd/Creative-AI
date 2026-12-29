@@ -2,6 +2,7 @@
 // server: the camera with sound, the screen, stills, every frame's timing, and
 // every event with what caused it. Video goes to disk each second, so closing
 // the page or losing power costs the last second at most.
+import { greyOf, sharpness } from './camera.js';
 import { recordTo } from './trace.js';
 
 const STILLS_PER_SECOND = 2;
@@ -201,27 +202,15 @@ function createRecorder(info, { onStats = () => {}, onTrouble = () => {} } = {})
         full.getContext('2d').drawImage(video, 0, 0);
         sg.drawImage(full, 0, 0, 240, 135);
         const { data } = sg.getImageData(0, 0, 240, 135);
-        const grey = new Float32Array(240 * 135);
-        for (let i = 0; i < grey.length; i++) grey[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
-        let sum = 0;
-        let square = 0;
+        const grey = greyOf(data);
         let moved = 0;
-        for (let y = 1; y < 134; y++) {
-          for (let x = 1; x < 239; x++) {
-            const i = y * 240 + x;
-            const edge = 4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - 240] - grey[i + 240];
-            sum += edge;
-            square += edge * edge;
-            if (before) moved += Math.abs(grey[i] - before[i]);
-          }
-        }
-        const n = 133 * 238;
+        if (before) for (let i = 0; i < grey.length; i++) moved += Math.abs(grey[i] - before[i]);
         before = grey;
         const blob = await full.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
         if (s.over) return;
         const file = s.file(`stills/${pad(++s.stills)}.jpg`, blob);
         s.count('stills');
-        s.event('still', { file, taken: t, sharp: +(square / n - (sum / n) ** 2).toFixed(1), moved: +(moved / n).toFixed(2) });
+        s.event('still', { file, taken: t, sharp: +sharpness(grey, 240, 135).toFixed(1), moved: +(moved / grey.length).toFixed(2) });
       } catch (e) {
         s.event('error', { where: 'still', text: e.message });
       } finally {

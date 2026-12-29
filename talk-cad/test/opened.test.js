@@ -5,7 +5,7 @@ import { bench, idle, openPage, speak, test, until, wait } from './page.js';
 openPage(() => {
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 960 });
-  // Until the lid is set the picture keeps moving, so none is kept before the session is under way.
+  // Until the lid is set the camera is paused, so no side is kept before the session is under way.
   window.open = null;
   navigator.mediaDevices.getUserMedia = async (want) => {
     if (!want.video) return real(want);
@@ -16,14 +16,15 @@ openPage(() => {
     };
     setInterval(() => {
       fill('#888', 0, 0, 1280, 960);
-      if (window.open === null) return fill('#000', Math.random() * 640, Math.random() * 480, 640, 480);
       fill('#555', 200, 500, 700, 300);
       if (!window.open) return;
       // A fifth of the picture: the raised lid, and the dark inside below it.
       fill('#ababab', 300, 260, 512, 240);
       fill('#323232', 300, 500, 512, 240);
     }, 50);
-    return canvas.captureStream(20);
+    const stream = canvas.captureStream(20);
+    Object.defineProperty(stream.getVideoTracks()[0], 'muted', { get: () => window.open === null });
+    return stream;
   };
 });
 

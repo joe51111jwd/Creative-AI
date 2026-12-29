@@ -6,7 +6,7 @@ import { bench, idle, openPage, speak, steps, test, until, wait } from './page.j
 openPage(() => {
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   const canvas = Object.assign(document.createElement('canvas'), { width: 1920, height: 1440 });
-  // Until a side is chosen the picture keeps moving, so none is kept before the session is under way.
+  // Until a side is chosen the camera is paused, so none is kept before the session is under way.
   window.side = null;
   navigator.mediaDevices.getUserMedia = async (want) => {
     if (!want.video) return real(want);
@@ -15,10 +15,12 @@ openPage(() => {
       g.fillStyle = window.side === 6 ? '#fff' : `hsl(${window.side * 60} 100% 75%)`;
       g.fillRect(0, 0, 1920, 1440);
       g.fillStyle = '#000';
-      const at = [[0, 0], [510, 0], [1020, 0], [0, 740], [510, 740], [1020, 740], [510, 370]][window.side] ?? [Math.random() * 1020, Math.random() * 740];
+      const at = [[0, 0], [510, 0], [1020, 0], [0, 740], [510, 740], [1020, 740], [510, 370]][window.side] ?? [0, 0];
       g.fillRect(...at, 900, 700);
     }, 50);
-    return canvas.captureStream(20);
+    const stream = canvas.captureStream(20);
+    Object.defineProperty(stream.getVideoTracks()[0], 'muted', { get: () => window.side === null });
+    return stream;
   };
 });
 

@@ -1,0 +1,129 @@
+// What the pictures showed goes into the model as soon as it is ready, also while the answer to later words is still coming in.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { bench, dimsAre, gate, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+
+openPage(steadyCamera);
+
+const HOME = process.env.TALK_CAD_RECORDINGS;
+const events = () => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const block = [{ say: 'A rough block.' }, { param: 'deep', value: 20, source: 'said' }, { param: 'w', value: 77, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 'deep' } } }];
+const peg = (id, x, more) => ({ feature: { id, type: 'extrude', at: [x, 0, 10], depth: 3, shape: { kind: 'rect', w: 4, h: 4 }, ...more } });
+const wide = (value) => ({ param: 'w', value, source: 'said' });
+const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
+const ids = () => bench.page.evaluate(() => JSON.parse(localStorage.getItem('talk-cad')).part.features.map((f) => f.id));
+const listed = (...want) => until((w) => JSON.stringify([...document.querySelectorAll('#steps li[data-step]')].map((li) => li.dataset.step).sort()) === JSON.stringify(w), want.sort());
+const working = () => bench.page.evaluate(() => document.querySelector('#said').classList.contains('busy'));
+
+// A block with two pegs, and a look at a new side that words overtake. Both answers wait: the look for `pictures`, and
+// the words, after `first`, for `words`.
+let side = 0;
+async function overtaken(look, first, rest) {
+  const [pictures, words] = [gate(), gate()];
+  await idle();
+  await speak('new part');
+  await until(() => !document.querySelector('#steps li'));
+  bench.answers = [[...block, peg('left_peg', -15), peg('right_peg', 15)], [{ wait: words.opened }, ...rest]];
+  bench.answers[1].unshift(...first);
+  bench.looks = [[{ say: 'Nothing to add.' }], [{ wait: pictures.opened }, ...look]];
+  const from = looks();
+  await speak('It is a small flat block with two pegs.');
+  await listed('body', 'left_peg', 'right_peg');
+  await until(() => document.querySelector('#rough-tag').hidden);
+  await idle();
+  side = (side + 1) % 12;
+  await bench.page.evaluate((n) => (window.side = n + 4), side);
+  for (let i = 0; i < 200 && looks() < from + 2; i++) await wait(50);
+  assert.equal(looks(), from + 2, 'the new side is studied');
+  await speak('Stretch it out to where my thumb is.');
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  return { pictures, words };
+}
+
+test('a look that is ready goes in while the words after it are still being answered', async () => {
+  await bench.page.click('#start');
+  await until(() => document.querySelector('#stage').dataset.mode === 'live');
+  // The words also send the knob the look has found, take a peg away, and build on a peg that the look has taken away.
+  const { pictures, words } = await overtaken(
+    [{ say: 'More pegs.' }, { param: 'w', value: 70, source: 'guess' }, peg('found', 25), peg('knob', 0), { remove: 'left_peg' }],
+    [{ say: 'Longer.' }, wide(90)],
+    [peg('button', 0), { remove: 'right_peg' }, peg('left_peg', -20), peg('later', -30)],
+  );
+  pictures.open();
+  await listed('body', 'right_peg', 'found', 'knob');
+  assert.ok(await working(), 'the words are still being answered');
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  words.open();
+  await listed('body', 'found', 'button', 'left_peg', 'later');
+  await idle();
+  assert.deepEqual((await ids()).sort(), ['body', 'button', 'found', 'later', 'left_peg']);
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  await wait(800); // until it is on disk
+  const all = events();
+  const look = all.findLast((e) => e.type === 'request' && e.task === 'look');
+  const sent = all.findLast((e) => e.type === 'request' && e.task === 'words');
+  const landed = all.filter((e) => e.type === 'landed' && e.cause === look.id);
+  assert.equal(landed.length, 1);
+  assert.ok(landed[0].t < all.find((e) => e.type === 'reply' && e.cause === sent.id).t);
+  assert.ok(!all.some((e) => e.type === 'request' && e.task === 'repair'), 'nothing of either answer went wrong');
+});
+
+test('one undo takes back what the look found, and the next one what the words did', async () => {
+  await bench.page.click('#undo');
+  await listed('body', 'button', 'left_peg', 'later');
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  await bench.page.click('#undo');
+  await listed('body', 'left_peg', 'right_peg');
+  await dimsAre('77 mm', '20 mm', '13 mm');
+});
+
+test('a step they have taken out meanwhile stays away', async () => {
+  const { pictures, words } = await overtaken(
+    [{ say: 'Longer pegs.' }, peg('left_peg', -15, { depth: 6 }), peg('found_peg', 25)],
+    [{ say: 'Longer.' }, wide(90)],
+    [peg('later', -30)],
+  );
+  await speak('Remove the left peg');
+  await listed('body', 'right_peg');
+  assert.ok(await working(), 'the words are still being answered');
+  pictures.open();
+  await listed('body', 'right_peg', 'found_peg');
+  await speak('Remove the found peg'); // also one that has only just come in
+  await listed('body', 'right_peg');
+  assert.ok(await working());
+  words.open();
+  await listed('body', 'right_peg', 'later');
+  await idle();
+  assert.deepEqual((await ids()).sort(), ['body', 'later', 'right_peg']);
+});
+
+test('a comparison that is ready goes in the same way', async () => {
+  const [pictures, words] = [gate(), gate()];
+  const checks = () => bench.asked.filter((a) => /whether the model matches the real part/.test(a.prompt)).length;
+  for (const n of [1, 2, 3]) {
+    const before = await bench.page.evaluate((to) => ((window.side = to), [...document.querySelectorAll('#views img')].at(-1)?.src), side + 4 + n);
+    await until((src) => [...document.querySelectorAll('#views img')].at(-1)?.src !== src, before);
+  }
+  for (let seen = -1; seen !== bench.asked.length; ) {
+    seen = bench.asked.length;
+    await wait(4000);
+    await idle();
+  }
+  const from = checks();
+  const six = [1, 2, 3, 4, 5, 6].map((i) => peg(`row_${i}`, i * 6 - 20, { at: [i * 6 - 20, 7, 10] }));
+  bench.answers = [[{ say: 'Six more pegs.' }, ...six], [{ wait: pictures.opened }, { say: 'One more.' }, peg('compared', 38)], [{ say: 'Longer.' }, wide(95), { wait: words.opened }, peg('last', -38)]];
+  await speak('There are six more pegs in a row');
+  for (let i = 0; i < 500 && checks() === from; i++) await wait(50);
+  assert.equal(checks(), from + 1);
+  await speak('Stretch it a little more, to my finger.');
+  await dimsAre('95 mm', '20 mm', '13 mm');
+  const were = await ids();
+  pictures.open();
+  await listed(...were, 'compared');
+  assert.ok(await working(), 'the words are still being answered');
+  words.open();
+  await listed(...were, 'compared', 'last');
+  await idle();
+  assert.deepEqual(bench.errors, []);
+});

@@ -405,10 +405,33 @@ What is known, from one run of each, so the numbers are rough:
 - Thinking cannot be switched off from outside. `MAX_THINKING_TOKENS=0`, `CLAUDE_CODE_DISABLE_THINKING=1`, `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1` and `alwaysThinkingEnabled: false` were tried, and Claude still thought for up to 2,500 tokens. What does help is asking for less
 - Asked only for "a simple stand-in, one to three steps, it is worked out properly in a moment", the same model finished in 3 to 10 s. The wording is not right yet: in three of the five tries it only said something and added nothing
 
-- [ ] C-040a Two answers to a sentence. A quick one with short instructions puts a simple stand-in on the model or changes the size that was said. The full one follows and takes the stand-in's place under the same id, so nothing is there twice. When the words are not about the part, there is no stand-in
+Measured again on 2026-12-29 (C-040e). "Now" is version 649 (97ec60d0). Versions count the commits to `talk-cad`. Each recording was played once per version, on a busy Mac (load 117 to 225), so the seconds are rough. Times are from `scripts/delay.mjs`, scores from the private practice set:
+
+| What | Version | Middle | Worst | Score of 100 |
+| --- | --- | --- | --- | --- |
+| Stapler 20261228-191812, his own session | 31 | 15.0 s | 34.8 s | 75 |
+| the same, played again | 462 | 22 s | 66 s | 84 |
+| the same, played again | **649** | **12.2 s** | **31.2 s** | **91** |
+| Stapler 20261228-173736, his own session | 5 | 9.0 s | 24.8 s | 56 |
+| the same, played again | 462 | not measured | not measured | not measured |
+| the same, played again | **649** | **13.6 s** | **26.0 s** | **84** |
+| Aim | | 6 s | 15 s | no lower |
+| Box with a hinged lid, `shape-hinged-box`, 3 runs with `--check low` | **649** | **89 s for all answers** | **91 s for all answers** | **86.0** (61.3, 86.0, 86.4) |
+
+The box has no sentences to time, so its seconds are all answers of a run added up (89, 91 and 81 s). Its first rough shape came after 2 s each time. On version 644 it had 81.3 on average (69.9 to 87.2), scored as Claude left it. Scored that way it now has 77.6 (62.3, 84.6, 85.8), which is within what the runs differ.
+
+**The aim for speed is missed, the one for the score is met.** The first stapler is faster than version 462 and than his own session. The second is slower than his own session, but there 22 of 39 sentences changed the model, where it was 13. What takes the time:
+- Waiting for the sentence before. The quick answer itself ends after 1.4 s in the middle (5.9 s at worst) in the first recording and 2.5 s (4.7 s) in the second. But it goes out only together with the full `words` request, and new words wait while an earlier `words` answer is still coming. That was so for 28 of the 31 sentences that a quick answer showed first, and for 14 of 15 in the second. Before their request went out, the 31 and the 15 had waited 6.6 s and 8.3 s in the middle. Sentence to change was 10.4 s (23.3 s at worst) and 11.1 s (22.8 s)
+- Sentences that the full `words` answer showed first, 12 and 5 of them: 14.7 s in the middle and 31.2 s at worst, and 19.9 s and 24.8 s. A `words` answer ends after 10.5 s (21.6 s) and 12.4 s (29.0 s), and its prompt still has 47,730 and 44,559 letters in the middle
+- One sentence in each waited for something else: 25.4 s for a `look`, and 26.0 s for a `repair`, the worst of the second recording
+- A `check` takes longest of all, 56.4 s in the middle of three and 62.7 s for the only one in the second, but no sentence got its first change from one
+
+Stand-ins: quick answers put in 13 and 8. Of these 11 and 6 are in the finished models, each sent again by a full answer under the same id. None was left over, and by name and place none is there twice. The first model may have one other thing twice: `circle_pin` and `foot_disc`, both a disc in the recess underneath. Neither is a stand-in.
+
+- [x] C-040a Two answers to a sentence. A quick one with short instructions puts a simple stand-in on the model or changes the size that was said. The full one follows and takes the stand-in's place under the same id, so nothing is there twice. When the words are not about the part, there is no stand-in
 - [ ] C-040b A request carries only the rules this moment needs, such as nothing about hinges when no picture shows a movement. It is tried on things that are not the stapler, and the models must not get worse
-- [ ] C-040c An answer that comes late does not undo what was said meanwhile. In this session a check asked for at 108 s was put into the model at 193 s, after a dozen more sentences
-- [ ] C-040d After "Stop and save" the recording is safe within 10 s, and the model is finished after that. Here it was still finishing the model after 89 s, and the limit in `catchUp` in `talk-cad/src/app.js` is 90 s. This belongs with C-016b
+- [x] C-040c An answer that comes late does not undo what was said meanwhile. In this session a check asked for at 108 s was put into the model at 193 s, after a dozen more sentences
+- [x] C-040d After "Stop and save" the recording is safe within 10 s, and the model is finished after that. Here it was still finishing the model after 89 s, and the limit in `catchUp` in `talk-cad/src/app.js` is 90 s. This belongs with C-016b
 - [ ] C-040e Measured by playing a session back, with both stapler recordings and at least one other thing. The first change after a sentence comes within 6 s in the middle and 15 s at worst, and the finished model scores no lower than before. Speed and score are always given together
 
 ### T-042: The quick question at once, and no lettering in the room for moving pieces

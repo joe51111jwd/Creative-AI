@@ -26,6 +26,9 @@ test('things with linked pieces are found by the names people say', () => {
       'A box, 80 by 50 by 30 mm, with a lid that slides on', 'a box with a sliding lid', 'a slide-on lid', 'a slide in lid', 'the lid slides out to the front',
       'two boxes with lids that slide', 'a case with a sliding cover', 'a pencil box', 'pencil boxes',
     ],
+    'Winch, hoist or crane': [
+      'a crane with a winch', 'a pulley hoist', 'a cable drum winch', 'a toy crane', 'two winches', 'a block and tackle', 'a tower crane', 'a gantry crane', 'gantry cranes', 'a chain hoist',
+    ],
     'Desk lamp with parallel arms': ['desk lamp', "an architect's lamp", 'this is the lamp arm'],
     'Bench vise': ['vise', 'Green bench vise', 'a bench vice'],
     'Winged corkscrew': ['corkscrew', 'a wing corkscrew', 'two wine openers'],
@@ -88,9 +91,9 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a key chain', 'a belt', 'a chain',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
+    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross', 'a slotted screw', 'return it quickly',
     'a trip to Geneva', 'a Maltese dog', 'my index finger',
-    'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'a gantry crane', 'gantry cranes',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
     'a car phone holder', 'a steering wheel', 'a cartridge', 'a wheel', 'a car',
@@ -450,6 +453,30 @@ test('the stated ties of a slide move the nut as the thread does and the belt as
   near(nut, -pointAt([{ ...screw, rise: pitch }], { screw: 360 }, 'screw', [0, 0, 0])[0]);
   const joints = [turns('pulley', [0, 1, 0], [0, 0, 0]), carriage];
   assert.ok(meshes(joints, [{ id: 'belt', joints: ['pulley', 'carriage'], ratio: (Math.PI * 12) / 360 }], 'pulley', 'pulley', 'carriage', [0, 0, 6], 0) > 0.01);
+});
+
+test('the stated ties of a crane lift the hook as fast as the rope runs and keep it upright', () => {
+  says('Winch, hoist or crane', 'ratio pi * drum diameter / 360', 'drum diameter over pulley diameter', 'pi * drum diameter / 720', 'the axes of boom, drum and pulley are "-Y"', 'that of "drop" is "+Y"');
+  const [drum, pulley, end] = [20, 30, 200];
+  const joints = [
+    turns('boom', [0, -1, 0], [0, 0, 0]),
+    turns('drum', [0, -1, 0], [-40, 0, 0], { on: 'boom' }),
+    turns('pulley', [0, -1, 0], [end, 0, 0], { on: 'boom' }),
+    turns('drop', [0, 1, 0], [end, 0, 0], { on: 'boom' }),
+    { id: 'hook', group: 'hook', on: 'drop', type: 'slide', dir: [0, 0, 1], min: -500, max: 500 },
+  ];
+  const ties = [
+    { id: 'lift', joints: ['drum', 'hook'], ratio: (Math.PI * drum) / 360 },
+    { id: 'run', joints: ['drum', 'pulley'], ratio: drum / pulley },
+    { id: 'upright', joints: ['boom', 'drop'], ratio: 1 },
+  ];
+  const front = [end + pulley / 2, 0, 0]; // where the rope leaves the pulley
+  assert.ok(meshes(joints, ties, 'drum', 'pulley', 'hook', front, 2) > 0.01);
+  const values = ride(joints, ties, 'boom', 40);
+  const [top, low] = [front, [front[0], 0, -90]].map((p) => pointAt(joints, values, 'hook', p));
+  near(top[0], low[0]);
+  near(top[2] - low[2], 90);
+  assert.ok(top[2] > 100);
 });
 
 test('the stated tie rod turns both front wheels by the same angle', () => {

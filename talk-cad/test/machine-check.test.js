@@ -61,6 +61,17 @@ test.slow('machine_xy_table_built_as_told_goes_its_whole_travel_both_ways', asyn
   assert.deepEqual(part.joints.filter((j) => j.on === 'cross_carriage').map((j) => j.group), ['upper_screw', 'table']);
 });
 
+test.slow('machine_winch_built_as_told_lifts_its_hook_as_far_as_the_drum_winds_up', async () => {
+  const part = said('winch');
+  const drum = part.joints.find((j) => j.id === 'drum_turn');
+  const stroke = (drum.max / 360) * Math.PI * part.params.drum_d.value;
+  const result = await machineCheck(part, [{ stroke }]);
+  assert.deepEqual(failed(result), [], describe(result));
+  assert.match(result.lines.at(-1).reason, /hook_slide goes 35 mm with drum_turn/);
+  part.features.find((f) => f.id === 'rope_hole').off = true;
+  assert.ok(failed(await machineCheck(part)).includes('no groups run through each other'), 'the hook block needs a hole for the rope');
+});
+
 test.slow('machine_telescope_built_as_told_extends_by_its_travel_and_keeps_its_overlap', async () => {
   const part = said('telescope');
   const slides = () => part.joints.filter((j) => j.type === 'slide');

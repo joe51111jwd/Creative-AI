@@ -541,6 +541,28 @@ Ties: one for each slide, from its screw to its carriage, ratio pitch / 360 in m
 Moves: the first carriage takes the whole second slide along, and the second carriage moves across it. A third, upright slide is built the same way "on" the second carriage.`,
   },
   {
+    name: 'Winch, hoist or crane',
+    words: ['winch', 'hoist', 'crane', 'cable drum', 'rope drum', 'windlass', 'block and tackle', 'pulley hoist'],
+    about: `Bodies: a frame, a drum on its shaft with a crank or motor, a ratchet or worm that holds the load, a rope and a hook. A crane also has a base, a tower that slews on it, and a boom with a pulley at its end.
+Drum: a round core, 0.08 to 0.12 across and as long as it is wide, between two flanges 1.5 to 1.8 times as wide, all one body with the shaft. The turns of rope on it are part of the core's width.
+Held: the shaft in round holes in two side plates, one on each side of the drum, 0.2 mm wider all round, with a collar outside one plate. The plates clear the flanges by 0.5 to 1 mm.
+Drive: a crank outside one plate, its arm 1.5 to 2 times the drum's width long, fixed on the shaft, or a motor on that plate with its shaft in the drum.
+Hold: a ratchet wheel fixed on the shaft between plate and crank, its pawl on a pin in the plate, with winding up as the free way; or a worm on the crank's or motor's shaft and its wheel on the drum's, with 1 start. Without one of them the load turns the drum back.
+Boom: two parallel bars 1 long, joined by crosspieces below the rope. Its hinge pin sits in two cheeks of the tower, about 0.2 from the rear end. The drum is between the bars behind that pin and so balances the boom, high enough that drum and crank clear the tower when the boom is up.
+Pulley: a disc 0.08 to 0.12 across between the ends of the bars, on a pin fixed in both, with a groove 1 mm wider than the rope and at least twice as deep as it is thick. Hubs or spacers keep it in the middle, in line with the drum.
+Tower: a round plate on the base with a pin down its middle into a hole in the base, and the two cheeks. A crane that need not slew has the cheeks on the base.
+Hook: a block with the hook under it, below the front of the pulley, where the rope comes down. At its highest it stays 3 to 5 mm below the pulley.
+Rope: a solid "tube" about 1 mm thick, in groups of its own, never in that of the drum or hook. It stays 0.2 to 0.5 mm clear of drum, groove and all else: that is no collision, and near enough to count as held. One piece, group "rope", goes straight from the top of the drum to the top of the pulley, with a "fixed" joint "on" the boom. The other, group "drop", starts 0.5 mm further, bends over the front of the pulley and hangs down into the hook block at its lowest.
+Rope and hook: a step cannot get shorter, so the block has a hole for the rope right through, 0.5 mm wider all round, and the hook's shank stands beside that hole. The block then runs up along the rope, whose end shows below it.
+Model it with the boom level or at its lowest and the hook at its lowest, all joints at 0.
+Joints: the drum with its shaft, crank and ratchet wheel is one group with one hinge, "on" the boom, from 0 to travel divided by the tie's ratio. The pulley has a hinge "on" the boom. The tower has a hinge about "+Z", the boom one about its pin, 0 to 45, "on" the tower. "drop" has a hinge about the pulley's axis, "on" the boom, and the hook a slide along "+Z", "on" "drop". With the boom toward +X the axes of boom, drum and pulley are "-Y", so that lifting is positive, and that of "drop" is "+Y". All that are taken along get wide limits.
+Ties: from drum to hook, ratio pi * drum diameter / 360 in mm per degree. From drum to pulley, drum diameter over pulley diameter. From boom to "drop", ratio 1, which keeps rope and hook upright while the boom tilts.
+Loose pulley at the hook: the rope goes down, round a second pulley in the hook block and up again to an eye on the boom. The hook then goes half as far and lifts twice as much: ratio pi * drum diameter / 720. Draw both straight runs, one on each side of that pulley, and leave out the bend under it.
+Winch alone: base, two side plates, drum, crank and ratchet. The rope leaves the drum straight to the hook, whose slide points along it to the drum. No boom, pulley or tower. A hoist hangs such a frame from a bracket, with the rope going straight down.
+Gantry or tower crane: the beam does not tilt. A trolley with the winch, or with the pulley, has a slide along it, and the hook's slide is "on" the trolley.
+Moves: turning the drum winds the rope up and lifts the hook while the pulley turns along. Slewing takes tower, boom, drum and hook round together, and raising the boom takes the drum, pulley and hook along.`,
+  },
+  {
     name: 'Wheels on axles',
     words: ['toy car', 'toy truck', 'model car', 'cart', 'wagon', 'trolley', 'wheels on an axle', 'wheel and axle', 'wheels and axles'],
     about: `Bodies: a body, two axles and four wheels, two fixed to the ends of each axle; with steering also two uprights and a tie rod.
@@ -634,6 +656,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // Whole words, singular or plural, also "gearboxes". Longer names go first, so that "ballpoint pen"
 // is one mention and not two, and "scissors jack" is no mention of scissors.
 // "Robot" has to be all there is: a robot vacuum or a mowing robot has no arm. A gantry crane is no table.
+// A paper crane is a bird, and to crane a neck or hoist the sails takes no machine.
 // A gimbal joint is a universal joint.
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
@@ -642,7 +665,14 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
 const TRIPOD = '(?<! (?:(?:for|on|onto|to) (?:an?|the|any)(?: \\w+)?|my|your) )tripod(?! (?:head|mount|adapter|plate|screw|thread|socket))';
 const ONLY = {
-  robot: '(?<=^ )robot(?=s? $)', gimbal: 'gimbal(?! joint)', gantry: 'gantry(?! cranes? )', rover: '(?<! (?:land|range) )rover', 'toy car': `toy car${STEERS}`, 'model car': `model car${STEERS}`,
+  robot: '(?<=^ )robot(?=s? $)',
+  gimbal: 'gimbal(?! joint)',
+  gantry: 'gantry(?! cranes? )',
+  crane: '(?<! (?:paper|origami) )crane(?! (?:my|your|his|her|their|the|fly|flies) )',
+  hoist: 'hoist(?! (?:it|them|the|this|that|my|your) )',
+  rover: '(?<! (?:land|range) )rover',
+  'toy car': `toy car${STEERS}`,
+  'model car': `model car${STEERS}`,
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };

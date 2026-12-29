@@ -6,6 +6,7 @@ import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asks
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
+import { createEarlierParts } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
 import { createKeptPictures } from './kept-pictures.js';
@@ -92,6 +93,8 @@ const store = {
     }
   },
 };
+
+const earlierParts = createEarlierParts(store, `${STORE}-earlier`, (part) => asFiled(part));
 
 // Served from this computer, the page also records. It builds as they talk unless told only to record.
 let trouble = ''; // what is wrong with the recording: it stays on screen until that changes
@@ -966,6 +969,14 @@ function keepPart() {
   trace('part', { file, name: s.part.name }, why);
 }
 
+// The undo steps run out, so a finished part of their own is also listed in the Save menu.
+function listFinished() {
+  if (s.example || !hasSteps(s.part)) return;
+  const { part, talk, units, invented } = snapshot();
+  earlierParts.add({ name: part.name, time: Date.now(), part, talk, units, invented });
+  drawEarlier();
+}
+
 const newPart = () => startPart();
 
 function startPart(opened = false) {
@@ -973,6 +984,7 @@ function startPart(opened = false) {
   stopTurn();
   toSave = [];
   keepPart();
+  listFinished();
   const units = s.units;
   // Undo must not bring the example back as if it were their own part.
   if (s.example) {
@@ -3870,7 +3882,7 @@ function save() {
     // The part comes first, so the steps make room for it.
     store.set(UNDO_STORE, null);
     stored = [];
-    if (!savePart()) return cannotKeep(NO_ROOM);
+    if (!savePart() && !earlierParts.makeRoom(savePart)) return cannotKeep(NO_ROOM);
     changed = true;
   }
   cannotKeep('');
@@ -4122,6 +4134,30 @@ function openProject({ pictures, ...data }) { // the pictures would fill the bro
   say(`Opened ${s.part.name}.${theirs ? ' Undo brings the last part back.' : ''}`);
   if (pictures) openSavedPictures(pictures);
 }
+function drawEarlier() {
+  const parts = earlierParts.list();
+  $('earlier').hidden = !parts.length;
+  $('earlier-list').replaceChildren(...parts.map((entry) => {
+    const { name, time, ...project } = entry;
+    const when = new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const open = Object.assign(document.createElement('button'), { type: 'button' });
+    open.append(Object.assign(document.createElement('span'), { textContent: name }), Object.assign(document.createElement('time'), { textContent: when }));
+    open.onclick = () => {
+      openProject(clone(project));
+      $('save').open = false;
+    };
+    const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove' });
+    remove.setAttribute('aria-label', `Remove ${name}, ${when}`);
+    remove.onclick = () => {
+      earlierParts.remove(time);
+      drawEarlier();
+      $('save').querySelector(parts.length > 1 ? '#earlier > summary' : 'summary').focus();
+    };
+    const row = document.createElement('li');
+    row.append(open, remove);
+    return row;
+  }));
+}
 // Unless another part is opened or begun while they are read.
 async function openSavedPictures(pictures) {
   const of = picturesOf;
@@ -4290,7 +4326,10 @@ $('put-back').onclick = () => putPiecesBack();
 $('units').onclick = () => setUnits(bareUnit() === 'in' ? 'mm' : 'in');
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => viewer.turn(b.dataset.view);
 for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => saveFile(b.dataset.save);
-$('save').addEventListener('toggle', hideOldResult);
+$('save').addEventListener('toggle', () => {
+  hideOldResult();
+  if ($('save').open) drawEarlier(); // another tab may have changed them
+});
 $('open').onchange = $('open-here').onchange = (e) => {
   const [file] = e.target.files;
   e.target.value = '';

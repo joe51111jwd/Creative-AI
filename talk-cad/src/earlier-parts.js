@@ -1,0 +1,36 @@
+// Keeps the parts someone finished in this browser, newest first, for when their undo steps are gone.
+// Each is what openProject() takes, with its name and the time it was left, and without its pictures.
+
+const MOST = 10;
+
+// `store` reads and writes one value by its key, and `set` says whether there was room for it.
+// `asText` gives what makes two parts the same one.
+export function createEarlierParts(store, key, asText = JSON.stringify) {
+  const list = () => {
+    const kept = store.get(key);
+    return Array.isArray(kept) ? kept : [];
+  };
+  return {
+    list,
+    // False when there is no room for even this one, and then those there were stay.
+    add(entry) {
+      const same = asText(entry.part);
+      const parts = [entry, ...list().filter((p) => asText(p.part) !== same)].slice(0, MOST);
+      while (parts.length && !store.set(key, parts)) parts.pop();
+      return parts.length > 0;
+    },
+    remove(time) {
+      store.set(key, list().filter((p) => p.time !== time));
+    },
+    // Drops the oldest, one at a time, until `write` works. When it never does, they all stay.
+    makeRoom(write) {
+      const parts = list();
+      for (let left = parts.length - 1; left >= 0; left--) {
+        store.set(key, parts.slice(0, left));
+        if (write()) return true;
+      }
+      if (parts.length) store.set(key, parts);
+      return false;
+    },
+  };
+}

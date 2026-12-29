@@ -32,6 +32,7 @@ What works in both, and what the camera adds:
 - **Move it a little:** say "move the holes 5 mm to the left" or "shift the ribs up by 3 mm", and it is done at once. Without a number, as in "move the holes a bit to the left" or "nudge the ribs up", it goes a small share of the model's size, and the page says how far. Left, right, up, down, forward and back are as you see them from the front. When the name fits several things, or the piece is on a hinge or slide, Claude works it out.
 - **Remove a piece:** say "remove the lid", "delete the hole" or "get rid of the ribs", and it is gone at once, with its hinge or slide. "Remove the lid and the spring" takes out both. Say "undo" to bring back all that went, or "bring back the lid" later on, which keeps what you changed since. When a name fits several things, or something that stays needs that piece, Claude works it out.
 - **Start again:** press **New part**, or say "new part", "start over", "delete everything" or "delete the whole thing", and the model is gone from the screen at once. Undo brings it back.
+- **Earlier parts:** the last 10 parts you left for another one are listed under **Earlier parts** in the Save menu, kept in this browser without their pictures.
 - **Take it apart:** when the part has several pieces, press Take apart, or say "take apart", "take it apart", "pull it apart" or "show me the pieces", and they move away from each other so that you see each one whole. Press Put together, or say "put together", "put it together" or "put it back together", to bring them back. Only the view changes, not the part.
 - **Lift a piece out:** drag a piece that has no joint and it comes along on its own; hold Shift to turn it. A drawer comes free too when you pull it past its end. Press Put it back, or say "put it back", "put the lid back" or "bring the lid back", and it returns to its place. Only the view changes, not the part.
 - **Name it:** type over the name above the model, or say "rename it to phone stand" or "name the part phone stand". It changes at once, and saved files get that name.
@@ -88,6 +89,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/turned.js` | what Claude is told of when a side was shown and what came before it |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js`, `notes.js`, `newest.js` | recording a session and watching it back |
 | `src/kept-pictures.js` | keeps the pictures of the part in this browser, so that they outlast a reload |
+| `src/earlier-parts.js` | keeps the last finished parts in this browser, for the list in the Save menu |
 | `src/project-pictures.js` | puts those pictures into a project file as text, and gets them out again |
 | `src/awake.js` | keeps the screen on while the camera is live |
 | `src/rule.js` | the steel rule under the model, which measures it and shows that you are heard |

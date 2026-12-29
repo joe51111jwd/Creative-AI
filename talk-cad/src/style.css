@@ -51,6 +51,14 @@ button, .button, summary { cursor: pointer }
 .menu p { padding: 6px 10px; font-size: 14px }
 [data-save=pieces] b { flex-basis: auto }
 #save-note { color: var(--guess-ink) }
+#earlier > summary { padding: 10px; border-radius: 6px }
+#earlier ul { max-height: 264px; overflow-y: auto }
+#earlier li { display: flex }
+#earlier button { min-height: 44px; padding: 6px 10px; border: 0; border-radius: 6px; background: none; font-size: 14px }
+#earlier button:first-child { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; text-align: left }
+#earlier button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent) }
+#earlier span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+#earlier time { white-space: nowrap }
 
 /* layout */
 main { flex: 1; min-height: 0; display: grid; gap: 0 14px; padding: 0 12px 12px; grid-template: "side model sizes" minmax(0, 1fr) "side bar sizes" auto / clamp(330px, 29vw, 480px) minmax(0, 1fr) clamp(256px, 20vw, 320px) }

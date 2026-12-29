@@ -1556,3 +1556,74 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence files: events, models and scripts in `/private/tmp/t043f1.92KqPa`, without the films and pictures; macOS clears it after a while
 - Brief conflicts or change requests: none
 - Next step: `delay.mjs` could tell a change made for the sentence from one that a `check` or `look` happened to bring, as the three slowest are all of that kind. What is left then is Claude's time to the first word of `words`, up to 20.6 s
+
+### Entry 051
+- Date: 2026-12-29 15:37 PST
+- Agent: Claude Code
+- Goal: measure the wait from sentence to change and the finished models on two things that are not a stapler, before and after full questions go out side by side, T-043f-2 (C-043f, card #1169)
+- What changed: a row in talk-cad/TRIED.md and this entry. No app code
+- Versions: old is b3828a7c, the last commit before T-043a-5 (1f5209d2, card #1257). New is b05fc6a6. Two hours of other work lie between them too, and the prompt of a full question grew from about 40,000 to 62,000 letters, so this compares two versions of the app and not T-043 alone
+- Result. Times in seconds, middle / worst, from `delay.mjs`. It takes every sentence as asking for a change, so the times for those and for all are the same. "By hand" adds the sentences it gives no change for although their lines went into the model, up to the next rebuild that began after the first of them. Scores from `say-case.mjs --score` of the new version, shape / form / size
+
+  | thing | run | version | sentence to change | by hand | changed nothing | score | steps there twice | two joints |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | egg case | 1 | old | 10.1 / 79.0 | 10.1 / 79.0 | 0 of 13 | 92.9 / 94.1 / 84.1 | none | none |
+  | egg case | 1 | new | 6.8 / 39.1 | 10.0 / 39.1 | 3 of 13 | 93.1 / 95.1 / 85.0 | none | none |
+  | egg case | 2 | old | 5.8 / 71.2 | 15.2 / 71.2 | 2 of 13 | 92.3 / 92.6 / 81.6 | none | none |
+  | egg case | 2 | new | 4.1 / 17.3 | 9.4 / 17.3 | 3 of 13 | 87.7 / 89.1 / 68.1 | right ball | none |
+  | hinged box | 1 | old | 4.0 / 9.3 | 4.0 / 9.3 | 0 of 12 | 80.4 / 84.0 / 78.1 | none | none |
+  | hinged box | 1 | new | 5.0 / 18.2 | 5.0 / 18.2 | 0 of 12 | 78.2 / 79.8 / 74.3 | tab | none |
+  | hinged box | 2 | old | 3.3 / 26.2 | 3.3 / 26.2 | 1 of 12 | 75.9 / 80.3 / 73.2 | none | none |
+  | hinged box | 2 | new | 2.5 / 8.7 | 2.6 / 8.7 | 2 of 12 | 77.1 / 80.6 / 72.7 | tab, notch | none |
+
+  | goal, reached in both new runs? | egg case | hinged box |
+  | --- | --- | --- |
+  | 6 s in the middle | **no** (6.8 and 4.1; by hand 10.0 and 9.4) | **yes** (5.0 and 2.5) |
+  | 15 s at worst | **no** (39.1 and 17.3) | **no** (18.2 and 8.7) |
+  | the score is no lower | **no, 2.2 lower in the mean, though that may be chance, as two runs of one version differ by up to 5.4** (92.6 > 90.4) | **no, 0.5 lower in the mean, though that may be chance, as two runs of one version differ by up to 4.5** (78.2 > 77.7) |
+
+- What it shows:
+  - the egg case's worst wait was shorter in both pairs. In the box one pair got better and one worse, so two runs show no gain there
+  - **sentences on one piece that are out side by side make it twice.** Box run 2: "There is a notch in the front" and "The notch is 16 mm wide" went out together at 45.5 s and came back as `new_7` and `new_8`; the two on the tab as `new_14` and `new_15`. Box run 1: when the first whole model (`fill`) went in at 63.4 s, six sentences were asked again within a second, each by itself, and the two on the tab came back as `new_15` and `new_16`. The old version asks them again in one question, and made nothing twice. Egg run 2: one answer made both balls, and a later one made the right egg a copy of the left, ball included. The scores hardly notice, as the two lie on top of each other
+  - the slowest new sentences: "The lid is hollow with a wall of about 2.5 mm" (39.1 s, its first full question was overtaken and asked again), "The lower part is solid with two pockets" (17.3 s) and "The lid swings up on it about 110 degrees" (18.2 s, 13.7 s of them before its full question went out)
+  - the old egg's worst, 79.0 and 71.2 s, were mostly spent on rebuilding, 44.2 and 20.8 s for the last one, with its fitted pockets. The new models have plain pockets, so part of that gain is another way to build and not faster answers
+  - the sentence on how a piece moves got its change after 40.7, 28.8 > 20.4, 3.0 s (egg lid) and 3.5, 26.2 > 18.2, 7.4 s by hand (box lid). The detail named in passing: the dent 10.1, 15.2 by hand > already there, 14.2 s; the tab 3.2, 22.9 > 3.0, 7.7 s
+- The sentences, made into sessions with `say-case.mjs <thing> --words <file> --out <folder>`
+  - `shape-egg-case`
+    1. This is a little case shaped like a smooth flat pebble
+    2. It is 72 mm wide, 54 deep and about 30 tall with the lid closed
+    3. It has a small flat on the bottom to stand on
+    4. It is split level 16.5 mm above the bottom and the upper part is a lid
+    5. The lid is hollow with a wall of about 2.5 mm
+    6. There is a hinge pin at the back, 20 mm long
+    7. The lid swings up on it about 100 degrees
+    8. The lower part is solid with two pockets side by side, 30 mm apart from centre to centre
+    9. In each pocket sits an egg-shaped piece, 18 mm wide, 24 deep and 18 tall
+    10. Each egg has a 9 mm ball growing out of its side towards the middle and the front
+    11. You open the lid with your thumb in the shallow dent in the middle of the front rim
+    12. The two eggs mirror each other and stand half out of their pockets
+    13. Both eggs lift straight up out of their pockets
+  - `shape-hinged-box`
+    1. This is a small box with a hinged lid
+    2. The box is 60 mm wide, 40 mm deep and 25 mm tall without the lid
+    3. The walls of the box are 2.5 mm thick
+    4. It is open at the top
+    5. The lid is 8 mm tall and sits on top of the box
+    6. The lid is hollow too, with walls 2 mm thick
+    7. The hinge at the back is a round barrel, 30 mm long and 5 mm across
+    8. The lid swings up on it about 110 degrees
+    9. There is a notch in the front of the box for your finger
+    10. The notch is 16 mm wide and goes 6 mm down from the rim
+    11. You open it with the little tab on the front of the lid
+    12. The tab is 12 mm wide, 4 mm thick and sticks out about 5 mm
+- Decisions (and why):
+  - a goal is reached only when both new runs reach it, as one lucky run is no proof
+  - each pair was started by one script, so that it takes one turn in the line for browser scripts and both versions really play at once
+  - the pebble says "with the lid closed" and the box "without the lid", so that no height can be read two ways
+- Problems:
+  - very busy Mac, load 120 to 292. It hits both versions of a pair alike, but the seconds are higher than on a quiet one
+  - the first start was cut off after about 20 s and its pair is not counted. All eight runs here are from the second start, and none was left out
+  - no camera and no real voice, and two runs each, so differences of a few points or seconds may be chance
+- Evidence: sessions, recordings, models and scripts are in `/private/tmp/t043f2.LdGa9t`, which macOS clears after a while
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD
+- Next step: let sentences on the same piece share one question, or let a later answer take over the new step of an earlier one when both make the same piece, also when sentences are asked again after the first whole model. Then play these two sessions again and look for doubled steps

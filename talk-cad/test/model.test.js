@@ -5899,3 +5899,39 @@ test('"it" is the main thing of a part whose pieces have sizes of their own', ()
   assert.equal(read('make it longer', made('Storage box', lengths('Length', 'Total length', 'Box length'))), null, 'two overall lengths');
   assert.deepEqual(read('make it 200 long', made('Storage box', lengths('Box length', 'Overall length'))), [['l1', 200]], 'the overall one goes first');
 });
+
+test('a short "is" after a name is read as "is" before a size, and stays a possessive before a noun', () => {
+  const size = (label, value, unit = 'mm') => ({ label, value, unit, source: 'said' });
+  const p = { ...withParams({ l: size('Overall length', 160), w: size('Overall width', 60), h: size('Overall height', 40), t: size('Wall thickness', 2), lid: size('Lid thickness', 3), d: size('Hole diameter', 5), a: size('Tilt angle', 30, 'deg') }), name: 'Stapler' };
+  const read = (said, part = p, ...more) => quickEdits(said, part, ...more)?.map((x) => [x.param, x.value, x.unit]) ?? null;
+  const both = (said) => [said, said.replaceAll("'", '’')];
+
+  const cases = [
+    ["the wall's 3 mm", ['t', 3, 'mm']],
+    ["The wall's three mil.", ['t', 3, 'mm']],
+    ["the width's 58", ['w', 58, 'mm']],
+    ["the hole's 6 mm", ['d', 6, 'mm']],
+    ["the hole's 6 mm in diameter", ['d', 6, 'mm']],
+    ["the lid's 4 mm thick", ['lid', 4, 'mm']],
+    ["the height's 45", ['h', 45, 'mm']],
+    ["the tilt's 45 degrees", ['a', 45, 'deg']],
+    ["yeah, the wall's 3 mm now", ['t', 3, 'mm']],
+    ["no, the wall's 3 mm", ['t', 3, 'mm']],
+    ["the length's about 165", ['l', 165, 'mm']],
+    ["the length's more like 165 or so", ['l', 165, 'mm']],
+    ["the part's 158 mm long", ['l', 158, 'mm']],
+    ["the stapler's 158 mm long", ['l', 158, 'mm']],
+    ["it's 158 long", ['l', 158, 'mm']],
+    ["the wall's 1 mm too thick", ['t', 1, 'mm']],
+    ["the width's 58, the height's 45 and the wall's 3 mm", ['w', 58, 'mm'], ['h', 45, 'mm'], ['t', 3, 'mm']],
+  ];
+  for (const [said, ...lines] of cases) for (const text of both(said)) assert.deepEqual(read(text), lines, text);
+  for (const end of ['3 mm', '3 mm?', '40 mm', '40 mm?', '3 mm or 4 mm']) for (const said of both(`the wall's ${end}`)) assert.deepEqual(quickEdits(said, p), quickEdits(`the wall is ${end}`, p), said);
+  assert.deepEqual(quickEdit("the wall's 3 mm", p), quickEdit('the wall is 3 mm', p));
+
+  const toClaude = ["the wall's thickness is 3 mm", "the lid's 4 mm hole", "the wall's 6 mm hole", "the lid's 4 mm thick wall", "the wall's 3 mm and 6 mm holes", "the lid's 2 holes are 6 mm", "is the wall's 3 mm", "the wall's not 3 mm"];
+  for (const said of toClaude) for (const text of both(said)) assert.equal(read(text), null, text);
+
+  const twoWalls = withParams({ side: size('Side wall thickness', 2), back: size('Back wall thickness', 2) });
+  for (const said of both("the wall's 3 mm")) assert.equal(read(said, twoWalls), null, 'which wall?');
+});

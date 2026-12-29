@@ -1598,6 +1598,29 @@ function withoutDoubt(text) {
   return drops && words(plain).some((t, i, w) => t !== 'by' && (BY_SOME.has(t) || (BY_VERB.has(t) && w[i - 1] !== 'the'))) ? text : plain;
 }
 
+// "The wall's 3 mm" as "the wall is 3 mm", as speech recognition writes "is" when it is said quickly. In "the wall's thickness",
+// "the lid's 4 mm hole" and "the lid's 2 screws" a noun follows, so there it stays. "It's" and the like have readings of their own.
+const SHORT_IS = /(?<![\p{L}\p{N}'’-])(?!(?:it|that|this|one|there|here|let|what|which|who|where|when|how)['’])([\p{L}\p{N}-]+)['’]s(?=\s)/giu;
+const BEFORE_SIZE = new RegExp(`^(?:(?:now|just|actually|exactly|${UNSURE}|${AROUND}) )+`);
+const AFTER_SIZE = new Set([...FILLER, 'or', 'by', 'x', 'but', 'not', 'from', 'apart', 'too', 'for', 'then', 'instead', 'again', 'i', 'maybe', 'probably', 'roughly', 'approximately']);
+function withFullIs(text) {
+  return text.replace(SHORT_IS, (said, name, at) => {
+    const [clause] = text.slice(at + said.length).split(/[;:!?]|[.,](?!\d)/);
+    return isSizeAlone(words(words(clause).join(' ').replace(BEFORE_SIZE, '')), 0) ? `${name} is` : said;
+  });
+}
+
+// Whether a size starts at w[i] that no noun follows. In "4 mm and 5 mm holes" the noun may be about both.
+function isSizeAlone(w, i) {
+  const size = readSize(w, i);
+  if (!size) return false;
+  const kindAt = inKind(w, size.next) ? size.next + 1 : size.next;
+  const end = kindAt > size.next || Object.hasOwn(DESCRIBES, w[kindAt] ?? '') ? kindAt + 1 : kindAt;
+  const more = /^(?:and|or|by|x)$/.test(w[end]) ? end + 1 : end;
+  if (readNumber(w, more)) return isSizeAlone(w, more);
+  return end >= w.length || AFTER_SIZE.has(w[end]);
+}
+
 // The clear ways to choose a size, which is the # in them, before its name: "let's go with 165 for the length",
 // "try 165 for the length", "we want 165 for the length".
 // "For a wall" may be about a new one.
@@ -2393,8 +2416,9 @@ function holeSizeNamed(named, part) {
 // "The height is wrong, it is 45" is read as "the height is 45", see editOfWrong().
 // "Make it 200 long" is about the box when the sizes are a "Box length" and a "Lid length", see editOfOutside().
 // "Yeah make the wall 3 mm" is read without its "yeah", see reactingStart().
+// "The wall's 3 mm" is read as "the wall is 3 mm", see withFullIs().
 export function quickEdit(said, part, fallbackUnit = 'mm', asked = []) {
-  const spoken = said.slice(reactingStart(said).length);
+  const spoken = withFullIs(said.slice(reactingStart(said).length));
   const plain = uncounted(spoken).replace(EVERY, 'the ');
   if (plain !== spoken) {
     const line = quickEdit(plain, part, fallbackUnit, asked);
@@ -3005,7 +3029,7 @@ function withoutOwnName(spoken, part) {
 // After a yes or no `question` that is not about these sizes, "yeah" is its answer, so Claude gets that sentence too.
 export function quickEdits(said, part, fallbackUnit = 'mm', asked = [], question = '') {
   const start = reactingStart(said);
-  const spoken = said.slice(start.length);
+  const spoken = withFullIs(said.slice(start.length));
   const plain = withoutOwnName(spoken, part);
   const lines = editsAsSaid(spoken, part, fallbackUnit, asked) ?? (plain === spoken ? null : editsAsSaid(plain, part, fallbackUnit, asked));
   return lines && answersYesNo(start, question) && !lines.some((l) => asked.includes(l.param)) ? null : lines;

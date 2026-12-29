@@ -15,10 +15,10 @@ const block = (name, w) => [
 
 const carryOn = () => bench.page.locator('#carry-on-start');
 
-async function record(name, w) {
+async function record(name, w, more = []) {
   await bench.page.click('#start');
   await until(() => document.querySelector('.clock')?.textContent === '0:01');
-  bench.answers = [block(name, w)];
+  bench.answers = [[...block(name, w), ...more]];
   await speak('A small block with a hole.');
   await dimsAre(`${w} mm`, '20 mm', '10 mm');
   await idle();
@@ -124,6 +124,53 @@ test('after a reload, the saved part can be carried on with', async () => {
   await bench.page.click('#stop-recording');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
+});
+
+const inStrip = (n) => until((k) => document.querySelectorAll('#views img').length === k, n);
+
+test('after a saved recording, a photo from the start screen begins a new part, and one from the tools does not', async () => {
+  const { page } = bench;
+  const before = await page.locator('#views img').count();
+  await page.setInputFiles('#more', 'example/1.jpg');
+  await inStrip(before + 1);
+  await idle();
+  assert.equal(await steps(), 2);
+  assert.equal(await page.locator('#part-name').inputValue(), 'Third block');
+  await page.click('#stop');
+
+  await page.setInputFiles('#photo', 'example/2.jpg');
+  await until(() => !document.querySelector('#steps li'));
+  await inStrip(1);
+  await idle();
+  await page.click('#undo');
+  await dimsAre('70 mm', '20 mm', '10 mm');
+  assert.equal(await page.locator('#part-name').inputValue(), 'Third block');
+  await page.click('#stop');
+  assert.equal(await text('#start-note'), 'Start begins a new part. The last one is saved. Carry on goes on with it.');
+});
+
+test('it says when the part was changed after its recording was saved', async () => {
+  const { page } = bench;
+  const usual = 'Start begins a new part. The last one is saved. Carry on goes on with it.';
+  const changed = 'Start begins a new part. Your changes since the recording are not saved in it. Carry on goes on with it.';
+  await record('Box', 90, [
+    { feature: { id: 'lid', type: 'extrude', depth: 2, at: [0, 0, 8], group: 'lid', shape: { kind: 'rect', w: 10, h: 10 } } },
+    { joint: { id: 'lid_hinge', group: 'lid', axis: '-X', at: [0, 5, 10], min: 0, max: 90, now: 0 } },
+  ]);
+  await page.getByRole('button', { name: 'All recordings' }).click();
+  assert.equal(await text('#start-note'), usual);
+  const slider = page.locator('#joint-lid_hinge');
+  await slider.press('End');
+  assert.equal(await slider.inputValue(), '90');
+  assert.equal(await text('#start-note'), usual, 'a turned joint is not a change');
+
+  await size('Width').fill('95');
+  await size('Width').press('Enter');
+  await until((note) => document.querySelector('#start-note').textContent === note, changed);
+  await page.reload();
+  await until((note) => document.querySelector('#start-note').textContent === note, changed);
+  await page.click('#undo');
+  await until((note) => document.querySelector('#start-note').textContent === note, usual);
 });
 
 test('a part finished before “next part” is saved too, and opens from the recording’s page', async () => {

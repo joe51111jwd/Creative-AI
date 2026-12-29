@@ -78,7 +78,7 @@ let trouble = ''; // what is wrong with the recording: it stays on screen until 
 const recorder = await connectRecorder({ onStats: (m) => rec.stats(m), onTrouble: (text) => problem((trouble = text)), onCamera: (track) => rec.camera(track) });
 
 const fresh = () => ({ part: emptyPart(), talk: [], ask: { text: '', params: [] }, asks: [], units: null, example: false });
-let s = fresh(); // everything worth keeping over a reload
+let s = fresh(); // everything worth keeping over a reload; `filed` is the part as the last recording saved it
 let past = [];
 let future = [];
 let stored = []; // the undo and redo steps as last written to the browser's storage
@@ -1730,6 +1730,11 @@ function drawUndo() {
   $('undo').disabled = !past.length && !unanswered().length;
 }
 
+// The part as a recording saves it. How far a joint is turned is only a way to look at it.
+const asFiled = (part) => JSON.stringify({ ...part, joints: part.joints?.map(({ now: _, ...joint }) => joint) });
+// `true` was kept by an earlier version, which did not remember the part.
+const changedSinceFiled = () => typeof s.filed === 'string' && s.filed !== asFiled(s.part);
+
 // Only recording always begins afresh, so there is nothing to tell then.
 function drawStartNote() {
   $('start-note').hidden = !building || s.example || !s.part.features.length;
@@ -1737,7 +1742,8 @@ function drawStartNote() {
   rec?.carryOn(can);
   const here = can && !rec.offersCarryOn(); // the panel has its own right after a recording
   $('carry-on-start').hidden = !here;
-  $('start-note').textContent = s.filed ? `Start begins a new part. The last one is saved.${here ? ' Carry on goes on with it.' : ''}`
+  const kept = changedSinceFiled() ? 'Your changes since the recording are not saved in it.' : 'The last one is saved.';
+  $('start-note').textContent = s.filed ? `Start begins a new part. ${kept}${here ? ' Carry on goes on with it.' : ''}`
     : `Start goes on with ${s.part.name}. Press New part first to begin another one.`;
 }
 
@@ -1939,8 +1945,9 @@ async function startCamera({ carryOn = false } = {}) {
   draw();
 }
 
-async function usePhotos(files) {
+async function usePhotos(files, fromStart) {
   leaveExample();
+  if (fromStart && s.filed) newPart(); // as Start does
   const unread = [];
   adding++;
   for (const file of files) {
@@ -2081,7 +2088,7 @@ async function finishRecording() {
   rec.saving();
   const project = new Blob([JSON.stringify(snapshot(), null, 2)]);
   const files = s.part.features.length ? { 'model.step': engine.export(s.part, 'step'), 'model.stl': engine.export(s.part, 'stl') } : {};
-  s.filed = true;
+  s.filed = asFiled(s.part);
   save();
   const done = await recorder.stop({ 'project.json': project }, files);
   saving = false;
@@ -2407,7 +2414,7 @@ layOut();
 $('photo').onchange = $('more').onchange = (e) => {
   const files = [...e.target.files];
   e.target.value = '';
-  if (files.length) usePhotos(files);
+  if (files.length) usePhotos(files, e.target === $('photo'));
 };
 $('example').onclick = playExample;
 $('skip').onclick = endExample;

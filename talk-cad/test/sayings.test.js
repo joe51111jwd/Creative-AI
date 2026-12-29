@@ -291,6 +291,12 @@ test('a recording is stopped or marked only while it runs, and only by the whole
   for (const words of ['save the project', 'save it']) assert.equal(live(words), 'saveAloud', words);
 });
 
+test('saving to the computer is asked for by the whole sentence', () => {
+  const { runs } = appWith(STATES[0]);
+  for (const words of ['Save it to my computer.', 'save the file to my computer', 'Can you download the model to this laptop, please?', 'save to the computer']) assert.equal(runs(words), 'saveAloud', words);
+  for (const words of ['save the lid to my computer', 'save it to my computer stand', 'save it to the left']) assert.equal(runs(words), false, words);
+});
+
 const HALTS = ['Stop.', 'okay, stop', 'pause', 'pause recording', 'Pause the recording.'];
 const DONE = ["I'm done.", 'I’m done', 'I am done', "we're done", 'okay, we are done now'];
 

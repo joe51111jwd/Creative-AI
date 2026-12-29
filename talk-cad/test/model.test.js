@@ -3398,6 +3398,17 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
   for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project', 'Save the pieces', 'Keep the pieces apart', 'The pieces are side by side', 'Save the pieces apart from the lid', 'Save the pieces side by side and make them wider', 'Save the pieces as a STEP', 'Save it as a GLB and make it wider', 'Save the piece on the left', 'Save the animation and make it wider', 'Save the film on the glass', 'Put a film on the lid', 'Play the animation', 'Stop the animation', 'The video camera sits here', "Don't save the animation", 'Animation']) assert.equal(fileAsked(plainWords(said)), null, said);
 });
 
+test('every kind of file can be asked for as "the file", by its format, or with "give me"', () => {
+  const kinds = { step: ['STEP', 'S.T.E.P.', 's t e p'], stl: ['STL', 's-t-l'], glb: ['GLB', 'g l b'], json: ['project'], film: ['video', 'MP4', 'animation'] };
+  for (const [format, names] of Object.entries(kinds)) for (const name of names) {
+    const sentences = [`Save the file as ${name}`, `Export this file as an ${name}`, `Save it in ${name} format`, `Okay, download my file in the ${name} format, please.`, `Save it as ${name} format`, `Export to ${name} file format`, `Give me the ${name} file`, `Can you give me an ${name} file?`, `I need the ${name} file`];
+    if (format !== 'step') sentences.push(`Give me the ${name}`, `I need the ${name}`);
+    for (const said of sentences) assert.equal(fileAsked(withoutStart(plainWords(said))), format, said);
+  }
+  assert.equal(fileAsked(plainWords('Save the pieces in STL format')), 'pieces');
+  for (const said of ['Save the step', 'Give me the step', 'Give me a step', 'I need a step', 'I need the step on the left', 'I need it to step', 'Give me the file', 'Save it in STEP', 'Save the file in the lid', 'Give me the STL and make it wider', 'I need a project box', 'I need a video camera holder', 'Give me a film on the lid']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
 test('what a file is for says which kind to save', () => {
   const cases = {
     stl: ['for printing', 'for 3D printing', 'for 3-D printing.', 'for three d printing', 'for 3 d printing', 'for the printer', 'for the 3D printer', 'for my printer', 'for my three-d printer', 'to print', 'to 3D print'],

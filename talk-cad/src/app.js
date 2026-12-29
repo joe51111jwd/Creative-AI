@@ -1285,7 +1285,7 @@ const COMMANDS = [
 const SAVE_COMMANDS = [
   [{ exec: fileAsked }, saveAloud],
   [{ exec: fileNamed }, saveAloud, () => Date.now() < whichFile],
-  [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?$/, () => saveAloud(null)],
+  [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null)],
 ];
 
 const ASKS_SAYINGS = /^(what can i say|what can you do|show me the commands)$/;

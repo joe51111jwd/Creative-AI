@@ -60,6 +60,17 @@ test('a kind of file alone answers which one to save, and leaves the example on 
   assert.equal(bench.asked.length, 0);
 });
 
+test('"save the file as STEP" saves it, and "save it to my computer" asks which kind', async () => {
+  const saved = bench.page.waitForEvent('download');
+  await type('save the file as STEP');
+  assert.equal((await saved).suggestedFilename(), 'shelf-bracket.step');
+  await said('Saved shelf-bracket.step. Bottom holes from front edge and back hole height are still guesses.');
+  await type('save it to my computer');
+  await said('Say which: STEP, STL, GLB or project.');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+});
+
 test('what the file is for says which kind to save, at once or as the answer to which one', async () => {
   for (const [words, name] of [['save it for 3D printing', 'shelf-bracket.stl'], ['for Fusion', 'shelf-bracket.step']]) {
     if (words.startsWith('for')) {

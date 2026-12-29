@@ -7656,6 +7656,35 @@ test('the size of one piece is said with its name, and no overall size turns it 
   assert.equal(says('all', { w: size('Overall width', 160, 'said') }, [160, 60, 3]), 'The lid is 160 mm wide, 60 mm deep and 3 mm high.');
 });
 
+test('the length of a piece that stands upright is asked by the size that changes it, or else is its longest side', () => {
+  const plate = (group, at, len, angle) => ({ id: `${group}_plate`, type: 'extrude', group, axis: '+Y', at, depth: 4, shape: { kind: 'slot', len, w: 20, angle } });
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const arm = {
+    ...withParams({ upper_len: size('Shoulder to elbow', 120), base_h: size('Base height', 50) }),
+    name: 'Robot arm',
+    features: [{ id: 'base', type: 'cylinder', at: [0, 0, 0], d: 100, h: 'base_h' }, plate('upper', [0, 0, 'base_h+upper_len/2'], 'upper_len+20', 90), plate('forearm', [0, 0, 220], 100, 90)],
+  };
+  const asks = (words) => sizeAsked(plainWords(words), arm);
+  for (const words of ['How long is the upper arm?', 'what is the length of the upper arm', "what's the upper arm's length", 'tell me how long the upper arm is', 'how long is the upper arm in inches']) {
+    assert.equal(asks(words), 'upper_len', words);
+    assert.equal(pieceSizeAsked(plainWords(words), arm), null, words);
+  }
+  assert.equal(quickEdits('make the upper arm 150 mm long', arm)[0].param, asks('how long is the upper arm'));
+  for (const words of ['how wide is the upper arm', 'how tall is the upper arm', 'how long is the robot arm', 'how long is the forearm', 'how long should the upper arm be']) assert.equal(asks(words), null, words);
+  for (const words of ['how long is the forearm', 'What is the length of the forearm?', "what is the forearm's length"]) {
+    assert.deepEqual(pieceSizeAsked(plainWords(words), arm), { asked: 'length', name: 'forearm', group: 'forearm' }, words);
+  }
+  for (const words of ['what is the length of the robot arm', 'what is the length of the part', 'what is the length of the handle']) assert.equal(pieceSizeAsked(words, arm), null, words);
+
+  const says = (asked, params, [x, y, z], piece = 'lever') => wholeSizeSaid(asked, withParams(params), [[0, 0, 0], [x, y, z]], 'mm', false, piece);
+  assert.equal(says('length', {}, [20, 10, 120]), 'The lever is 120 mm long.');
+  assert.equal(says('length', { l: size('Overall length', 21) }, [20, 10, 120]), 'The lever is 120 mm long.', 'that length is of the whole part');
+  assert.equal(says('length', { l: size('Lever length', 20) }, [20, 10, 120]), 'The lever is 20 mm long.', 'its own label decides');
+  assert.equal(says('height', {}, [20, 10, 120]), 'The lever is 120 mm high.');
+  assert.equal(says('width', {}, [20, 10, 120]), 'The lever is 10 mm wide.');
+  assert.equal(says('length', {}, [20, 10, 120], null), 'It is 20 mm long.', 'the whole part keeps its height');
+});
+
 test('a question about the weight is told from one that says more, and finds the piece', () => {
   const step = (id, group, more) => ({ id, group, type: 'extrude', depth: 4, shape: { kind: 'rect', w: 9, h: 9 }, ...more });
   const motor = { id: 'servo', type: 'bought', part: 'servo micro' };

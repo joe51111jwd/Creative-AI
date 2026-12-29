@@ -4425,6 +4425,15 @@ test('a closed ring may leave its plane, have few points and be cut', () => {
   near(half.volume, whole / 2, 1e-3);
 });
 
+test('a closed ring goes through any number of points', () => {
+  for (let count = 3; count <= 9; count++) {
+    const out = wire(looped(80, 80, count), { d: 8 });
+    isRing(out);
+    near(out.volume, PI * 16 * 2 * PI * 40, count === 3 ? 0.07 : 0.02);
+  }
+  isRing(wire([[0, 0, 0], [60, 0, -60], [-60, 0, -60], [0, 0, 0]]));
+});
+
 test('a closed ring that runs into itself is refused, and one left open still builds', () => {
   const eight = Array.from({ length: 13 }, (_, i) => (2 * PI * (i % 12)) / 12 + 0.2).map((turn) => [40 * Math.sin(turn), 20 * Math.sin(2 * turn), 0]);
   const said = (out) => {

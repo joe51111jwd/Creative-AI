@@ -1307,13 +1307,17 @@ export function createKernel(r) {
     return pipe;
   }
 
-  // A closed curve through these points as two edges. They meet halfway between two
-  // points, because OpenCascade cannot sweep along a curve that is cut off at one.
+  // A closed curve through these points as two edges. OpenCascade cannot close a tube whose two ends
+  // lie in one plane, as those of half a circle do. So of the places halfway between two points, they
+  // meet at the one where the curve runs most across the way it starts.
   function halvesOf(edge, pts) {
     const knots = knotsOf(pts);
-    const n = Math.floor(pts.length / 2);
-    const middle = (knots[n - 1] + knots[n]) / 2;
-    return [[0, middle], [middle, knots.at(-1)]].map((range) => edgeAlong(r.getOC().BRep_Tool.Curve(edge.wrapped, 0, 0).returnValue, ...range));
+    const end = knots.at(-1);
+    const wayAt = (v) => unit(edge.tangentAt(v / end).toTuple());
+    const start = wayAt(0);
+    const along = (v) => Math.abs(dot(wayAt(v), start));
+    const cut = knots.slice(1).map((v, i) => (knots[i] + v) / 2).reduce((a, b) => (along(b) < along(a) ? b : a));
+    return [[0, cut], [cut, end]].map((range) => edgeAlong(r.getOC().BRep_Tool.Curve(edge.wrapped, 0, 0).returnValue, ...range));
   }
 
   // Whether the curve bends somewhere tighter than a tube of this radius can.

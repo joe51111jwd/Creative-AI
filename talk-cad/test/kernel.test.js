@@ -149,7 +149,7 @@ test('copies that lie apart are joined or cut in one go, with the same result as
   [out, n] = same(rib, 'fuse', 3, 1);
   near(out.volume, 20000 + 4 * 30 * 10);
   assert.deepEqual([out.pieces, n], [1, 3]);
-  [out, n] = same(rib, 'fuse', 3, 2);
+  [out, n] = same({ ...rib, at: [-38, 0, 4] }, 'fuse', 3, 2); // elsewhere, as the first copy above is still known
   near(out.volume, 20000 + 6 * 30 * 10);
   assert.deepEqual([out.pieces, n], [1, 3]);
   // The first of these touches the body, the other two stand clear of it.
@@ -2163,11 +2163,11 @@ test('steps that move to another group, hide, go or swap leave no stale body', a
   find('post').group = 'arm';
   await check([6, 4]);
   delete find('post').group;
-  await check([6, 4]);
+  await check([]); // as it was at first
   find('post').off = true;
   await check([]);
   delete find('post').off;
-  await check([6]);
+  await check([]);
   p.features.splice(p.features.indexOf(find('top')), 1);
   await check([4]);
   // The hole now comes before there is anything to cut.
@@ -2377,6 +2377,75 @@ test('each step is named just before it is built, and only when it is', () => {
   assert.deepEqual(built(), []);
   p.params.d.value = 6;
   assert.deepEqual(built(), ['bore']);
+});
+
+test('going back to one of the last few parts builds and checks nothing again', async () => {
+  let looks = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  const p = part([
+    { ...openArm, group: 'top' },
+    blade(58),
+    block('w', 14, 12, { id: 'channel', at: [0, 60, 0] }),
+    { id: 'round', type: 'fillet', r: 1, edges: { dir: 'Z' } },
+    { id: 'bore', type: 'hole', at: [30, 60, 12], d: 3 },
+    lying({ at: [-30, 60, 6], h: 15, turns: 5 }),
+  ], { w: { value: 80, unit: 'mm' } });
+  const build = (how) => {
+    const ids = [];
+    looks = 0;
+    const out = watched.build(p, { ...how, onStep: (id) => ids.push(id) });
+    return { ids, looks, result: { volume: out.volume, box: out.box, problems: out.problems } };
+  };
+  const again = (want) => assert.deepEqual(build(), { ids: [], looks: 0, result: want });
+  const first = build();
+  assert.ok(first.looks > 0);
+  assert.deepEqual(first.result.problems.filter((x) => x.id).map((x) => x.id), ['blade', 'coil']);
+  p.params.w.value = 90;
+  const second = build();
+  assert.deepEqual(second.ids, ['channel', 'round', 'bore', 'coil']);
+  assert.notEqual(second.result.volume, first.result.volume);
+  p.params.w.value = 80;
+  again(first.result);
+  p.params.w.value = 90;
+  again(second.result);
+  // The only step of its group, hidden and shown.
+  p.features[0].off = true;
+  assert.deepEqual(build({ later: true }).ids, []);
+  delete p.features[0].off;
+  again(second.result);
+  // Only the last three are kept.
+  for (const w of [100, 110]) {
+    p.params.w.value = w;
+    build({ later: true });
+  }
+  p.params.w.value = 90;
+  again(second.result);
+  p.params.w.value = 80;
+  assert.deepEqual(build({ later: true }).ids, second.ids);
+});
+
+test('a step after a changed one is never taken from a part with other steps before it', async () => {
+  const watched = await loadKernel();
+  const p = part(
+    [block('w', 30, 'h'), { id: 'bore', type: 'hole', at: [0, 0, 'h'], d: 'd' }, { id: 'round', type: 'fillet', r: 2, edges: { dir: 'Z' } }],
+    { w: { value: 40, unit: 'mm' }, h: { value: 10, unit: 'mm' }, d: { value: 8, unit: 'mm' } },
+  );
+  const check = async (sizes, want) => {
+    for (const [k, value] of Object.entries(sizes)) p.params[k].value = value;
+    const ids = [];
+    const out = watched.build(p, { onStep: (id) => ids.push(id) });
+    assert.deepEqual(ids, want);
+    const plain = (await loadKernel()).build(p);
+    near(out.volume, plain.volume);
+    boxIs(out, plain.box);
+    assert.deepEqual(out.problems, plain.problems);
+  };
+  await check({}, ['base', 'bore', 'round']);
+  await check({ w: 50, d: 6 }, ['base', 'bore', 'round']);
+  await check({ w: 40 }, ['bore', 'round']); // this hole is known, but only in the wider block
+  await check({ w: 50 }, []);
+  await check({ d: 8 }, ['bore', 'round']); // and this one only in the narrower block
+  await check({ w: 60 }, ['base', 'bore', 'round']);
 });
 
 // An arm 160 mm long along X whose top is a shallow arch through five points.

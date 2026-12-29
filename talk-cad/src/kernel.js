@@ -118,13 +118,29 @@ function checkCrossing(sides) {
   }
 }
 
+// How many different chains of steps are kept for each group, so that undo and redo build
+// nothing. Few, because every body in them stays in the memory of the CAD engine.
+const KEPT = 3;
+// For how many builds the outcome of the checks is kept. It is only text, and one undo may
+// change another group than the next, so this covers more builds than a single group keeps.
+const KEPT_CHECKS = 10;
+
+// Puts what the checks of a build found before that of earlier builds, and drops the oldest.
+function remember(builds, now) {
+  if (!now.size) return builds;
+  return [now, ...builds.filter((old) => [...old.keys()].some((key) => !now.has(key)))].slice(0, KEPT_CHECKS);
+}
+
 export function createKernel(r) {
-  // group -> [{ key, f, made, problems, tools, solid }] after each of its steps in the last build.
+  // group -> { chains, idle }: its last few different chains, the newest first, and how many builds
+  // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid }]
+  // after each step. Chains that start with the same steps share those entries.
   // `made` is the group's body and springs with what was measured of them, `tools` the step's own shapes to light up,
   // `solid` what the step itself is, to find parts that stick out and springs without room.
-  let cache = new Map();
-  let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build looked over
-  let sunk = new Map(); // the step whose solid each spring of the last build looked over lies in, or null
+  const cache = new Map();
+  // For each of the last builds looked over; the first also takes what a look that was cut short found.
+  let compared = []; // whether one step's solids stick out through another's wall, by pair
+  let sunk = []; // the step whose solid each spring lies in, or null
   // Gives every body of the last build, moved on its joint: all together, with the springs
   // apart, and one entry for each group: [{ group, solids, springs }].
   let shown = () => ({ bodies: [], body: null, solid: null, springs: [] });
@@ -1797,15 +1813,12 @@ export function createKernel(r) {
 
   // Compares every hollow step with every other step that adds a solid, before
   // the joints turn them. `made` has the solids of each step, in order. Pauses after each
-  // pair it had to work out. What is no longer needed is only forgotten at the end, so
-  // that a look which is cut short leaves all that is known.
+  // pair it had to work out. That is noted at once, and old builds are only forgotten at
+  // the end, so that a look which is cut short leaves all that is known.
   function* findSticking(made) {
-    const mentioned = new Map();
+    const now = new Map();
     const hollows = made.filter((m) => m.bodies);
-    if (!hollows.length) {
-      compared = mentioned;
-      return [];
-    }
+    if (!hollows.length) return [];
     const shared = new Map(made.filter((m) => m.op === 'add' || m.bodies).map((m) => [m, sharedOf(m, made)]));
     const found = [];
     for (const h of hollows) {
@@ -1813,7 +1826,7 @@ export function createKernel(r) {
         if (m === h || m.op !== 'add') continue;
         const [mine, its] = [shared.get(m), shared.get(h)];
         const pair = JSON.stringify([[m, ...mine.later], [h, ...its.later]].map((list) => list.map(mark)));
-        let out = compared.get(pair);
+        let out = compared.find((old) => old.has(pair))?.get(pair);
         const fresh = out === undefined;
         if (fresh) {
           try {
@@ -1824,13 +1837,13 @@ export function createKernel(r) {
             out = false; // the shapes cannot be compared, and the part itself is fine
           }
         }
-        compared.set(pair, out);
-        mentioned.set(pair, out);
+        now.set(pair, out);
+        if (fresh) (compared[0] ??= new Map()).set(pair, out);
         if (out) found.push({ id: m.id, level: 'warning', text: `"${m.id}" sticks out through the wall of "${h.id}"` });
         if (fresh) yield;
       }
     }
-    compared = mentioned;
+    compared = remember(compared, now);
     return found;
   }
 
@@ -1874,7 +1887,7 @@ export function createKernel(r) {
   // Compares every spring with the bodies as they stand at the end, before the
   // joints turn them. Pauses and forgets as findSticking() does.
   function* findSunkSprings(chains, groups, made) {
-    const mentioned = new Map();
+    const now = new Map();
     const found = [];
     for (const m of made) {
       if (!m.core) continue;
@@ -1891,20 +1904,21 @@ export function createKernel(r) {
           return steps.filter((e, i) => i <= whole || near(e.solid));
         });
         const key = JSON.stringify([m.key, ...around.map((e) => (e.solid ? mark(e.solid) : e.key))]);
-        if (sunk.has(key)) id = sunk.get(key);
+        const known = sunk.find((old) => old.has(key));
+        if (known) id = known.get(key);
         else {
           fresh = true;
           m.core().forEach((sleeve, i) => { id ??= solidAround(sleeve, m.threads()[i], groups, made); });
         }
-        sunk.set(key, id);
-        mentioned.set(key, id);
+        now.set(key, id);
+        if (fresh) (sunk[0] ??= new Map()).set(key, id);
       } catch {
         // the shapes cannot be compared, and the part itself is fine
       }
       if (id) found.push({ id: m.id, level: 'warning', text: `"${m.id}" lies inside the solid of "${id}": make that body hollow, or move the spring into its space` });
       if (fresh) yield;
     }
-    sunk = mentioned;
+    sunk = remember(sunk, now);
     return found;
   }
 
@@ -1913,7 +1927,21 @@ export function createKernel(r) {
   // A compound takes over the shapes it is given, so the cached ones go in as copies.
   const together = (list) => (list.length > 1 ? r.makeCompound(list.map((s) => s.clone())) : list[0] ?? null);
 
-  // Rebuilds each group from its first step that changed. A step that fails is skipped
+  // Keeps the chains of this build. One that is the start of another needs no place of its own.
+  function keep(chains, changed) {
+    const startsWith = (long, short) => long[short.length - 1] === short.at(-1);
+    for (const [group, chain] of chains) {
+      const old = cache.get(group)?.chains ?? [];
+      const newest = old.find((c) => startsWith(c, chain)) ?? chain;
+      cache.set(group, { chains: [newest, ...old.filter((c) => !startsWith(newest, c))].slice(0, KEPT), idle: 0 });
+    }
+    if (!changed) return;
+    for (const [group, kept] of cache) {
+      if (!chains.has(group) && ++kept.idle >= KEPT) cache.delete(group);
+    }
+  }
+
+  // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
   // id of each step just before it is built. With `later`, parts that stick out and springs
   // without room are not looked for: check() does that, and returns only those problems. It is
@@ -1924,7 +1952,8 @@ export function createKernel(r) {
     check = nothing;
     const scope = scopeOf(part);
     const num = (v) => evaluate(v, scope);
-    const chains = new Map(); // the new cache
+    const chains = new Map(); // the steps of each group in this build
+    let changed = false; // whether any step had to be built
     const problems = [];
     const toolShapes = {};
     const stepSolids = []; // in step order, whatever their group
@@ -1936,11 +1965,12 @@ export function createKernel(r) {
       const chain = chains.get(group);
       const uses = [...paramsUsed(f, part)].sort().map((k) => [k, scope[k]]);
       const key = JSON.stringify([f, uses]);
-      // Only good while every earlier step of the group came from the cache too.
-      const old = cache.get(group);
+      // Only good while every earlier step of the group came from the same chain. An entry is
+      // only ever reused after the very entries it was built on, so the one before tells.
       const at = chain.length;
-      let entry = old?.[at]?.key === key && (at === 0 || chain[at - 1] === old[at - 1]) ? old[at] : null;
+      let entry = cache.get(group)?.chains.find((old) => old[at]?.key === key && (at === 0 || chain[at - 1] === old[at - 1]))?.[at];
       if (!entry) {
+        changed = true;
         if (i > 400) throw new Error('too many steps');
         entry = { key, f, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null };
         onStep?.(f.id);
@@ -1964,7 +1994,7 @@ export function createKernel(r) {
       if (entry.tools) toolShapes[f.id] = entry.tools;
       if (entry.solid) stepSolids.push(entry.solid);
     });
-    cache = chains;
+    keep(chains, changed);
     if (!forFile) {
       check = function* () {
         return [...yield* findSticking(stepSolids), ...yield* findSunkSprings(chains, groups, stepSolids)];

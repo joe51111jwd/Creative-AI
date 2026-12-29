@@ -92,6 +92,9 @@ test('things with linked pieces are found by the names people say', () => {
     'Gear pump': ['gear pump', 'a gear pump with a hand crank', 'a small water pump', 'an oil pump', 'two water pumps'],
     'Peristaltic pump': ['peristaltic pump', 'a peristaltic pump with three rollers', 'a hose pump', 'a hose pump with a hand crank', 'a dosing pump'],
     'Syringe pump': ['syringe pump', 'a syringe pump with a lead screw', 'two syringe pumps', 'a syringe driver', 'an infusion pump'],
+    'Valve or tap': [
+      'a ball valve', 'two ball valves', 'a water tap', 'a faucet', 'a stopcock', 'a shut-off valve for a hose', 'a shutoff valve', 'a butterfly valve', 'a needle valve', 'a quarter-turn valve', 'a garden tap with a long handle',
+    ],
     'Telescoping pole or nested slide': [
       'a telescoping pole', 'a telescopic tube', 'a telescoping arm', 'a telescopic slide', 'an extending arm', 'two drawer runners', 'a pole that extends', 'arms that extend', 'a tripod with telescoping legs', 'nested tubes',
     ],
@@ -144,6 +147,8 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a V8 engine cover', 'a V twin engine mount', 'an inline four engine cover', 'car engine mounts', 'a cover for my car engine', 'a mount for an old four cylinder engine', 'a cover for an engine with four cylinders',
     'an inline 4 pin header', 'a straight 4 mm rod', 'four cylinders', 'version V8',
     'bicycle pump holder', 'a holder for a bicycle pump', 'a bike pump', 'a water pump bracket', 'pump it up', 'a soap pump', 'a heat pump', 'a syringe', 'a garden hose',
+    'tap a hole', 'a tap', 'tap it for M6', 'an M6 tap', 'tap the screen', 'tap water', 'the valves of an engine', 'a valve cover', 'a heart valve',
+    'a faucet adapter', 'an adapter for my garden tap', 'a bracket for a ball valve', 'a water tap handle',
     'an umbrella stand', 'umbrella holders', 'a stand for my umbrella', 'a base for a big parasol', 'a parasol base', 'a hook for umbrellas', 'an antenna', 'a clothes dryer', 'ribs under the shelf',
     'a train pantograph', 'the pantograph of a model train', 'a copy of this', 'copy the arm', 'trace the drawing',
     'a different gear', 'different gears', 'a robot with differential drive', 'a differential equation',
@@ -243,6 +248,69 @@ test('the stated screw of a syringe pump pushes the plunger by the stated way', 
   const F = (4 * volume) / (Math.PI * B ** 2);
   const joints = [turns('screw', [-1, 0, 0], [0, 0, 0], { max: 36000 }), { id: 'carriage', group: 'carriage', type: 'slide', dir: [1, 0, 0], min: -500, max: 500 }];
   near(ride(joints, [{ id: 'nut', joints: ['screw', 'carriage'], ratio: pitch / 360 }], 'screw', (F * 360) / pitch).carriage, F);
+});
+
+test('a ball valve by the notes is free when open, shut after a quarter turn, and hits nothing on the way', () => {
+  const name = 'Valve or tap';
+  says(name, 'D = 1.6 * B across', '0.25 * B wide, runs right across along Y', 'Its floor is at z = 0.6 * B', 'D + 1 mm across', 'x = -0.55 * B', 'x = 0.55 * B', 'B wide inside, 1.4 * B outside and 0.2 * B thick', '"gap" 0.1',
+    'a tongue 0.2 mm narrower than the slot and 0.2 mm above its floor', 'a collar 0.8 * B across and 0.15 * B high, 0.3 mm above the ball', 'at 225 degrees seen from above, w = 20 degrees wide', 'from 124 to 236 degrees',
+    '0 when open to 90 when shut', '"on" the stem');
+  for (const B of [12, 40]) {
+    const R = 0.8 * B;
+    const joints = [turns('stem', UP, [0, 0, 0], { min: 0, max: 90 })];
+    const inBall = ([x, y, z]) => Math.hypot(x, y, z) < R && Math.hypot(y, z) > B / 2 && !(z > 0.6 * B && Math.abs(x) < 0.125 * B);
+    const inTongue = ([x, y, z]) => z > 0.6 * B + 0.2 && z < R + 0.3 && Math.hypot(x, y) < 0.3 * B && Math.abs(x) < 0.125 * B - 0.1;
+    const inCollar = ([x, y, z]) => z > R + 0.3 && z < R + 0.3 + 0.15 * B && Math.hypot(x, y) < 0.4 * B;
+    const inSeat = ([x, y, z]) => Math.abs(x) > 0.55 * B && Math.abs(x) < 0.75 * B && Math.hypot(y, z) > B / 2 && Math.hypot(y, z) < 0.7 * B && Math.hypot(x, y, z) > R + 0.1;
+    // All that is left round the chamber, the seats' recesses, the way through and the collar's pocket.
+    const inBody = ([x, y, z]) => {
+      const far = Math.hypot(y, z);
+      const chamber = Math.abs(x) < 0.55 * B && far < R + 0.5;
+      const recess = Math.abs(x) < 0.75 * B && far < 0.7 * B;
+      const pocket = z > 0 && z < R + 0.6 + 0.15 * B && Math.hypot(x, y) < 0.4 * B + 0.2;
+      return !chamber && !recess && far > B / 2 && !pocket;
+    };
+    const step = B / 24;
+    const grid = Array.from({ length: 49 }, (_, i) => (i - 24) * step + step / 7);
+    const all = grid.flatMap((x) => grid.flatMap((y) => grid.map((z) => [x, y, z])));
+    const ball = all.filter(inBall);
+    const stem = all.filter((p) => inTongue(p) || inCollar(p));
+    assert.ok(ball.length > 1000 && stem.length > 100 && all.some(inSeat));
+    assert.ok(!stem.some(inBall), 'the tongue fits the slot');
+    const ballAt = (angle) => (p) => inBall(pointAt(joints, { stem: -angle }, 'stem', p));
+    for (let angle = 0; angle <= 90; angle += 5) for (const p of [...ball, ...stem]) {
+      const at = pointAt(joints, { stem: angle }, 'stem', p);
+      assert.ok(!inBody(at) && !inSeat(at), `bore ${B}, ${angle} degrees: ${p}`);
+    }
+    const lines = grid.flatMap((y) => grid.map((z) => [y, z])).filter(([y, z]) => Math.hypot(y, z) < B / 2);
+    const blocked = (angle) => lines.filter(([y, z]) => grid.some((x) => [ballAt(angle), inSeat, inBody].some((solid) => solid([x, y, z])))).length;
+    assert.equal(blocked(0), 0);
+    assert.equal(blocked(90), lines.length);
+    // Shut, the ball lies unbroken against the whole band of each seat.
+    for (let round = 0; round < 360; round += 5) for (const far of [0.5, 0.58]) for (const side of [-1, 1]) {
+      const [y, z] = [Math.cos, Math.sin].map((f) => far * B * f((round * Math.PI) / 180));
+      const x = side * Math.sqrt((R - 0.01) ** 2 - y ** 2 - z ** 2);
+      assert.ok(ballAt(90)([x, y, z]), `bore ${B}, seat at ${round} degrees`);
+    }
+  }
+  // The tab stays inside the cut of the hub from open to shut, and stops it a degree beyond.
+  const free = (turned) => 124 + turned <= 215 && 236 + turned >= 235;
+  assert.deepEqual([-2, 0, 45, 90, 92].map(free), [false, true, true, true, false]);
+});
+
+test('the stated disc of a butterfly valve turns in its pipe, and the spindle of a screw valve lifts the washer', () => {
+  says('Valve or tap', 'sqrt(B^2 - t^2) - 0.4 mm across', 'with "rise" the pitch P', '360 * 0.3 * B / P', '0.3 * B above the seat');
+  const [B, t, P] = [40, 4, 2];
+  const wide = Math.sqrt(B ** 2 - t ** 2) - 0.4;
+  const disc = [turns('disc', UP, [0, 0, 0])];
+  for (let angle = 0; angle <= 90; angle += 5) for (let round = 0; round < 360; round += 5) for (const y of [-t / 2, t / 2]) {
+    const [x, z] = [Math.cos, Math.sin].map((f) => (wide / 2) * f((round * Math.PI) / 180));
+    const at = pointAt(disc, { disc: angle }, 'disc', [x, y, z]);
+    assert.ok(Math.hypot(at[1], at[2]) < B / 2 - 0.1, `${angle} degrees`);
+  }
+  const spindle = [turns('spindle', UP, [0, 0, 0], { rise: P })];
+  near(pointAt(spindle, { spindle: (360 * 0.3 * B) / P }, 'spindle', [0, 0, 0])[2], 0.3 * B);
+  assert.ok(Math.PI * B * 0.3 * B > (Math.PI / 4) * B ** 2, 'the gap round the seat is wider than the hole');
 });
 
 test('the stated ties of a differential split the turn of the carrier and move the teeth that touch together', () => {

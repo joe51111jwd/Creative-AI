@@ -719,6 +719,31 @@ Tie: from screw to carriage, ratio pitch / 360 in mm per degree, with the screw'
 Moves: the screw turns in place, and the carriage slides without turning and pushes the plunger into the barrel. One turn gives pi / 4 * B^2 * pitch.`,
   },
   {
+    name: 'Valve or tap',
+    words: [
+      'ball valve', 'butterfly valve', 'needle valve', 'screw valve', 'globe valve', 'stop valve', 'shut off valve', 'shutoff valve', 'isolation valve', 'isolating valve', 'quarter turn valve',
+      'water valve', 'hose valve', 'pipe valve', 'water tap', 'garden tap', 'kitchen tap', 'bathroom tap', 'outdoor tap', 'stop tap', 'faucet', 'stopcock', 'stop cock', 'water spigot', 'garden spigot',
+    ],
+    about: `Bodies: for a ball valve a body, a screwed end piece, a ball with its bore, two ring seats, a stem, its seal rings, a handle and its screw. The other kinds are further down.
+Kinds: a ball valve for quick on and off, also when they only say shut-off valve; a butterfly valve for a wide pipe or air; a screw valve for a water tap, faucet or stopcock, and with a pointed tip as a needle valve for fine control.
+Sizes: B is the bore, the way through, a param; work out all else from it. Below, the pipe runs along X, the stem stands along +Z, and the middle of the ball is the origin. Printed, B is 12 mm or more.
+Ball: D = 1.6 * B across, with a bore B wide right through along X. In its top a slot for the stem, 0.25 * B wide, runs right across along Y, square to the bore. Its floor is at z = 0.6 * B, so that it does not break into the bore.
+Body: a round chamber along X, D + 1 mm across, open at the end where the ball goes in, and with a flat end wall at x = -0.55 * B at the other, from which a hole B wide goes on out through the pipe end. The wall round the chamber is 0.25 * B thick and at least 3 mm.
+End piece: a plug that screws into the open end of the chamber, with a hole B wide, its inner face at x = 0.55 * B, 0.5 * B of thread, and outside it a flange as wide as the body with a seal ring under it. Without it the ball cannot go in. Or make the body in two halves that meet square to the pipe, with 4 screws and a seal ring. Both pipe ends get a thread or a ridged pipe for a hose, about B long.
+Seats: two equal rings of soft plastic, B wide inside, 1.4 * B outside and 0.2 * B thick, each in a recess of that size in the end wall and in the end piece, from 0.55 * B to 0.75 * B from the middle. The ball presses into their inner edge: cut it with a "pocket" for the ball, "gap" 0.1. Nothing else touches the ball.
+Stem: 0.6 * B across. Below, a tongue 0.2 mm narrower than the slot and 0.2 mm above its floor. Over it a collar 0.8 * B across and 0.15 * B high, 0.3 mm above the ball, under a shoulder in the body, so that the pressure cannot push the stem out. It goes in from inside, before the ball, so it is no longer than 1.6 * B and ends at z = 2.2 * B. The ball then slides on, turned shut, with its slot along the tongue.
+Neck: a round post on the body up to z = 1.7 * B, 1.1 * B across, with a hole for the stem 0.3 mm wider, and at its lower end a pocket for the collar, 0.4 mm wider and up to 0.3 mm above it.
+Seal rings: two on the stem, between collar and neck top, each in a groove round the stem. For a ring with a cord c thick, 1.5 to 2 mm, the groove is 0.8 * c deep and 1.3 * c wide, with 1 mm or more between the grooves. Draw each ring squeezed, as a "revolve" that fills its groove out to the hole.
+Handle: a hub 1.1 * B across from 0.3 mm above the neck to z = 2.2 * B, with a square hole for the square top of the stem, 0.42 * B wide, held by a "bought" screw from above. One lever, 4 to 6 * B long, lies along the pipe, +X, when the valve is open and across it when shut. It passes over body and pipe ends.
+Stops: a tab on top of the neck, opposite the lever, at 225 degrees seen from above, w = 20 degrees wide, from radius 0.4 * B to 0.55 * B and 0.2 * B high. The hub has a cut in its underside round it, from radius 0.37 * B outward and 0.5 mm higher than the tab, from 124 to 236 degrees: 90 + w and a degree to spare at each end.
+Joints of a ball valve: model it open. The stem has a hinge about "+Z" through the origin, 0 when open to 90 when shut. Ball, handle, seal rings and screw are groups with a joint of type "fixed", "on" the stem. Body, end piece and seats have none.
+Butterfly valve: a short pipe piece B wide inside, with a round disc in it on a shaft across the pipe, through the middle. The disc is t = 0.1 * B thick, at least 3 mm, and sqrt(B^2 - t^2) - 0.4 mm across, or its edges jam as it turns. The shaft, 0.2 * B across, runs along Z through both walls, in bosses, with a seal ring at each end. The disc has a slot or flat for it and two screws, as it goes in through the pipe and the shaft from outside. Handle and stops are as above. Model it open, the disc and the lever along the pipe. One hinge about the shaft, 0 when open to 90 when shut, with disc, shaft and handle fastened together. Open, disc and shaft still stand in the stream.
+Screw valve: a body with a wall inside between inlet and outlet, and in that wall a hole B wide with a raised rim, the seat, 0.1 * B wide. The water comes from below through the hole into a chamber and leaves at the side above the seat; a tap has a spout there, bent down. Over the seat and in line with it stands the spindle, 0.6 * B across. On its lower end a screw holds a soft washer, 1.4 * B across and 0.2 * B thick, that is pressed onto the seat. The chamber is at least 2 * B across and 0.6 * B high. A cap, the bonnet, screws into the body from above, over a hole wider than the washer. The spindle's thread runs in it, and above the thread a smooth part goes through a seal ring to the handle, a cross or a knob.
+Joint of a screw valve: model it shut. Spindle, washer and handle are fastened together with one hinge about "+Z", up out of the body, with "rise" the pitch P, 1.5 to 3 mm, 0 when shut to 360 * 0.3 * B / P when open. The washer then stands 0.3 * B above the seat, enough for the full stream. Handle and thread have at least that much way free. Seen from above it opens anticlockwise, with a right-handed thread.
+Needle valve: the same with a cone of 10 to 20 degrees at the spindle's end instead of the washer, in a hole of 1 to 3 mm, and P 0.5 to 1 mm.
+Moves: in a ball or butterfly valve a quarter turn of the handle turns ball or disc from along the pipe to across it, which shuts the way. In a screw valve several turns lift the washer off its seat.`,
+  },
+  {
     name: 'Telescoping pole or nested slide',
     words: [
       ...['pole', 'tube', 'arm', 'rod', 'leg', 'mast', 'boom', 'handle'].flatMap((piece) => [
@@ -946,7 +971,11 @@ const ONLY = {
 const BESIDE = '(?:cover|mount|mounting|bracket|stand|hoist|crane|holder|guard|hood|bay)';
 const engine = (word) => `${word}(?<! ${BESIDE}s? (?:for|on|to|of) (?:\\w+ ){0,3}${word})`
   + (INLINE.includes(word) ? '(?=(?:e?s)? (?:$|with |for |that ))' : word === 'v twin' ? '(?! engine)' : word.endsWith('engine') ? `(?! ${BESIDE}s? )` : '');
-const pattern = (word) => ONLY[word] ?? (/\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
+const pattern = (word) => ONLY[word] ?? (VALVES.has(word) ? valve(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
+// A bracket for a valve or an adapter for a tap is neither.
+const FITTING = '(?:holder|mount|bracket|stand|hanger|cover|adapter|adaptor|connector|aerator|extender|handle|knob|key)';
+const valve = (word) => `${word}(?<! ${FITTING}s? (?:for|on|onto|to|of) (?:\\w+ ){0,3}${word})(?!s? ${FITTING}s? )`;
+const VALVES = new Set(MECHANISMS.find((mechanism) => mechanism.name === 'Valve or tap').words);
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.

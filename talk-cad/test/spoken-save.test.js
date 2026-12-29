@@ -29,6 +29,17 @@ test('typing "save it as an STL" saves the model on screen and asks Claude nothi
   assert.equal(bench.asked.length, 0);
 });
 
+test('a kind of file alone answers which one to save, and leaves the example on screen', async () => {
+  const saved = bench.page.waitForEvent('download');
+  await type('Save it');
+  await said('Say which: STEP, STL or project.');
+  await type('STL');
+  assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
+  await said('Saved shelf-bracket.stl.');
+  await wait(2700);
+  assert.equal(bench.asked.length, 0);
+});
+
 test('"save the animation" makes no film of a part that cannot move', async () => {
   let files = 0;
   const count = () => files++;
@@ -89,11 +100,28 @@ test('a file is saved during a recording, and "stop and save" still ends the rec
   await speak('Save the project');
   assert.equal((await saved).suggestedFilename(), 'block.json');
   assert.equal(await page.locator('#stage').getAttribute('data-mode'), 'live');
+  const answered = page.waitForEvent('download');
+  await speak('Save it');
+  await said('Say which: STEP, STL or project.');
+  await speak('um'); // still thinking
+  await speak('the STL');
+  assert.equal((await answered).suggestedFilename(), 'block.stl');
+  await said('Saved block.stl.');
   let files = 0;
   page.on('download', () => files++);
+  await speak('step'); // nothing is asked any more, so it is about the part
+  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  assert.ok(sentAsNew('step'));
+  await speak('Save it');
+  await said('Say which: STEP, STL or project.');
+  await speak('zoom in');
+  await speak('the project');
+  await until(() => document.querySelector('#said').textContent === 'Nothing new.');
+  assert.ok(sentAsNew('the project'));
+  assert.equal(files, 0);
   await speak('stop and save');
   await until(() => /Watch it back/.test(document.querySelector('#record').textContent));
   assert.equal(files, 0);
   assert.ok(sentAsNew('It is a small flat block.'));
-  for (const words of ['Save the project', 'stop and save']) assert.ok(!sentAsNew(words), words);
+  for (const words of ['Save the project', 'Save it', 'the STL', 'stop and save']) assert.ok(!sentAsNew(words), words);
 });

@@ -15,10 +15,10 @@ assert.ok(conditions);
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, building = true }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, building = true, whichFile = 0 }) {
   const called = [];
   const known = {
-    ...model, ...sides, part, round, player, why: null, finishing, building,
+    ...model, ...sides, part, round, player, why: null, finishing, building, whichFile,
     s: { part, ask: { text: '' }, asks: [], talk: waiting, example },
     stage: { dataset: { mode } },
     viewer: { pieces, out: [], inside: false, turn: () => called.push('turn') },
@@ -184,6 +184,15 @@ test('a recording is stopped or marked only while it runs, and only by the whole
   for (const words of [...STOPS, ...MARKS]) assert.equal(idle(words), false, words);
   for (const words of ['stop', 'save the recording button on the lid', 'mark the problem on the left side', 'the slide has a stop and save some room']) assert.equal(live(words), false, words);
   for (const words of ['save the project', 'save it']) assert.equal(live(words), 'saveAloud', words);
+});
+
+test('a kind of file alone is a command only while the page asks which one to save', () => {
+  const [open, late, closed] = [Date.now() + 9000, Date.now() - 1, 0].map((whichFile) => commandsWith({ ...STATES[0], whichFile }));
+  for (const words of ['STL', 'as STEP', 'the project']) {
+    assert.equal(open(words), 'saveAloud', words);
+    for (const runs of [late, closed]) assert.equal(runs(words), false, words);
+  }
+  assert.equal(open('the step is 3 mm high'), false);
 });
 
 test('a stop said just before pressing Stop is no second press', () => {

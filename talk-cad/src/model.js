@@ -2153,6 +2153,14 @@ export function fileAsked(plain) {
   return SAVE_AS.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
+const ONLY_KIND = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(`^(?:(?:as|to) )?(?:(?:an?|the|my|this) )?(?:${names})(?:[ -]file)?$`)]);
+
+// The kind of file that is all a sentence in plain words names: 'stl' for "the STL", 'step' for "as STEP". Null for anything else.
+// Only for the answer to which file to save, because "the step" can be about the part.
+export function fileNamed(plain) {
+  return ONLY_KIND.find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
+}
+
 const SHOW_UNITS = '(?:use|(?:switch|change|go back|(?:change|switch) the units) to|show (?:it|(?:me )?the sizes) in)';
 const UNITS_ASKED = { in: 'inch(?:es)?|imperial', mm: 'millimet(?:er|re)s?|mm|metric' };
 

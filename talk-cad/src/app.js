@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asWritten, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, hasInside, inUnit, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, workingJoints, withoutChange, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -43,6 +43,7 @@ const MANY_STEPS = 6; // steps changed before the model is compared with the pic
 const SETTLE = 800; // from keeping a new side to studying it
 const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
+const WHICH_FILE = 30000; // how long the page waits to hear which kind of file to save
 const JOIN = 5000; // how soon the next phrase must be heard to finish the one before
 const GLIMPSE = 300; // longest that words without a camera wait for the model's own picture
 const RETRY = 200; // how soon to try again when something is in the way
@@ -140,6 +141,7 @@ let loose = []; // the last phrases that were answered but changed nothing: the 
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
 let lately = []; // the last pictures taken with a sentence, sent or not
+let whichFile = 0; // until when a kind of file alone answers which one to save: 0 while that is not asked
 let cutOff = null; // the last spoken phrase, when it showed no movement by itself: the next may finish it
 const takenOut = new WeakSet(); // pictures they took out, which a request in flight may still hold
 let removed = null; // the last of those, while it can be brought back, and what was known of it
@@ -809,6 +811,7 @@ function startPart(opened = false) {
   shots = [];
   lately = [];
   cutOff = null;
+  whichFile = 0;
   forgetSides();
   rec?.newPart();
   owed = null;
@@ -843,6 +846,7 @@ function unshelve() {
   endPlay();
   ({ s, past, future, cleared } = shelved);
   shelved = null;
+  whichFile = 0;
   good.clear();
   setAsk(s.ask.text, s.ask.params);
   rebuild();
@@ -1035,6 +1039,7 @@ const COMMANDS = [
 
 const SAVE_COMMANDS = [
   [{ exec: fileAsked }, saveAloud],
+  [{ exec: fileNamed }, saveAloud, () => Date.now() < whichFile],
   [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?$/, () => saveAloud(null)],
 ];
 
@@ -1108,6 +1113,7 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   phrase = null;
   if (recorder?.on) rec.heard(plain, why);
   const { command, rest } = splitCommand(text);
+  if (!filler) whichFile = 0; // answered, or they went on to something else
   if (command) {
     why = trace('command', { text: command.words }, why);
     command.run(via);
@@ -3205,7 +3211,10 @@ async function filmPart(part, onProgress) {
 // Saves what was asked for in words. The menu is closed then, so the page says how it went.
 async function saveAloud(format) {
   if (!hasSteps(s.part)) return say('There is nothing to save yet.');
-  if (!format) return say('Say which: STEP, STL or project.');
+  if (!format) {
+    whichFile = Date.now() + WHICH_FILE;
+    return say('Say which: STEP, STL or project.');
+  }
   if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');
   if (format === 'film' && filmButton().disabled) return say('The film is already being made.');
   say(format === 'film' ? PREPARING_FILM : 'Preparing the file.');
@@ -3216,6 +3225,7 @@ const PREPARING_FILM = 'Preparing the film.'; // its own words, so that its prog
 let filesInMaking = 0;
 
 async function saveFile(format, aloud = false) {
+  whichFile = 0; // the menu answers it too
   const note = $('save-result');
   const without = format === 'json' ? '' : lacking(); // now, as the part may change while the file is made
   const part = clone(s.part);

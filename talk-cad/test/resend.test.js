@@ -7,7 +7,7 @@ import { resend } from '../scripts/resend.mjs';
 import { loadKernel } from './load-kernel.js';
 import { movementText } from '../src/movement.js';
 import { GUIDE, buildPrompt } from '../src/prompt.js';
-import { modelText } from '../src/model.js';
+import { emptyPart, modelText } from '../src/model.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'talk-cad-resend-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -103,6 +103,24 @@ test('at most four runs go at a time', async () => {
   assert.ok(most <= 4, `${most} at once`);
 });
 
+test('a part made from words alone goes out as one, also in the repair and without pictures', async () => {
+  const WORDS_ALONE = /MADE FROM WORDS ALONE/;
+  const alone = { ...request, part: emptyPart(), report: null, pictures: [], real: false };
+  const { real, ...older } = alone;
+  const wrong = [{ feature: box('lid', { depth: 'nowhere' }) }];
+  const go = async (value) => {
+    save('010', value);
+    const { ask, asked } = standIn(wrong, [{ feature: box('lid') }]);
+    const { text, runs } = await resend({ folder, numbers: ['010'], runs: 1, out: path.join(dir, 'alone'), ask, openSheet });
+    assert.deepEqual(asked.map((a) => a.images), [[], []], 'the answer and its repair');
+    assert.match(text, /could not be built: nothing/);
+    assert.deepEqual(runs[0].part.features.map((f) => f.id), ['lid']);
+    return asked.map((a) => a.prompt);
+  };
+  for (const prompt of await go(alone)) assert.match(prompt, WORDS_ALONE);
+  for (const prompt of await go(older)) assert.doesNotMatch(prompt, WORDS_ALONE);
+});
+
 const movement = path.join(dir, 'movement-00-12.0.jpg');
 writeFileSync(movement, 'six frames');
 
@@ -149,6 +167,14 @@ test('a movement takes the place of the last picture when there are six', async 
   const { text } = await resend({ folder, numbers: ['008'], runs: 1, out: path.join(dir, 'full'), movement, ask, openSheet });
   assert.deepEqual(asked[0].images, ['camera', 'six frames', ...Array(4).fill('camera')].map(base64));
   assert.match(text, /joints before: none\n  joints after: none/);
+});
+
+test('a movement makes a part from words alone a real one, as starting the camera does', async () => {
+  save('011', { ...request, pictures: [], real: false });
+  const { ask, asked } = standIn([{ say: 'Fine.' }]);
+  await resend({ folder, numbers: ['011'], runs: 1, out: path.join(dir, 'shown'), movement, ask, openSheet });
+  assert.deepEqual(asked[0].images, [base64('six frames')]);
+  assert.doesNotMatch(asked[0].prompt, /MADE FROM WORDS ALONE/);
 });
 
 test('requests that never carry a movement are refused', async () => {

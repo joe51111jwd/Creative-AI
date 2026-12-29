@@ -45,6 +45,7 @@ export function withMovement(request, data) {
   const after = pictures.findIndex((p) => !BEFORE_MOVEMENT.test(p.text));
   return {
     ...request,
+    real: true, // showing something starts the camera, which ends a part made from words alone
     talk: [...talk, { who: 'person', text: SHOWN, fresh: true }],
     pictures: pictures.toSpliced(after < 0 ? pictures.length : after, 0, { text: movementText(SHOWN), data }).slice(0, MOST_PICTURES),
   };
@@ -64,7 +65,7 @@ export function findings(part, report, errors = []) {
 }
 
 async function resendOnce({ request, ask, sheet, kernel }) {
-  const { talk, unfinished, task, lastAsk, asks, units, effort } = request;
+  const { talk, unfinished, task, lastAsk, asks, units, effort, real = true } = request; // older recordings do not say `real`
   const replies = [];
   const build = (part) => kernel.build(part, { fine: true });
   const draw = async (report, part) => (report.empty ? null : sheet(report, part));
@@ -81,7 +82,7 @@ async function resendOnce({ request, ask, sheet, kernel }) {
     if (res.kind === 'ask') asked.push(res.text);
   };
   const send = async (part, input, images, effort) => {
-    const answer = await takeAnswer({ part, ask, prompt: buildPrompt({ ...input, part, units }), images, effort, onLine });
+    const answer = await takeAnswer({ part, ask, prompt: buildPrompt({ ...input, part, units, real }), images, effort, onLine });
     replies.push(`---- ${input.task}\n${answer.failed === null ? answer.raw : `No whole answer: ${answer.failed}`}\n`);
     report = build(answer.part);
     return answer;

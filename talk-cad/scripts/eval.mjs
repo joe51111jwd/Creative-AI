@@ -3,8 +3,11 @@
 // Claude calls per case. Every case runs in its own process, eight at a time.
 //   npm run eval -- [case ...] [--runs 2] [--effort low] [--check medium]
 //                   [--model sonnet] [--prompt path/to/prompt.js] [--out .eval] [--shots] [--silent] [--pieces]
-//                   [--no-pictures]
-// --check adds a closing "does it match?" turn at that effort, scored apart.
+//                   [--no-pictures] [--check-model opus]
+// --check adds a closing "does it match?" turn at that effort, scored apart: "shape" is the score
+// before it, "shape checked" the one after it and any repair it needed.
+// --check-model has another model do that turn, and only that one: a repair after it goes to --model
+// again. "check by" and "check (s)" say which model did the check and how long its answer took.
 // --shots only renders the pictures, without asking Claude anything.
 // --silent leaves out every word, as when nobody speaks: the first pictures go out as
 // "fill", the later ones as "look". Its files are named <case>-silent-<run>.
@@ -42,6 +45,7 @@ const { values: opt, positionals: only } = parseArgs({
     effort: { type: 'string', default: 'low' },
     model: { type: 'string', default: 'sonnet' },
     check: { type: 'string', default: '' },
+    'check-model': { type: 'string', default: '' },
     prompt: { type: 'string', default: fileURLToPath(new URL('../src/prompt.js', import.meta.url)) },
     out: { type: 'string', default: '.eval' },
     shots: { type: 'boolean', default: false },
@@ -66,9 +70,9 @@ async function runAll() {
     for (let job; (job = jobs.shift());) {
       const file = `${baseOf(job.name, job.run)}.row.json`;
       rmSync(file, { force: true });
-      const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--prompt', opt.prompt, '--out', opt.out];
+      const args = [fileURLToPath(import.meta.url), job.name, '--child', job.run, '--effort', opt.effort, '--model', opt.model, '--check', opt.check, '--check-model', opt['check-model'], '--prompt', opt.prompt, '--out', opt.out];
       for (const flag of ['shots', 'silent', 'pieces', 'no-pictures']) if (opt[flag]) args.push(`--${flag}`);
-      const child = spawn(process.execPath, args, { timeout: opt.pieces ? 600000 : 300000 });
+      const child = spawn(process.execPath, args, { timeout: opt.pieces || opt['check-model'] ? 600000 : 300000 });
       let log = '';
       child.stdout.on('data', (d) => (log += d));
       child.stderr.on('data', (d) => (log += d));
@@ -152,10 +156,12 @@ async function runCase(c, run) {
     let sends = 0;
     const began = Date.now();
     let aside = 0; // milliseconds that only this check spends, not the app
+    const checkModel = opt['check-model'] || opt.model;
     const send = async (task, pictures, photos, effort) => {
+      const model = task === 'check' ? checkModel : opt.model;
       let images = photos.map((p) => p.data);
       if (['fill', 'look', 'check'].includes(task)) photos.forEach((p) => (p.asked = true)); // the tasks that ask for the sides
-      ask.warm({ model: opt.model, effort, ...(opt.pieces && task === 'fill' && { ready: 5 }) }); // the app has some waiting, too
+      ask.warm({ model, effort, ...(opt.pieces && task === 'fill' && { ready: 5 }) }); // the app has some waiting, too
       await new Promise((ok) => setTimeout(ok, 3000));
       aside += 3000;
       if (task !== 'repair' && report && !report.empty) {
@@ -185,7 +191,7 @@ async function runCase(c, run) {
         if (res.kind === 'stop') console.log('   STOP', res.text);
       });
       const raw = await ask({
-        prompt, images, effort, model: opt.model,
+        prompt, images, effort, model,
         onText: (text) => {
           first ||= Date.now() - t0;
           reader.push(text);
@@ -202,6 +208,7 @@ async function runCase(c, run) {
       report.problems.push(...errors.map((text) => ({ id: null, level: 'error', text })));
       console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(shapeAt / 1000).toFixed(1)}s, all ${took.toFixed(1)}s on the clock, rebuilt in ${secondsOf(rebuilt.processor)}s of processor time (${secondsOf(rebuilt.clock)}s on the clock), ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
       if (task !== 'repair' && report.problems.some((p) => p.level === 'error')) await send('repair', [], [], effort);
+      return took;
     };
     const pct = (x) => +(x * 100).toFixed(1);
     const shape = () => (report.empty ? { size: 0, shape: 0, form: 0 } : shapeScore(truthOut, { ...report, body: kernel.body() }));
@@ -245,9 +252,9 @@ async function runCase(c, run) {
     const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: pct(before.shape), form: pct(before.form), ...pieceColumns };
     if (opt.check) {
       const views = turns.flatMap((t) => t.photos).slice(-5);
-      await send('check', views.map((_, k) => (k ? 'Another side of the part, seen earlier.' : 'The camera now.')), views, opt.check);
+      const took = await send('check', views.map((_, k) => (k ? 'Another side of the part, seen earlier.' : 'The camera now.')), views, opt.check);
       after = shape();
-      Object.assign(row, { 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
+      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'shape checked': pct(after.shape), 'form checked': pct(after.form) });
     }
     const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
     const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');

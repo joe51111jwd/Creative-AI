@@ -6,6 +6,7 @@
 // second round, which writes over it. Rows with a `score` in place of a `shape` count the same.
 // --blind names the things that are only scored, never looked at or tuned on. All others are practice.
 // Rows of one thing that were asked for with different instructions, as `npm run eval` notes in them, give no verdict.
+// The same goes for rows of a thing with joints from before and after its models were scored in the pose of the true part.
 // --log adds one line to a Markdown table of what was tried.
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,9 @@ const RUNS = 3; // with fewer runs of a thing, chance can't be told from a chang
 /** The `instructions` of a row whose model was designed from words alone. A row without any was asked for as a copy of a real part. */
 export const WORDS_ALONE = 'made from words alone';
 const REAL_PART = 'as for a real part';
+/** The `pose` of a row whose model was scored with its joints as in the true part. A row without any was scored as Claude left it, or has no joints. */
+export const TRUE_POSE = 'as in the true part';
+const AS_LEFT = 'as it was left';
 const HEAD = '| Date | What was tried | Practice | Blind | Verdict |\n| --- | --- | --- | --- | --- |\n';
 const WORDS = { keep: 'kept', drop: 'dropped', unknown: 'cannot tell' };
 
@@ -30,7 +34,12 @@ function scoreOf(row) {
   return score;
 }
 
-const waysOf = (rows, name) => [...new Set(rows.filter((r) => r.case === name).map((r) => r.instructions ?? REAL_PART))];
+// What has to be the same in all rows of a thing before they can be compared.
+const WAYS = [
+  { of: (row) => row.instructions ?? REAL_PART, differ: 'asked for with different instructions' },
+  { of: (row) => row.pose ?? AS_LEFT, differ: 'scored in different poses' },
+];
+const waysOf = (rows, name, of) => [...new Set(rows.filter((r) => r.case === name).map(of))];
 
 function side(rows, name) {
   const scores = rows.filter((r) => r.case === name).map(scoreOf);
@@ -56,9 +65,9 @@ export function judge(beforeRows, afterRows, blindNames) {
 
   if (!practice.things.length) return say('unknown', 'There is no practice thing to compare.');
   if (!blind.things.length) return say('unknown', 'No blind thing was named, so nothing shows whether it helps other objects.');
-  for (const { name } of things) {
-    const [before, after] = [beforeRows, afterRows].map((rows) => waysOf(rows, name));
-    if (new Set([...before, ...after]).size > 1) return say('unknown', `${name} was asked for with different instructions, so its scores can't be compared: ${before.join(' and ') || 'no rows'} before the change, ${after.join(' and ') || 'no rows'} after it.`);
+  for (const { name } of things) for (const { of, differ } of WAYS) {
+    const [before, after] = [beforeRows, afterRows].map((rows) => waysOf(rows, name, of));
+    if (new Set([...before, ...after]).size > 1) return say('unknown', `${name} was ${differ}, so its scores can't be compared: ${before.join(' and ') || 'no rows'} before the change, ${after.join(' and ') || 'no rows'} after it.`);
   }
   for (const { name, ...t } of things) {
     for (const when of ['before', 'after']) {

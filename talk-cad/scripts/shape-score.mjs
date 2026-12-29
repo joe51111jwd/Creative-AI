@@ -334,6 +334,44 @@ export function pieceScore(truth, model, poses) {
   return tries.filter((t) => mean(t.pieces) > most - 0.005).sort((x, y) => mean(y.moves) - mean(x.moves))[0];
 }
 
+// The thing with every joint at the value that `valueOf` gives, as far as its ends allow. The thing itself stays as it is.
+function standingAt(thing, valueOf, build) {
+  const joints = thing.part.joints.map((j) => ({ ...j, now: Math.min(Math.max(valueOf(j), j.min), j.max) }));
+  if (joints.every((j, i) => j.now === thing.part.joints[i].now)) return thing;
+  const part = { ...thing.part, joints };
+  return { part, out: build(part) };
+}
+
+// -1 for a joint that opens towards its lower end. The kernel turns the `dir` of such a joint around.
+const wayOf = (j) => (Math.abs(j.min) > Math.abs(j.max) ? -1 : 1);
+
+// The model with its joints in the pose of the true part. Pieces are modelled where their joints stand at 0, so both
+// are laid on each other like that to see which belong together. A joint without a partner of its kind stays at 0.
+function inTruePose(truth, model, build) {
+  if (!truth.part.joints?.length || !model.part.joints?.length) return model;
+  const zero = standingAt(model, () => 0, build);
+  if (truth.part.joints.every((j) => !j.now)) return zero;
+  const { pairs, pose } = pieceScore(standingAt(truth, () => 0, build).out, zero.out);
+  const values = new Map(pairs.filter((p) => p.truth.joint && p.truth.joint.type === p.model.joint?.type).map(({ truth: { group, joint }, model: its }) => {
+    const [real, own] = [[truth, group], [model, its.group]].map(([{ part }, name]) => part.joints.find((j) => j.group === name));
+    const way = wayOf(real) * wayOf(own) * (dot(joint.dir, its.joint.dir) < 0 ? -1 : 1);
+    return [its.group, (way * real.now) / (real.type === 'slide' ? pose.k[0] : 1)];
+  }));
+  return standingAt(model, (j) => values.get(j.group) ?? 0, build);
+}
+
+/**
+ * shapeScore() of the model with its joints in the pose of the true part, so that a lid that was only left open costs
+ * nothing. `truth` and `model` are { part, out }: the part as JSON, and what the kernel built of it with its `body` and
+ * `bodies`. `build` makes such an `out` of a part. Beside the scores stand `asLeft`, those of the model as it was
+ * left, and `posed`, the { part, out } that was scored. A true part without joints is scored as it was left.
+ */
+export function posedScore(truth, model, build) {
+  const asLeft = shapeScore(truth.out, model.out);
+  const posed = inTruePose(truth, model, build);
+  return { ...(posed === model ? asLeft : shapeScore(truth.out, posed.out)), asLeft, posed };
+}
+
 // How far each moving piece goes in the true part and in Claude's: degrees, or mm at the size of its own
 // part. `moves` are those of pieceScore().
 export function limitsText(truth, part, moves) {

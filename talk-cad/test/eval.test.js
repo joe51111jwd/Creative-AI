@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 import { checkPictures } from '../scripts/check-pictures.mjs';
 import { CASES } from '../scripts/eval-cases.mjs';
 import { limitedRun } from '../scripts/limited-run.mjs';
-import { WORDS_ALONE } from '../scripts/verdict.mjs';
+import { TRUE_POSE, WORDS_ALONE } from '../scripts/verdict.mjs';
 import { emptyPart } from '../src/model.js';
 import { movementText } from '../src/movement.js';
 import { buildPrompt } from '../src/prompt.js';
@@ -181,6 +181,7 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   assert.ok(requests.every((r) => !r.invented), 'there is a real part');
   assert.equal(row('rows.json').given, undefined);
   assert.equal(row('rows.json').instructions, undefined);
+  for (const key of ['pose', 'as posed']) assert.equal(row('rows.json')[key], undefined, `${key} is only for things with joints`);
   for (const from of ['side', 'front', 'above']) assert.ok(row('rows.json')[`outline ${from}`] > 0, from);
   assert.match(row('rows.json')['answers (clock)'], /^rough \d+\/\d+\/\d+s, fill /);
   for (const kind of ['processor', 'clock']) assert.ok(row('rows.json')[`rebuilds (${kind} s)`] > 0, kind);
@@ -219,6 +220,8 @@ test('a movement goes along once, with the words said with it, in the words of t
   assert.ok(requests.every((r) => r.images === r.pictures.length));
   assert.equal(row('rows.json').limits, 'cap: slide 0 to 40, Claude none');
   assert.equal(row('rows.json').axis, 'cap: none');
+  assert.equal(row('rows.json').pose, TRUE_POSE);
+  assert.equal(row('rows.json')['as posed'], row('rows.json').shape, 'a model without joints stands as it was left');
 });
 
 test('with --shots a movement is one picture of six frames, each a step further than the last', async () => {

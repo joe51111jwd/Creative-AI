@@ -1,21 +1,25 @@
 // The score of each piece and of the way it moves, on parts built here instead of by Claude.
 import { test } from './part.js';
 import assert from 'node:assert/strict';
-import { axisText, limitsText, pieceScore, shapeScore } from '../scripts/shape-score.mjs';
-import { applyLine, emptyPart } from '../src/model.js';
+import { axisText, limitsText, pieceScore, posedScore, shapeScore } from '../scripts/shape-score.mjs';
+import { applyLine, clone, emptyPart } from '../src/model.js';
 import { loadKernel } from './load-kernel.js';
 
 const kernel = await loadKernel();
 const rect = (w, h, c = [0, 0]) => ({ kind: 'rect', w, h, c });
 
-function built(features, joints = []) {
+function partOf(features, joints = []) {
   const part = emptyPart();
   for (const feature of features) assert.equal(applyLine(part, { feature }).kind, 'feature');
   for (const joint of joints) assert.equal(applyLine(part, { joint }).kind, 'joint');
+  return part;
+}
+function build(part) {
   const out = kernel.build(part, { fine: true });
   assert.deepEqual(out.problems, []);
   return { ...out, body: kernel.body().clone(), bodies: kernel.bodies() };
 }
+const built = (...lines) => build(partOf(...lines));
 
 const box = [
   { id: 'box', type: 'extrude', depth: 20, shape: rect(60, 40) },
@@ -171,4 +175,66 @@ test('a score of the solids is not marked, also when pieces only touch or one is
   const { pieces } = pieceScore(built([...box, pin]), built(box));
   assert.deepEqual(pieces.map((p) => p.fromMesh), [false, false]);
   assert.equal(pieces[1].score, 0);
+});
+
+// A box of 70 x 44 x 24 with a hinged lid, as Claude may leave it. The knob tells the front from the back.
+const hingedBox = ({ now = 0, t = 4, w = 70, joint = {} } = {}) => partOf([
+  { id: 'body', type: 'extrude', depth: 24, shape: rect(70, 44) },
+  { id: 'hollow', type: 'shell', t: 2.5, open: ['+Z'] },
+  { id: 'lid', type: 'extrude', group: 'lid', at: [0, 0, 24], depth: t, shape: rect(w, 44) },
+  { id: 'knob', type: 'extrude', group: 'lid', at: [0, -25, 24], depth: t, shape: rect(16, 6) },
+], [{ id: 'pin', group: 'lid', axis: '-X', at: [0, 22, 24], max: 110, now, ...joint }]);
+const inPose = (truthPart, modelPart) => {
+  const real = { part: truthPart, out: build(truthPart) };
+  const { asLeft, posed, ...whole } = posedScore(real, { part: modelPart, out: build(modelPart) }, build);
+  const { pieces, moves } = pieceScore(real.out, posed.out, whole.poses());
+  const pct = (x) => +(x * 100).toFixed(1);
+  return { shape: pct(whole.shape), form: pct(whole.form), lid: pct(pieces.find((p) => p.group === 'lid')?.score ?? 0), moves: pct(moves[0]?.score ?? 0), asLeft: pct(asLeft.shape), now: posed.part.joints.map((j) => +j.now.toFixed(3)) };
+};
+
+test('a lid that was only left open scores as if it were shut, and the model itself stays open', () => {
+  const open = hingedBox({ now: 80 });
+  const before = clone(open);
+  const { asLeft, ...left } = inPose(hingedBox(), open);
+  const { asLeft: same, ...shut } = inPose(hingedBox(), hingedBox());
+  assert.deepEqual(left, shut);
+  assert.deepEqual([shut.shape, shut.lid, shut.moves, same], [100, 100, 100, 100]);
+  assert.ok(asLeft < 60, `as it was left: ${asLeft}`);
+  assert.deepEqual(open, before);
+});
+
+test('an open lid of the wrong size or on the wrong hinge still loses points', () => {
+  const thin = inPose(hingedBox(), hingedBox({ now: 80, t: 2.5 }));
+  assert.ok(thin.shape < 95 && thin.lid < 80 && thin.lid > 0, JSON.stringify(thin));
+  const wrong = inPose(hingedBox(), hingedBox({ now: 80, joint: { axis: '+X', at: [0, -22, 24] } }));
+  assert.deepEqual([wrong.shape, wrong.lid, wrong.moves], [100, 100, 75]);
+});
+
+test('a true part that stands open has the joints of the model brought to where its own are', () => {
+  const truthOpen = hingedBox({ now: 75 });
+  for (const joint of [{}, { axis: '+X', min: -110, max: 0 }]) { // the same movement, also written the other way round
+    const got = inPose(truthOpen, hingedBox({ joint }));
+    assert.ok(got.shape > 99 && got.lid > 99 && got.asLeft < 60, JSON.stringify(got));
+    assert.deepEqual(got.now, [joint.min ? -75 : 75]);
+  }
+  assert.deepEqual(inPose(truthOpen, hingedBox({ now: 80, joint: { type: 'slide' } })).now, [0], 'mm are no degrees');
+  // A drawer pulled out 20 mm, in a model half as large again under another name, with a joint that has no partner.
+  const drawer = (k, group, now, more = []) => partOf([
+    { id: 'case', type: 'extrude', depth: 30 * k, shape: rect(60 * k, 40 * k) },
+    { id: 'tray', type: 'extrude', group, at: [0, 0, 30 * k], depth: 10 * k, shape: rect(50 * k, 20 * k, [0, 5 * k]) },
+    ...more.map(() => ({ id: 'bead', type: 'extrude', group: 'bead', at: [-25 * k, -15 * k, 30 * k], depth: 2, shape: rect(3, 3) })),
+  ], [{ id: 'pull', group, type: 'slide', axis: '+X', max: 40 * k, now }, ...more]);
+  const got = inPose(drawer(1, 'tray', 20), drawer(1.5, 'box', 0, [{ id: 'spare', group: 'bead', type: 'slide', axis: '+Z', max: 30, now: 25 }]));
+  assert.ok(Math.abs(got.now[0] - 30) < 1, `${got.now}`);
+  assert.equal(got.now[1], 0);
+  assert.ok(got.shape > 95, JSON.stringify(got));
+});
+
+test('a true part without joints is scored as before, whatever the model has', () => {
+  const real = partOf(box);
+  const model = hingedBox({ now: 80 });
+  const { asLeft, posed, poses, ...whole } = posedScore({ part: real, out: build(real) }, { part: model, out: build(model) }, () => assert.fail('nothing is built again'));
+  const { poses: _, ...before } = shapeScore(build(real), build(model));
+  assert.deepEqual(whole, before);
+  assert.equal(posed.part, model);
 });

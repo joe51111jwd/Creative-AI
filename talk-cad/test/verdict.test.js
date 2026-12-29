@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WORDS_ALONE, addLine, describe, judge } from '../scripts/verdict.mjs';
+import { TRUE_POSE, WORDS_ALONE, addLine, describe, judge } from '../scripts/verdict.mjs';
 
 const rows = (things, key = 'shape') => Object.entries(things).flatMap(([name, scores]) => scores.map((s, i) => ({ case: name, run: String(i + 1), ...(s === null ? { failed: 'timed out' } : { [key]: s }) })));
 const before = { lever: [60, 62, 61], clamp: [70, 71, 72], bottle: [80, 82, 81] };
@@ -79,6 +79,15 @@ test('rows asked for in two ways are not compared', () => {
   assert.equal(judge(designed(before), designed(after), ['bottle']).verdict, 'keep');
   const mixed = [...rows(after).slice(0, -1), ...designed(after).slice(-1)];
   assert.match(judge(rows(before), mixed, ['bottle']).reason, /^bottle .* as for a real part and made from words alone after it/);
+});
+
+test('rows scored as the model was left are not compared with those in the pose of the true part', () => {
+  const after = { lever: [90, 91, 92], clamp: [90, 91, 92], bottle: [80, 82, 81] };
+  const posed = (things) => rows(things).map((row) => (row.case === 'bottle' ? { ...row, pose: TRUE_POSE } : row)); // the others have no joints
+  const r = judge(rows(before), posed(after), ['bottle']);
+  assert.equal(r.verdict, 'unknown');
+  assert.match(r.reason, /^bottle was scored in different poses.*: as it was left before the change, as in the true part after it\.$/);
+  assert.equal(judge(posed(before), posed(after), ['bottle']).verdict, 'keep');
 });
 
 test('the log gains one line each time', (t) => {

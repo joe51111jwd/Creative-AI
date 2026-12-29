@@ -34,6 +34,9 @@
 // The cases then go one by one, so that four calls stay the most at once.
 // "outline side", "outline front" and "outline above" compare only the filled outlines from there,
 // so slanted sides and bevels show in them. They are of the last model, after --check if given.
+// A thing with joints is scored with those of the model in the pose of the true part, so a lid that was only left open
+// costs nothing. "as posed" is the shape score of the model as Claude left it, and "checked as posed" the same after
+// the check. "pose" says so for verdict.mjs: rows of such a thing without it cannot be compared with newer ones.
 // "ties" says, for a part with pieces that move each other, how much of that movement the model
 // gets right: a crank that leaves its piston standing still gets 0.
 // "scored from mesh" names the scores that were read off the meshes, for the CAD engine could not
@@ -64,10 +67,10 @@ import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
 import { KEPT, afterCheck } from './take-back.mjs';
 import { minus, now, plus } from './stopwatch.mjs';
-import { WORDS_ALONE } from './verdict.mjs';
+import { TRUE_POSE, WORDS_ALONE } from './verdict.mjs';
 import { findPart, movementPicture, plainMesh, readyPicture } from './sheet.mjs';
 import { outlineScores } from './outline-overlap.mjs';
-import { axisText, limitsText, pieceScore, shapeScore, throughHoles, turnMesh } from './shape-score.mjs';
+import { axisText, limitsText, pieceScore, posedScore, throughHoles, turnMesh } from './shape-score.mjs';
 import { tieScore } from './tie-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
 import { inWhole } from '../src/camera.js';
@@ -105,7 +108,8 @@ const asDrawn = opt.whole && !wordsOnly;
 const kind = wordsOnly ? '-words' : asDrawn ? '-whole' : '';
 const WITH_SIDES = ['fill', 'look', 'check']; // the tasks that ask for the sides, and get photos cut to the part
 const baseOf = (name, run) => join(opt.out, `${name}${kind}${opt.silent ? '-silent' : ''}-${run}`);
-const given = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : {};
+const asked = wordsOnly ? { given: 'words only, as a design', instructions: WORDS_ALONE } : asDrawn ? { given: 'whole pictures' } : {};
+const givenFor = (c) => ({ ...asked, ...(c.truth.joints.length && { pose: TRUE_POSE }) });
 mkdirSync(opt.out, { recursive: true });
 const chosen = CASES.filter((c) => !only.length || only.some((o) => c.name.startsWith(o)));
 if (opt.child) await runCase(chosen[0], opt.child);
@@ -124,7 +128,7 @@ async function runAll() {
       const log = await limitedRun(args, limits);
       process.stdout.write(log);
       if (existsSync(file)) rows.push(JSON.parse(readFileSync(file, 'utf8')));
-      else if (!opt.shots) rows.push({ case: job.name, run: job.run, ...given, failed: log.trim().split('\n').at(-1) });
+      else if (!opt.shots) rows.push({ case: job.name, run: job.run, ...givenFor(CASES.find((c) => c.name === job.name)), failed: log.trim().split('\n').at(-1) });
     }
   };
   await Promise.all(Array.from({ length: Math.min(atOnce, jobs.length) }, next));
@@ -286,7 +290,14 @@ async function runCase(c, run) {
       return took;
     };
     const pct = (x) => +(x * 100).toFixed(1);
-    const shape = () => (report.empty ? { size: 0, shape: 0, form: 0 } : shapeScore(truthOut, { ...report, body: kernel.body() }));
+    const truth = { part: c.truth, out: truthOut };
+    const withBodies = (out) => ({ ...out, body: kernel.body().clone(), bodies: kernel.bodies() });
+    const shape = () => {
+      if (report.empty) return { size: 0, shape: 0, form: 0, asLeft: { shape: 0 }, posed: { part, out: { ...report, bodies: [] } } };
+      const scores = posedScore(truth, { part, out: withBodies(report) }, (copy) => withBodies(build(copy, { fine: true })));
+      if (scores.posed.part !== part) build(part, { fine: true }); // the kernel goes on with the model as it was left
+      return scores;
+    };
     const score = async () => {
       writeFileSync(`${base}.json`, JSON.stringify(part, null, 1));
       await enter('scoring');
@@ -351,7 +362,7 @@ async function runCase(c, run) {
     }
     const before = await score();
     let after = before;
-    const row = { case: c.name, run, ...given, 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: scored('shape', before), form: pct(before.form), ...pieceColumns };
+    const row = { case: c.name, run, ...givenFor(c), 'shape by turn': turns.map((t) => t.shape).join(' > '), shape: scored('shape', before), form: pct(before.form), ...(c.truth.joints.length && { 'as posed': scored('as posed', before.asLeft) }), ...pieceColumns };
     if (opt.check) {
       const sent = checkPictures(turns, { model: !report.empty });
       // Built without the clock running, as only the check needs them. Unlike `report` they leave out lines that could not be used, as in the app.
@@ -381,29 +392,30 @@ async function runCase(c, run) {
       }
       console.log(`${c.name} ${run} after the check: ${decision}`);
       after = await score();
-      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': scored('shape checked', after), 'form checked': pct(after.form) });
+      Object.assign(row, { 'check by': checkModel, 'check (s)': +took.toFixed(1), 'sides sent': sent.map((p) => p.side).join(', ') || '-', 'after the check': decision, 'shape checked': scored('shape checked', after), 'form checked': pct(after.form), ...(c.truth.joints.length && { 'checked as posed': scored('checked as posed', after.asLeft) }) });
     }
     await enter('scoring');
-    const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(report, after.turn));
+    const { part: posedPart, out: posed } = after.posed;
+    const outlines = report.empty ? { side: 0, front: 0, above: 0 } : outlineScores(truthOut, turnMesh(posed, after.turn));
     for (const [from, score] of Object.entries(outlines)) row[`outline ${from}`] = pct(score);
     const clear = turns.flatMap((t) => t.photos).filter((p) => p.asked && p.side);
     const dims = (b) => [0, 1, 2].map((k) => +(b[1][k] - b[0][k]).toFixed(1)).sort((x, y) => x - y).join(' x ');
     if (c.truth.features.some((f) => f.group)) {
-      const found = pieceScore(truthOut, { ...report, bodies: report.empty ? [] : kernel.bodies() }, after.poses?.());
+      const found = pieceScore(truthOut, posed, after.poses?.());
       const list = (scores) => scores.map((s) => `${s.group || 'fixed'} ${pct(s.score)}`).join(', ') || '-';
       Object.assign(row, { pieces: list(found.pieces), moves: list(found.moves), limits: limitsText(c.truth, part, found.moves), axis: axisText(found.moves) });
       for (const p of found.pieces) if (p.fromMesh) meshed.add(`piece ${p.group || 'fixed'}`);
-      const ties = tieScore(c.truth, part, found);
+      const ties = tieScore(c.truth, posedPart, found);
       if (ties !== null) row.ties = pct(ties);
     }
     Object.assign(row, {
       'sides right': `${clear.filter((p) => p.named?.side === p.side).length}/${clear.length}`,
       size: scored('size', after, 'size'),
       'scored from mesh': [...meshed].join(', ') || '-',
-      openings: `${report.empty ? 0 : throughHoles(report)}/${throughHoles(truthOut)}`,
+      openings: `${report.empty ? 0 : throughHoles(posed)}/${throughHoles(truthOut)}`,
       faces: `${report.empty ? 0 : kernel.body().faces.length}/${truthOut.body.faces.length}`,
       truth: dims(truthOut.box),
-      model: report.empty ? '-' : dims(report.box),
+      model: report.empty ? '-' : dims(posed.box),
       guesses: Object.values(part.params).filter((p) => p.source === 'guess').length,
       'answers (clock)': times.join(', '),
       'rebuilds (processor s)': secondsOf(rebuilds.processor),

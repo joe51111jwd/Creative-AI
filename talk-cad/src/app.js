@@ -15,6 +15,7 @@ import { createKeptMesh, shapeOf } from './kept-mesh.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
+import { howToAsked, howToSaid } from './how-to.js';
 import { jointsOf } from './linkage.js';
 import { createMeasure } from './measure.js';
 import { judgeOrder, newOrder, noteOrder } from './order.js';
@@ -1919,6 +1920,10 @@ const earlierNamed = (words) => (asksLast(words, s.part) || /^(?:open|go back to
 // "Go on with the last one" may also answer "which hole do you mean?".
 const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks() && /\b(?:which|last|previous|earlier)\b/i.test(s.ask.text));
 
+// "How do I turn it" may answer Claude, or be about a step they clicked on.
+const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() === null);
+const sayHowTo = (asked) => sayAloud(howToSaid(asked, { empty: !hasSteps(s.part), idle: mode === 'idle', earlier: partsToOpen().length > 0 }));
+
 const ASKS_SAYINGS = /^(help( me)?|what (else )?can i (say|do)( (here|now))*|what can you do|show me what i can say|(show( me)?|list) the commands)$/;
 const ASKS_CHECK = /^(check (it|the model)|compare( it| them| the model)?|(check|compare)( it| them| the model)? (with|to|against) the (part|pictures?|photos?|cameras?)|does (it|that|the model) (match( the (part|pictures?|photos?|cameras?))?|look right)|is (it|that|the model) right)$/;
 
@@ -2000,6 +2005,7 @@ const WHOLE_COMMANDS = [
   [{ exec: (words) => centerAsked(words) && words }, movesView(fitView), centersView],
   [/^(the )?inside$/, viewOnly(() => showInside(true)), meansView],
   [ASKS_SAYINGS, () => showSayings(true)],
+  [{ exec: howTo }, viewOnly(sayHowTo), ({ topic }) => building || topic === 'mic'], // when only recording, the other buttons are of no use
   [ASKS_CHECK, () => ask('check'), ownModel],
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
   [{ exec: (words, text) => (ASKS_FIX.test(words) ? text : null) }, checkAfter, meansFix],

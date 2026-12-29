@@ -7,7 +7,7 @@ Say what you want, and an exact, editable CAD model builds itself while you talk
 
 What works in both, and what the camera adds:
 
-- **See what you can say:** press **What can I say?** under the box for typing, or say "help", "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, and goes away with the next thing you say.
+- **See what you can say:** press **What can I say?** under the box for typing, or say "help", "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, and goes away with the next thing you say. Ask "how do I save this", "can I print it", "where is the undo button" or "how do I turn the mic off", and the page says at once where to press and what to say.
 - **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
 - **Ask for a thread or letters:** say "give the jar a screw lid" for a real thread on the neck and a matching one in the lid, or "put JAMES 24 on the front in raised letters" or "engrave the name JAMES in the lid" for letters that stand out or are cut in. Letters are capitals, unless you ask for small letters or for a name written like 'James'.
@@ -110,6 +110,7 @@ When Claude prints nothing at all for 30 seconds, the request is given up (`SILE
 | `src/questions.js` | which of the waiting sentences go to Claude in one question |
 | `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |
 | `src/sayings.js` | the examples in the list of what you can say, and when each is shown |
+| `src/how-to.js` | answers questions about using the page, such as how to save, with where to press |
 | `src/sides.js` | which side a sentence shows or talks about, what it asks to see closer, and whether it shows a movement |
 | `src/pieces.js` | the pieces of the part, the best pictures of each, and which kept sides fill up a request that is no check |
 | `src/shades.js` | the colour of each piece, the same for the CAD engine, the 3D view, the lists, and the picture and text that Claude gets |

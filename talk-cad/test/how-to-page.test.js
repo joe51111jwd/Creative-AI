@@ -1,0 +1,62 @@
+// Asking the page how to use it: the answer is there at once, Claude is not asked, and the example stays.
+import assert from 'node:assert/strict';
+import { bench, dimsAre, openPage, test, text, until } from './page.js';
+
+openPage();
+
+const LID = [
+  { say: 'A box with a lid.' },
+  { feature: { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 60, h: 40 } } },
+  { feature: { id: 'cover', type: 'extrude', group: 'lid', at: [0, 0, 30], depth: 4, shape: { kind: 'rect', w: 60, h: 40 } } },
+];
+const type = async (words) => {
+  await bench.page.fill('#words', words);
+  await bench.page.press('#words', 'Enter');
+};
+const says = (start) => until((want) => document.querySelector('#said').textContent.startsWith(want), start);
+
+const ANSWERS = {
+  'Press Save at the top, or say': ['How do I save this?', 'can I download it', 'where is the save button'],
+  'Press Save at the top and then STL': ['how do I print it', 'can I 3D print this', 'where do I print the model'],
+  'Press Undo at the top': ['how do I undo', 'can I undo that', 'where is the undo button'],
+  'Press New part at the top': ['how do I start a new part', 'can I start over', 'where is the new part button'],
+  'Press “Open a project”': ['how do I open an earlier part', 'can I open a project', 'where are my old projects'],
+  'Type over the number under Sizes': ['how do I change a size', 'can I change the size', 'where do I edit the dimensions'],
+  'Drag the model': ['how do I turn the model', 'can I rotate it', 'how can I see it from the other side'],
+  'Press Mic beside the box': ['how do I turn the mic on', 'can I turn the mic off', 'where is the mic button'],
+};
+
+test('each question gets its answer on the page, without Claude and with the example still there', async () => {
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  for (const [start, asked] of Object.entries(ANSWERS)) {
+    for (const words of asked) {
+      await bench.page.evaluate(() => (document.querySelector('#said').textContent = ''));
+      await type(words);
+      await says(start);
+    }
+  }
+  await bench.page.waitForTimeout(300); // a request would go out after 100 ms
+  assert.equal(bench.asked.length + bench.quick.length, 0);
+  assert.equal(await bench.page.locator('#sample-tag').isVisible(), true);
+});
+
+test('questions about the part still go to Claude', async () => {
+  bench.answers.push(LID);
+  await type('a box with a lid');
+  await dimsAre('60 mm', '40 mm', '34 mm');
+  bench.checks = [];
+  for (const words of ['how do I open the lid', 'can I make it wider']) {
+    bench.answers.push([{ say: `Answer to: ${words}` }]);
+    await type(words);
+    await says(`Answer to: ${words}`);
+    assert.ok(bench.asked.some(({ prompt }) => prompt.includes(words)), words);
+  }
+});
+
+test('without a model there is nothing to save yet', async () => {
+  await type('new part');
+  await until(() => !document.querySelector('#steps li'));
+  await type('how do I save this');
+  await says('There is nothing to save yet.');
+  assert.equal(await text('#said'), 'There is nothing to save yet.');
+});

@@ -454,6 +454,29 @@ test('shell leaves walls inside the outer size', () => {
   near(out.volume, 24000 - 36 * 26 * 18);
 });
 
+test('shell opens a slanted side, as hollow does', () => {
+  const f = { id: 'base', type: 'extrude', axis: '+Y', depth: 30, shape: { kind: 'path', start: [0, 0], to: [[60, 10], [60, 40], [0, 40]] } };
+  const wall = { t: 2, open: ['-Z'] };
+  const out = kernel.build(part([f, { id: 's', type: 'shell', ...wall }]));
+  clean(out);
+  near(out.volume, 14952, 1e-3);
+  near(out.volume, kernel.build(part([{ ...f, hollow: wall }])).volume);
+});
+
+test('a shell whose wall does not fit is reported and leaves the body as it was', () => {
+  const shell = (t, more) => kernel.build(part([block(60, 40, 20, more), { id: 's', type: 'shell', t, open: ['+Z'] }]));
+  // 15 mm still fits: it leaves a space of 30 x 10 x 5 mm.
+  const thick = shell(15);
+  clean(thick);
+  near(thick.volume, 48000 - 30 * 10 * 5);
+  // The kernel gives back a solid, or with 0.5 mm a broken one, without complaining.
+  for (const [t, more] of [[21, {}], [2, { round: 1 }], [0.5, { round: 1 }]]) {
+    const out = shell(t, more);
+    assert.deepEqual(out.problems, [{ id: 's', level: 'error', text: `a wall of ${t} mm does not fit` }]);
+    near(out.volume, kernel.build(part([block(60, 40, 20, more)])).volume);
+  }
+});
+
 // A plate with a 20 x 20 x 15 cover standing on it.
 const plate = block(40, 30, 5);
 const cover = (more) => ({ id: 'cover', type: 'extrude', at: [0, 0, 5], depth: 15, shape: { kind: 'rect', w: 20, h: 20 }, ...more });

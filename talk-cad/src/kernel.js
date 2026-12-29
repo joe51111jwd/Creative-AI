@@ -866,7 +866,7 @@ export function createKernel(r) {
         const asked = num(rad);
         if (asked === 0) return { solid: s, used: 0 };
         // A rounded rim cannot be opened, so rounding every edge spares it.
-        const rim = f.hollow && (edges ?? 'all') === 'all' ? s.faces.filter(opening(s, f.hollow.open, true)).flatMap((face) => face.edges) : [];
+        const rim = f.hollow && (edges ?? 'all') === 'all' ? s.faces.filter(opening(s, f.hollow.open)).flatMap((face) => face.edges) : [];
         const skip = (e) => rim.some((x) => x.isSame(e));
         let first = null;
         for (const used of [asked, asked / 2, asked / 4, asked / 8]) {
@@ -889,23 +889,23 @@ export function createKernel(r) {
   }
 
   // Tells which faces to open for the named sides: the flat ones at the very
-  // outside. With `lean`, a side without one opens its slanted flat faces.
-  function opening(body, sides, lean = false) {
+  // outside, or on a side without one its slanted flat faces.
+  function opening(body, sides) {
     const box = body.boundingBox.bounds;
     const flat = body.faces.filter((face) => face.geomType === 'PLANE');
     const open = [sides ?? '+Z'].flat().map((o) => axisOf(o)).flatMap((ax) => {
       const k = 'XYZ'.indexOf(ax.letter);
       const facing = (face) => dot(unit(face.normalAt().toTuple()), ax.dir);
       const square = flat.filter((face) => Math.abs(face.center.toTuple()[k] - box[ax.sign > 0 ? 1 : 0][k]) < 0.01 && Math.abs(facing(face)) > 0.999);
-      return square.length || !lean ? square : flat.filter((face) => facing(face) > 0.7);
+      return square.length ? square : flat.filter((face) => facing(face) > 0.7);
     });
     return (face) => open.some((x) => x.isSame(face));
   }
 
-  function hollow(body, f, num, lean = false) {
+  function hollow(body, f, num) {
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
-    const isOpen = opening(body, f.open, lean);
+    const isOpen = opening(body, f.open);
     if (!body.faces.some(isOpen)) throw new Error('no flat face to open on that side');
     return body.shell(t, (ff) => ff.when(({ element }) => isOpen(element)));
   }
@@ -946,9 +946,21 @@ export function createKernel(r) {
     });
   }
 
+  const tooThick = (t) => new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
+
   // Whether the space inside keeps its distance from every closed face.
   const keepsWall = (body, out, space, isOpen, t) => sound(out) && r.measureVolume(space) > 1e-6
     && body.faces.every((face) => isOpen(face) || r.measureDistanceBetween(face, space) > t - TOL);
+
+  // A wall that is too thick can come back solid, broken or inside out instead
+  // of failing, so check the result.
+  function hollowed(body, f, num) {
+    const t = num(f.t);
+    const out = hollow(body, f, num);
+    const space = body.cut(out);
+    if (!keepsWall(body, out, space, opening(body, f.open), t)) throw tooThick(t);
+    return { out, space };
+  }
 
   // Straight cones on one axis: how far each section moves in and along the axis
   // so that the slanted walls on both sides of it are `t` thick.
@@ -969,7 +981,7 @@ export function createKernel(r) {
   // more sections, so this lofts the space inside through sections moved inwards.
   function carveLoft(body, step, at, t, num) {
     const ax = axisOf(step.axis);
-    const isOpen = opening(body, step.hollow.open, true);
+    const isOpen = opening(body, step.hollow.open);
     const secs = step.sections.map(({ h, shape }) => ({ h: num(h), shape, d: drawShape(shape, num) }));
     const ends = [[secs[0], secs[1]], [secs.at(-1), secs.at(-2)]].map(([end, next]) => {
       const level = dot(add(at, ax.dir, end.h), ax.dir);
@@ -1001,9 +1013,7 @@ export function createKernel(r) {
     // Sides in one plane, joined into one face, often let the shell work after all.
     try {
       const joined = body.simplify();
-      const out = hollow(joined, step.hollow, num, true);
-      const space = joined.cut(out);
-      if (keepsWall(joined, out, space, opening(joined, step.hollow.open, true), t)) return { out, space };
+      return hollowed(joined, step.hollow, num);
     } catch {
       // move the sections instead
     }
@@ -1024,14 +1034,13 @@ export function createKernel(r) {
     && sections.every(({ shape }) => shape.kind === 'circle' && !shape.band && !shape.also && !shape.holes)
     && new Set(sections.map(({ shape }) => JSON.stringify([shape.c ?? [0, 0], shape.angle ?? 0]))).size === 1;
 
-  // A wall that is too thick can come back solid, broken or inside out instead
-  // of failing, so check the result. `at` is where the step puts this body.
+  // Hollows a step's own solid. `at` is where the step puts this body.
   function carve(body, step, at, num) {
     const f = step.hollow;
     const t = num(f.t);
     if (!(t > 0)) throw new Error('wall must be more than 0');
     if (step.type === 'loft') {
-      if (!body.faces.some(opening(body, f.open, true))) throw new Error('no flat face to open on that side');
+      if (!body.faces.some(opening(body, f.open))) throw new Error('no flat face to open on that side');
       if (!coaxial(step)) {
         try {
           return carveShell(body, f, t, num);
@@ -1040,27 +1049,24 @@ export function createKernel(r) {
         }
       }
       const made = carveLoft(body, step, at, t, num);
-      if (!made) throw new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
+      if (!made) throw tooThick(t);
       return made;
     }
     return carveShell(body, f, t, num);
   }
 
+  // Also works where rounded corners run into the open side.
   function carveShell(body, f, t, num) {
-    const corners = roundedCorners(body, opening(body, f.open, true), t);
+    const corners = roundedCorners(body, opening(body, f.open), t);
     const full = corners.reduce((acc, { fill }) => acc.fuse(fill), body);
-    let out = hollow(full, f, num, true);
-    const isOpen = opening(full, f.open, true);
-    let space = full.cut(out);
-    let fits = keepsWall(full, out, space, isOpen, t);
-    if (fits && corners.length) {
+    let { out, space } = hollowed(full, f, num);
+    if (corners.length) {
       space = corners.reduce((acc, { wall }) => (wall ? acc.cut(wall) : acc), space);
       out = body.cut(space);
       // Large corners can leave only a slit between them, which opens nothing.
-      const gap = body.faces.filter(opening(body, f.open, true)).reduce((sum, face) => sum + r.measureArea(face), 0);
-      fits = sound(out) && r.measureVolume(space) > 1e-6 && gap > t * t;
+      const gap = body.faces.filter(opening(body, f.open)).reduce((sum, face) => sum + r.measureArea(face), 0);
+      if (!(sound(out) && r.measureVolume(space) > 1e-6 && gap > t * t)) throw tooThick(t);
     }
-    if (!fits) throw new Error(`a wall of ${+t.toFixed(2)} mm does not fit`);
     return { out, space };
   }
 
@@ -1076,7 +1082,7 @@ export function createKernel(r) {
         if (s === sharp[i]) return plain.out;
         // Rounded edges cannot shrink by their radius or more, but then the space
         // inside the unrounded solid leaves walls that are thick enough.
-        const made = num(f.hollow.t) < used ? hollow(s, f.hollow, num, true) : s.cut(plain.space);
+        const made = num(f.hollow.t) < used ? hollow(s, f.hollow, num) : s.cut(plain.space);
         if (!sound(made) || !(r.measureVolume(made) < r.measureVolume(s) - 1e-6)) throw new Error('the wall does not fit its rounded edges');
         return made;
       } catch (err) {
@@ -1111,7 +1117,7 @@ export function createKernel(r) {
     }
     if (f.type === 'shell') {
       if (!body) throw new Error('there is no solid yet');
-      return hollow(body, f, num);
+      return hollowed(body, f, num).out;
     }
     const op = f.type === 'hole' ? 'cut' : (f.op ?? 'add');
     if (!body && op !== 'add') throw new Error('there is no solid to cut yet');
@@ -1121,10 +1127,10 @@ export function createKernel(r) {
     const thinned = thin(soft, sharp, f, num, warn);
     let list = place(thinned, f, num);
     const whole = soft.map(({ solid }) => solid);
-    const hollowed = thinned.some((s, i) => s !== whole[i]);
+    const anyHollow = thinned.some((s, i) => s !== whole[i]);
     keepTool(list, {
       solids: f.type === 'spring' ? once(() => place(sleeves(f, num), f, num)) : () => list,
-      bodies: hollowed ? once(() => hollowBodies(whole, thinned, f, num)) : null,
+      bodies: anyHollow ? once(() => hollowBodies(whole, thinned, f, num)) : null,
       core: op === 'add' && f.type === 'spring' ? once(() => place(sleeves(f, num, true), f, num)) : null,
     });
     if (op === 'add' && f.type === 'spring') {
@@ -1404,7 +1410,7 @@ export function createKernel(r) {
   // through that side may sink into them, and so may the base they stand on.
   function rim(solid, f, num) {
     const t = num(f.t);
-    return solid.faces.filter(opening(solid, f.open, true)).map((face) => {
+    return solid.faces.filter(opening(solid, f.open)).map((face) => {
       const n = unit(face.normalAt().toTuple());
       return r.basicFaceExtrusion(face.clone().translate(n.map((v) => v * t)), new r.Vector(n.map((v) => v * -2 * t)));
     }).reduce((a, b) => a.fuse(b));

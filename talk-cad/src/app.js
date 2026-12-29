@@ -2254,31 +2254,42 @@ async function mendDesign() {
   auto.mend = false;
 }
 
-function sawSomething() {
-  clearTimeout(auto.timer);
-  if (mendDue()) {
-    auto.timer = setTimeout(mendDesign, RETRY);
-    return;
-  }
+// What there is to ask for by itself as things stand now, and the time from which it may go out: a look, a check that goes
+// before the waiting sides ('due'), or one for when they pause.
+function nextUnasked() {
+  if (mendDue()) return { what: 'mend' };
   const photo = !camera.stream && !adding && !finishing && auto.idle < IDLE_LOOKS && newPhotos()[0];
-  if (failedTask || !(camera.stream || owed || photo || photosDone())) return; // sides kept before the camera dropped out still count
+  if (failedTask || !(camera.stream || owed || photo || photosDone())) return { what: 'nothing' }; // sides kept before the camera dropped out still count
   // Timed from the side that has waited longest, or each new one would put the look off again.
   const side = photo || camera.views.find((v) => !v.sent);
   const look = owed || photo || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   const many = camera.stream && auto.steps >= MANY_STEPS && comparable() && !(look && auto.sideFirst);
   const comparing = isCheck(turn) || aside.some(isCheck);
-  const due = !comparing && !owed && !auto.over && !resting() && (many || bestSides());
-  const fresh = look && !due;
-  if (!fresh && !due && (auto.checked || resting() || !comparable())) return tellPaused();
+  if (!comparing && !owed && !auto.over && !resting() && (many || bestSides())) return { what: 'due', from: 0 };
+  if (look) return { what: 'look', from: owed ? 0 : side.kept + SETTLE };
+  return auto.checked || resting() || !comparable() ? { what: 'pause' } : { what: 'check', from: 0 };
+}
+
+function sawSomething() {
+  clearTimeout(auto.timer);
+  const { what, from } = nextUnasked();
+  if (what === 'nothing') return;
+  if (what === 'pause') return tellPaused();
+  if (what === 'mend') {
+    auto.timer = setTimeout(mendDesign, RETRY);
+    return;
+  }
   auto.timer = setTimeout(() => {
+    const now = nextUnasked();
+    if (now.what !== what || now.from > from) return sawSomething(); // what it was for is done, or gone
+    const fresh = what === 'look';
     const since = Date.now() - auto.last;
     const over = fresh && !owed && isCheck(turn) && canWait(turn);
     const inTheWay = fresh && !owed ? aside.some((mine) => !isCheck(mine)) : aside.length > 0;
     const talking = turn && !over ? turn.task === 'words' : !owed && s.talk.some((t) => t.fresh);
-    const beside = talking && (fresh || due) && !owed && building && claude && !blocked && s.part.features.length > 0;
-    if (inTheWay || (judging && !(judging.late && fresh)) || crew.length || (((turn && !over) || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (fresh || due ? BETWEEN : 9000))) return sawSomething();
-    if (!fresh && !due && midPhrase()) return sawSomething();
-    if (!fresh && !camera.stream && !photosDone()) return; // they went back to the start meanwhile
+    const beside = talking && what !== 'check' && !owed && building && claude && !blocked && s.part.features.length > 0;
+    if (inTheWay || (judging && !(judging.late && fresh)) || crew.length || (((turn && !over) || talking) && !beside) || (adding && !camera.stream) || (!owed && since < (what === 'check' ? 9000 : BETWEEN))) return sawSomething();
+    if (what === 'check' && midPhrase()) return sawSomething();
     auto.last = Date.now();
     if (fresh) {
       auto.count++;
@@ -2287,7 +2298,7 @@ function sawSomething() {
     }
     if (over) overtake('a new side');
     ask(fresh ? 'look' : 'check', true, beside);
-  }, owed || due ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
+  }, what === 'check' ? 4000 : Math.max(RETRY, from - Date.now()));
 }
 
 // Says once per pause that a new side waits only because the looks have stopped.

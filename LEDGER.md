@@ -1000,3 +1000,35 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: the recording and the scripts that split the times are in `/tmp/t042d.OpJ1`, which macOS clears after a while. It holds film of a person, so nothing of it is in the commit. The owner's recording was only read
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: shorten the wait for the full `words` answer, both the line and the time to its first word (its prompt has 47,164 letters in the middle). And have `delay.mjs` show sentences that ask for no change apart from the others, so that the goal is measured on those that do
+
+### Entry 033
+- Date: 2026-12-29 03:20 PST (begun 00:25)
+- Agent: Claude Code
+- Goal: keep an outline that a straight view has shown when a later slanted picture seems to differ, T-031c-8 (card #840)
+- What changed: nothing in the code. The rule was measured, the verdict is **drop**, and src/prompt.js and test/prompt.test.js are as they were
+- What was tried: one paragraph after the task, for `fill`, `look` and `piece`, only when `real` is true:
+
+  > Take an outline, a bend and proportions from the picture that looks at that side most squarely. A slanted picture shortens lengths and flattens or exaggerates bends: it may add features, but it does not change an outline that a straighter picture, or a note about one, has settled. When you take an outline from a straight view, record it in a {"note"}: which side, that the view was straight, and how the outline runs. A picture that is just as straight or straighter may still correct it; then send a new note.
+
+  In `buildPrompt`, straight after the line with `TASKS[task]`: `real && ['fill', 'look', 'piece'].includes(task) ? SQUAREST : ''`. It is added there and not in the texts of `TASKS`, because `piece` has no version of its own for a part made from words alone and would carry the rule there too
+- Result: one round, 02:51 to 03:16, 3 runs of each thing with each prompt, old and new side by side on the merged code of d1089d7b. Each thing went by itself with `--at-once 1`, so a run had 10 minutes in place of 5. None failed. No other practice run was seen at any of 148 checks, one every 10 seconds. It took four tries to get such a quiet time: from 00:02 to 02:27 others were always running
+
+  | thing | shape before, runs | mean | shape after, runs | mean |
+  | --- | --- | --- | --- | --- |
+  | shape-mouse (practice) | 21.3, 16.4, 17.2 | 18.3 | 18.4, 93.3, 18.8 | 43.5 |
+  | shape-spoon (practice) | 47.6, 71.4, 72.2 | 63.7 | 62.1, 70.5, 72.8 | 68.5 |
+  | shape-lift-shelf (blind) | 70.6, 70.7, 62.2 | 67.8 | 53.9, 67.5, 69.1 | 63.5 |
+  | shape-white-cover (blind) | 63.9, 57.1, 60.2 | 60.4 | 60.3, 57.2, 43.6 | 53.7 |
+
+  - `verdict.mjs`: practice 41.0 > 56.0, blind 64.1 > 58.6. "Verdict: drop. The practice things went up by 15.0 on average, no more than the 49.8 their runs differ among themselves."
+  - the gain in practice is nearly all one run of the mouse, 93.3 where the other five ended between 16 and 21. Both blind things went down, by 4.3 and 6.7, each within its spread before
+  - Claude did follow the part about notes: 26 of its 37 notes spoke of a straight or square view, against 7 of 33 before. That did not make the shapes measurably better
+- Decisions (and why):
+  - tried and dropped. No second round, though two are allowed: with the same words it would only be another throw of the dice
+  - chosen before any score was seen: practice shape-spoon and shape-mouse, blind shape-white-cover and shape-lift-shelf
+- Problems:
+  - the mouse says little about an outline: its outlines scored 88 to 99 in all six runs, while its shape was about 18 in five of them
+  - `piece` was not measured, for it is only asked with `--pieces`
+- Evidence: with the rule and its test, outside the repo, test/prompt.test.js passed, 79 of 79. The scores are above
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: do not try these words again as they are. A new try needs a practice thing whose score hangs on its outline, seen first straight and then slanted, and whose runs differ little

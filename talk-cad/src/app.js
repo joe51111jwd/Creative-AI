@@ -1602,7 +1602,11 @@ function drawUndo() {
 // Only recording always begins afresh, so there is nothing to tell then.
 function drawStartNote() {
   $('start-note').hidden = !building || s.example || !s.part.features.length;
-  $('start-note').textContent = s.filed ? 'Start begins a new part. The last one is saved.'
+  const can = Boolean(rec && building && s.filed && !s.example && s.part.features.length);
+  rec?.carryOn(can);
+  const here = can && !rec.offersCarryOn(); // the panel has its own right after a recording
+  $('carry-on-start').hidden = !here;
+  $('start-note').textContent = s.filed ? `Start begins a new part. The last one is saved.${here ? ' Carry on goes on with it.' : ''}`
     : `Start goes on with ${s.part.name}. Press New part first to begin another one.`;
 }
 
@@ -1613,7 +1617,6 @@ function draw() {
   $('sample-tag').hidden = !s.example;
   $('rough-tag').hidden = !owed || !s.part.features.length;
   drawStartNote();
-  rec?.carryOn(Boolean(s.filed && s.part.features.length) && building);
   $('compare').hidden = !claude || !s.part.features.length || !(camera.live || camera.views.length);
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
@@ -1861,7 +1864,8 @@ const rec = recorder && createRecordPanel({
   onSide: (side) => turnTo(side, true),
   onListen: () => voice.start(),
   onStop: () => stopCamera(),
-  onCarryOn: () => $('start').disabled || startCamera({ carryOn: true }),
+  onCarryOn: goOn,
+  onList: drawStartNote,
 });
 
 function layOut() {
@@ -1881,6 +1885,10 @@ function lookAgain() {
   shots = [];
   lately = [];
   forgetSides();
+}
+
+function goOn() {
+  if (!$('start').disabled) startCamera({ carryOn: true });
 }
 
 async function startRecording(carryOn) {
@@ -2257,6 +2265,7 @@ async function openRecording(id, part) {
 // ---------- wiring ----------
 
 $('start').onclick = () => startCamera();
+$('carry-on-start').onclick = goOn;
 $('stop').onclick = () => (recorder && mode === 'photo' ? leavePhoto() : stopCamera());
 layOut();
 $('photo').onchange = $('more').onchange = (e) => {

@@ -24,7 +24,7 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
-export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onListen, onStop, onCarryOn }) {
+export function createRecordPanel({ recorder, building, onBuild, onDevice, onGuide, onSide, onListen, onStop, onCarryOn, onList }) {
   const box = document.getElementById('record');
   let live = null; // the parts that change while recording
   let about = null; // the notes on the recording that was just saved
@@ -228,7 +228,11 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   function stopped(done) {
     live = null;
     // Both wait for the notes, and stay here when those could not be saved.
-    const all = async () => (await save()) && form.isConnected && before();
+    const all = async () => {
+      if (!(await save()) || !form.isConnected) return;
+      before();
+      onList();
+    };
     const watch = async (e) => {
       if (!unsaved() || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
@@ -256,6 +260,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   return {
     started, camera, stats, finishing, saving, stopped, mark,
     carryOn: (can) => (more.hidden = !can),
+    offersCarryOn: () => more.isConnected && !more.hidden,
     heard(plain, cause) {
       if (!live) return;
       const shown = sideShown(plain);

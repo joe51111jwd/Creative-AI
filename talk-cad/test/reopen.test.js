@@ -13,6 +13,8 @@ const block = (name, w) => [
   { feature: { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 5 } },
 ];
 
+const carryOn = () => bench.page.locator('#carry-on-start');
+
 async function record(name, w) {
   await bench.page.click('#start');
   await until(() => document.querySelector('.clock')?.textContent === '0:01');
@@ -26,6 +28,7 @@ async function record(name, w) {
 
 test('a recording’s page saves its model', async () => {
   assert.equal(await bench.page.locator('#start-note').isVisible(), false, 'nothing for the example');
+  assert.equal(await carryOn().isVisible(), false);
   await record('Shelf Block', 55);
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
   await record('Other block', 80);
@@ -65,6 +68,7 @@ test('a reload keeps what was changed since', async () => {
 test('before Start it says that it goes on with the part on screen', async () => {
   const note = bench.page.locator('#start-note');
   assert.equal(await text('#start-note'), 'Start goes on with Shelf Block. Press New part first to begin another one.');
+  assert.equal(await carryOn().isVisible(), false, 'not for an unsaved part');
   const only = bench.page.getByRole('checkbox', { name: /Only record/ });
   await only.check();
   assert.equal(await note.isVisible(), false);
@@ -96,8 +100,27 @@ test('when only recording, it says how to see the opened model', async () => {
 test('once the part is saved, Start begins a new one', async () => {
   await bench.page.click('#new');
   await record('Third block', 70);
+  assert.equal(await bench.page.getByRole('button', { name: 'Carry on with this part' }).count(), 1, 'only the one in the panel');
+  assert.equal(await carryOn().isVisible(), false);
   await bench.page.getByRole('button', { name: 'All recordings' }).click();
-  assert.equal(await text('#start-note'), 'Start begins a new part. The last one is saved.');
+  assert.equal(await text('#start-note'), 'Start begins a new part. The last one is saved. Carry on goes on with it.');
+  assert.equal(await carryOn().isVisible(), true);
+  const only = bench.page.getByRole('checkbox', { name: /Only record/ });
+  await only.check();
+  assert.equal(await carryOn().isVisible(), false);
+  await only.uncheck();
+  assert.equal(await carryOn().isVisible(), true);
+});
+
+test('after a reload, the saved part can be carried on with', async () => {
+  await bench.page.reload();
+  await dimsAre('70 mm', '20 mm', '10 mm');
+  await carryOn().click();
+  await until(() => document.querySelector('.clock')?.textContent === '0:01');
+  assert.equal(await carryOn().isVisible(), false);
+  await dimsAre('70 mm', '20 mm', '10 mm');
+  assert.equal(await steps(), 2);
+  assert.equal(await bench.page.locator('#part-name').inputValue(), 'Third block');
 });
 
 test('a part finished before “next part” is saved too, and opens from the recording’s page', async () => {

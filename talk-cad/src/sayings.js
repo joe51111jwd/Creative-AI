@@ -101,7 +101,7 @@ const lengthsOf = (part) => {
 };
 
 // A round size a little above `value`: in inches a whole number or a fraction as on a ruler.
-function bitMore(value, unit) {
+export function bitMore(value, unit) {
   const most = value / 4;
   const ten = 10 ** Math.floor(Math.log10(most));
   const step = unit === 'in' ? Math.max(1 / 64, 2 ** Math.floor(Math.log2(most))) : [5, 2, 1].find((n) => n * ten <= most * 1.0001) * ten;

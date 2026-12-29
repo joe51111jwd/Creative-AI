@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
-import { emptyPart, fileAsked, guessesConfirmed, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from '../src/model.js';
+import { emptyPart, fileAsked, guessesConfirmed, limitSaid, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from '../src/model.js';
 import { howToAsked, howToSaid, otherFileSaid } from '../src/how-to.js';
 import { viewAsked } from '../src/sides.js';
 import { appWith } from './commands.js';
@@ -438,6 +438,54 @@ test('how to move a piece is told by its real name, in words that work', () => {
     const app = appWith({ part, pieces: 2, round: {} });
     for (const [, quoted] of wanted.matchAll(/"(.+?)"/g)) assert.ok(app.runs(quoted), quoted);
   }
+});
+
+const LIMITS_IT = ['how do I set a limit', 'how do I change how far it opens', 'how do I stop it going too far', 'how can I keep it from opening so far', 'how do I change the joint limits', 'how do I limit it', 'how do I make it open less far'];
+const LETS_IT = ['how do I let it open further', 'how do I make it go farther', 'how do I raise the limit', 'is there a way to let it open a bit more'];
+
+test('how to limit a joint is told in words that the limit command reads', () => {
+  const says = (words, part, wanted, joint, ends, now) => {
+    assert.equal(answer(words, part, now), `Say "${wanted}".`, words);
+    const found = limitSaid(plainWords(wanted), part);
+    assert.equal(found.joint.id, joint.id, wanted);
+    const [from, at] = [found.from ?? joint.min, found.at];
+    assert.ok(Math.abs(from - ends[0]) < 0.1 && Math.abs(at - ends[1]) < 0.1, `${wanted}: ${from} to ${at}`);
+    assert.notDeepEqual([from, at], [joint.min, joint.max], wanted);
+    const app = appWith({ part, pieces: 2, round: {} });
+    assert.equal(app.runs(wanted), 'limitJoint', wanted);
+    assert.equal(app.runs(words), 'howToSaid,sayAloud', words);
+  };
+  const shoulder = arm.joints[0];
+  for (const words of [...LIMITS_IT, 'how do I limit the lid', 'how do I change how far the lid opens', "how do I set the lid's limit", 'how do I set a limit on the lid', 'how do I stop the lid from opening too far']) says(words, box, 'the lid only opens 45 degrees', hinge, [0, 45]);
+  for (const words of [...LETS_IT, 'how do I let the lid open wider']) says(words, box, 'the lid should be able to open to 120 degrees', hinge, [0, 120]);
+  for (const words of [...LIMITS_IT, 'how do I limit the drawer']) says(words, chest, 'the drawer only slides out 20 mm', slide, [0, 20]);
+  for (const words of [...LETS_IT, 'how do I let the drawer slide out more']) says(words, chest, 'let the drawer slide out 50 mm', slide, [0, 50]);
+  for (const words of [...LIMITS_IT, 'how do I limit the swing arm']) says(words, arm, 'the swing arm only turns 45 degrees', shoulder, [-45, 45]);
+  for (const words of LETS_IT) says(words, arm, 'the swing arm should go from -90 to 120 degrees', shoulder, [-90, 120]);
+  const inches = answer('how do I let it open further', chest, { unit: 'in' });
+  assert.match(inches, / in"\.$|inches"\.$/);
+  assert.ok(limitSaid(plainWords(/"(.+)"/.exec(inches)[1]), chest).at > slide.max, inches);
+});
+
+test('a limit is for the piece that was named, and else for the first that moves', () => {
+  const both = { ...box, features: [...box.features, ...chest.features.slice(1)], joints: [hinge, slide] };
+  assert.equal(answer('how do I limit the drawer', both), 'Say "the drawer only slides out 20 mm".');
+  assert.equal(answer('how do I let the drawer go further', both), 'Say "let the drawer slide out 50 mm".');
+  for (const words of ['how do I set a limit', 'how do I limit the vent hole']) assert.equal(answer(words, both), 'Say "the lid only opens 45 degrees".', words);
+  assert.equal(answer('how do I set a limit', box, { own: false }), 'On a part of your own, say for example "the lid only opens 45 degrees".');
+});
+
+test('without anything to limit it says so, and what may mean something else goes to Claude', () => {
+  for (const words of [...LIMITS_IT, ...LETS_IT, 'how do I limit the elbow']) {
+    assert.equal(answer(words, emptyPart()), 'There is no model yet, so there is nothing to limit.', words);
+    if (!words.includes('elbow')) assert.match(answer(words, fixedBox), /^Nothing on this model can move yet: .+"put the lid on a hinge"\.$/, words);
+  }
+  for (const words of ['how do I limit the elbow', 'how do I limit the width', 'how do I make the lid wider', 'how do I stop the lid', 'can I limit the lid']) assert.equal(answer(words, box), null, words);
+  const size = (label) => ({ ...box, params: { a: { value: 5, unit: 'mm', label, source: 'said' } } });
+  assert.equal(answer('how do I set a limit', size('Limit')), null);
+  assert.equal(answer('how do I limit the lid', size('Lid')), null);
+  assert.equal(answer('how do I change the limit', { ...box, features: [...box.features, { ...body, id: 'limit', label: 'Limit' }] }), null);
+  assert.equal(answer('how do I let it turn further', { ...crank, joints: [{ ...crank.joints[0], min: -360 }] }), null);
 });
 
 test('when nothing can move it says so, with words for Claude that change it', () => {

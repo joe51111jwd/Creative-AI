@@ -6848,7 +6848,7 @@ const SAME_PLACE = 0.1; // degrees or mm that a place may be off once it is roun
 
 // The sentence that lets a joint go as far as `to`, past one of its ends, or null when limitSaid() would not take one for it.
 // `name` is what the piece was just called, if anything. With `lets` a hinge gets the shorter "let the lid open to 120 degrees".
-function sayToRaise(joint, to, { name, opens, lets }, part, unit) {
+export function sayToRaise(joint, to, { name, opens, lets }, part, unit) {
   const slides = joint.type === 'slide';
   const [low, high] = [Math.min(joint.min, to), Math.max(joint.max, to)];
   const size = (at) => (slides ? inUnit(at, unit) : `${+at.toFixed(1)} degrees`);

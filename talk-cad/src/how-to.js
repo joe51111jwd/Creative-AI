@@ -1,9 +1,9 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
 import { jointsByHand } from './linkage.js';
-import { FILE_KINDS, cutsAway, fileAsked, guessesConfirmed, isFixed, isNameIn, isWhole, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from './model.js';
+import { FILE_KINDS, MM, cutsAway, fileAsked, goesBothWays, guessesConfirmed, isFixed, isNameIn, isWhole, jointsNamed, limitSaid, movedByTie, movedName, piecesListed, plainWords, printAsked, removalNamed, sayToRaise, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from './model.js';
 import { fitAsked, insideAsked } from './sides.js';
-import { ALL_RIGHT, TO_TRY, pieceNames, stepNames } from './sayings.js';
+import { ALL_RIGHT, TO_TRY, bitMore, pieceNames, stepNames } from './sayings.js';
 
 const WHO = '(?:i|we|you)';
 const WAYS = [
@@ -205,6 +205,57 @@ function byHand(words, name, part) {
   ].find((said) => turnedTo(said, part)?.joints.length === 1);
   const say = /^(?:close|shut)$/.test(verb) ? `close the ${called}` : (verb !== 'open' && angles()) || `open the ${called}`;
   return `Drag the ${called} or its slider under the model${orSay(say)}.`;
+}
+
+// The ways to ask about the ends of a joint. `more` is there when it should go further than it does.
+const GOES = '(?:go|open|move|turn|rotate|swing|bend|tilt|fold|slide|swivel|twist|spin|extend)s?(?: (?:up|out|round|around))?';
+const GOING = '(?:going|opening|moving|turning|rotating|swinging|bending|tilting|folding|sliding|swivell?ing|twisting|spinning|extending)(?: (?:up|out|round|around))?';
+const A_LIMIT = '(?:(?:joint|angle|travel|movement|motion) )?limits?';
+const SETS = '(?:set|change|add|put|adjust|edit|choose|lower|reduce|(?<more>raise|increase|extend|widen))';
+const ASKS_LIMIT = [
+  `${SETS} (?:(?:an?|the|its|my|another) )?(?:new )?${A_LIMIT}(?: (?:of|for|on|to) (?:how (?:far|wide|much) )?(?<name>.+?)(?: (?:can )?${GOES})?)?`,
+  `${SETS} (?<name>.+)'s ${A_LIMIT}`,
+  `give (?<name>.+) a ${A_LIMIT}`,
+  `(?:limit|restrict|control|${SETS}) how (?:far|wide|much) (?<name>.+?) (?:(?:can|should|may) )?${GOES}`,
+  '(?:limit|restrict) (?:(?:the|its) (?:movement|motion|travel)|(?:the (?:movement|motion|travel) of )?(?<name>.+))',
+  `(?:stop|keep|prevent) (?<name>.+?) (?:from )?${GOING} (?:(?:too|so|that|as) (?:far|wide|much)|any (?:further|farther|more|wider)|all the way)`,
+  `(?:let|make|get|allow|have) (?<name>.+?) (?:(?:be able )?to )?${GOES} (?:(?:a bit|a little|even|much|some) )?(?:(?<more>further|farther|more|wider)|less(?: far)?)`,
+].map((way) => new RegExp(`^${way}$`));
+const ANY_JOINT = whole('(?:an?|one|any|the|my) joints?');
+
+// What a question about how far a piece may go is about: { name, more }, without a name for no piece in particular.
+// Null when it is about something else, or when the name fits several joints or a size.
+function limitAsked(words, part) {
+  if (['limit', 'limits'].some((name) => isOnPart(name, part))) return null;
+  const found = ASKS_LIMIT.map((way) => way.exec(words)?.groups).find(Boolean);
+  if (!found) return null;
+  const more = Boolean(found.more);
+  if (!found.name || ANY_JOINT.test(found.name)) return { more };
+  const asked = pieceAsked('limit', `limit ${found.name}`, part);
+  if (!asked || (asked.name && (isSize(asked.name, part) || jointsNamed(asked.name, part).length > 1))) return null;
+  return { ...asked, more };
+}
+
+// The next round place past the open end of a joint, in degrees or mm. Undefined for a hinge that has no room left in a full turn.
+function furtherEnd({ type, min, max }, unit) {
+  if (type !== 'slide') return [10, 20, 30, 45, 60, 90, 120, 150, 180, 270, 360].find((v) => v > max && v - Math.min(min, 0) <= 360);
+  return max > 0 ? bitMore(max / MM[unit], unit) * MM[unit] : undefined;
+}
+
+// The sentence that gives the piece that was asked about, or else the first one that takes it, another end. Undefined when the limit command takes none.
+function sayLimit({ name, more }, part, unit = 'mm') {
+  const meant = name ? jointsNamed(name, part) : [];
+  const called = meant.length && !sameName(part.name, name) ? name : null;
+  const sentences = (joint) => {
+    if (more) {
+      const to = movedByTie(joint, part) ? undefined : furtherEnd(joint, unit); // what a tie moves goes no further by itself
+      return to === undefined ? [] : [sayToRaise(joint, to, { name: called, opens: !goesBothWays(joint) }, part, unit)];
+    }
+    const own = TO_TRY.limit({ ...part, joints: [joint] });
+    return [called, null, movedName(joint, part)].flatMap((it) => own.map((said) => (it ? said.replace(/^the .+(?= only )/, () => `the ${it}`) : said)))
+      .filter((said) => limitSaid(plainWords(said), part)?.joint.id === joint.id);
+  };
+  return (meant.length ? meant : workingJoints(part)).flatMap(sentences).find(Boolean);
 }
 
 // For a model on which nothing can move now: what to say to change that. Saying it would leave the example, so there it is left out.
@@ -530,6 +581,21 @@ const TOPICS = {
       return `Say how far and which way${example ? `, as in "${example}"` : ''}.`;
     },
   },
+  limit: {
+    pieces: true,
+    asks: (words, part) => {
+      const asked = limitAsked(words, part);
+      return asked !== null && (!workingJoints(part).length || sayLimit(asked, part) !== undefined); // else Claude has to find a way
+    },
+    answer: (words, now) => {
+      const { empty, part, own, unit } = now;
+      if (empty) return 'There is no model yet, so there is nothing to limit.';
+      const asked = limitAsked(words, part);
+      if (!workingJoints(part).length) return nothingMoves(now, asked.name);
+      const said = sayLimit(asked, part, unit) ?? sayLimit(asked, part);
+      return own ? `Say "${said}".` : `On a part of your own, say for example "${said}".`; // saying it would change the example
+    },
+  },
   swing: {
     pieces: true,
     // "Open a part" may be about an earlier one.
@@ -571,7 +637,8 @@ const TOPICS = {
 const NOUNS = /\b(?:model|part|thing|design|project|file|view|size|dimension|measurement|number|guess|recording|mic|mike|microphone|camera|webcam|photo|picture|image|unit|name|title|read aloud|voice|sound|light)(?=(?:e?s)?\b)/g;
 const FILE_NOUNS = new RegExp(`\\b(?:model|part|thing|design|file|download|piece|work|${KINDS})(?=s?\\b)`, 'g');
 const sameName = (name, said) => (name ?? '').toLowerCase().replace(/[-_\s]+/g, ' ').trim() === said;
-const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.entries(part.params).some(([id, { label }]) => sameName(id, name) || sameName(label, name));
+const isSize = (name, part) => Object.entries(part.params).some(([id, { label }]) => sameName(id, name) || sameName(label, name));
+const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || isSize(name, part);
 
 // The topic that a whole sentence in plain words asks about, with the words that name it: { topic: 'save', words: 'save this' } for "how do I save this".
 // Null for anything else, also when `part` has a step, piece or size of its own with that name.

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, guessesConfirmed, guessesText, guessRatio, hasInside, jointsNamed, jointsOpened, jointStop, keepOwn, limitFault, limitSaid, lineForPiece, lineReader, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, piecesListed, placedJoints, plainWords, quickEdit, pointsOnly, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, scopeOf, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -3457,6 +3457,29 @@ test('what a file is for says which kind to save', () => {
     assert.equal(fileNamed(plainWords(said)), null, said);
   }
   for (const said of ['for printing', 'for Fusion', 'as a CAD file']) assert.equal(fileAsked(plainWords(said)), null, said);
+});
+
+test('a kind of file that cannot be made is answered with the closest one that can', () => {
+  const [printing, cad, all] = ['Say "save it as an STL" for 3D printing.', 'Say "save it as a STEP" for CAD programs.', 'I can save STEP, STL, GLB or a project.'];
+  const kinds = {
+    [`I cannot make a 3MF. ${printing}`]: ['3MF', '.3mf', '3 M F', 'three m f', '3-m-f'],
+    [`I cannot make an OBJ. ${printing}`]: ['OBJ', '.obj', 'O.B.J.', 'o b j'],
+    [`I cannot make a DXF. ${cad}`]: ['DXF', 'd x f'],
+    [`I cannot make a DWG. ${cad}`]: ['DWG', 'd-w-g'],
+    [`I cannot make an IGES. ${cad}`]: ['IGES', 'IGS', 'i g e s'],
+    [`I cannot save a PDF. ${all}`]: ['PDF', 'p d f'],
+    [`I cannot save an SVG. ${all}`]: ['SVG', 's v g'],
+    [`I cannot save a drawing. ${all}`]: ['drawing'],
+    [`I cannot save a picture. ${all}`]: ['picture', 'image', 'screenshot', 'screen shot', 'PNG', 'p n g', 'JPEG', 'JPG', 'j p g', 'j p e g'],
+  };
+  for (const [answer, names] of Object.entries(kinds)) for (const name of names) {
+    for (const said of [`Save it as a ${name}`, `Okay, can you export this as an ${name} file, please?`, `Download the model as ${name}`, `Save that in ${name} format`, `Export the part to ${name}`, `Save a ${name}`, `Export the ${name} file`, `Save an ${name} of it`, `Download a ${name} of the part.`]) {
+      const plain = withoutStart(plainWords(said));
+      assert.equal(fileRefused(plain), answer, said);
+      assert.equal(fileAsked(plain), null, said);
+    }
+  }
+  for (const said of ['Add a picture frame', 'Save the drawing area for later', 'Save it as a picture frame', 'Save a picture of the lid on the left', 'Save room for a picture', 'Save the image on the lid', 'Put an image on it', 'A picture', '3MF', "Don't save a picture", 'Save it as a 3MF and make it wider', 'Save 3 mm', 'Save it', 'Save it as an STL', 'Save the project']) assert.equal(fileRefused(withoutStart(plainWords(said))), null, said);
 });
 
 test('a kind of file is read from a sentence that names nothing else', () => {

@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aloneNamed, answersYesNo, applyLine, applySizes, asksForName, asOpenOrClose, asWritten, changedNames, clone, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fileRefused, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessesConfirmed, guessesText, guessRatio, hasInside, inConflict, inUnit, isBody, isLength, isStandIn, jointsNamed, jointsOpened, keepOwn, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, onlyFiller, openedPartly, openGuesses, outNamed, paramsUsed, pieceNamed, pieceToHide, piecesListed, placedJoints, plainWords, pointsOnly, quickEdits, removalNamed, removalOf, rulerSettled, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, slidTo, sortLate, splitBefore, splitSentence, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedRound, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, wholeSizeAsked, wholeSizeSaid, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1326,6 +1326,7 @@ const COMMANDS = [
 
 const SAVE_COMMANDS = [
   [{ exec: fileAsked }, saveAloud],
+  [{ exec: fileRefused }, refuseFile],
   [{ exec: fileNamed }, saveAloud, () => Date.now() < whichFile],
   [/^(save|export|download)( (it|this|that|(the|this|my) (model|part|file)))?( (to|on) (my|the|this) (computer|laptop|desktop|mac|pc))?$/, () => saveAloud(null)],
 ];
@@ -1497,8 +1498,12 @@ function heard(text, { picture = null, via = 'voice', cause = why, retry = retry
   if (saves) {
     const { words: command } = commandIn(withFile[1], SAVE_COMMANDS);
     trace('command', { text: command }, why);
-    toSave.push({ format: fileAsked(command), words, by: null });
-    say('I will save it after this.');
+    const refused = fileRefused(command);
+    if (refused) askWhichFile(refused);
+    else {
+      toSave.push({ format: fileAsked(command), words, by: null });
+      say('I will save it after this.');
+    }
   }
   if (picture) shots.push({ shot: picture, text: 'The frozen picture they just measured on.', frozen: true });
   else {
@@ -3935,13 +3940,23 @@ async function filmPart(part, onProgress) {
   }
 }
 
+const NOTHING_YET = 'There is nothing to save yet.';
+
+// Says this, and then takes a kind of file alone as the answer.
+function askWhichFile(words) {
+  whichFile = Date.now() + WHICH_FILE;
+  say(words);
+}
+
+function refuseFile(answer) {
+  if (hasSteps(s.part)) askWhichFile(answer);
+  else say(NOTHING_YET);
+}
+
 // Saves what was asked for in words. The menu is closed then, so the page says how it went.
 async function saveAloud(format) {
-  if (!hasSteps(s.part)) return say('There is nothing to save yet.');
-  if (!format) {
-    whichFile = Date.now() + WHICH_FILE;
-    return say('Say which: STEP, STL, GLB or project.');
-  }
+  if (!hasSteps(s.part)) return say(NOTHING_YET);
+  if (!format) return askWhichFile('Say which: STEP, STL, GLB or project.');
   if (allHidden(format)) return say(ALL_HIDDEN);
   if (format === 'pieces' && !(report?.bodies > 1)) return say('It is one piece, so save it as an STL.');
   if (format === 'film' && !canFilm()) return say('No piece of it can move, so there is no film to save.');

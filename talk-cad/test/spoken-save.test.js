@@ -60,6 +60,18 @@ test('a kind of file alone answers which one to save, and leaves the example on 
   assert.equal(bench.asked.length, 0);
 });
 
+test('a kind of file that cannot be made is answered at once, and then a kind alone saves it', async () => {
+  await type('save a picture of it');
+  await said('I cannot save a picture. I can save STEP, STL, GLB or a project.');
+  await type('save it as a 3MF');
+  await said('I cannot make a 3MF. Say "save it as an STL" for 3D printing.');
+  const saved = bench.page.waitForEvent('download');
+  await type('STL');
+  assert.equal((await saved).suggestedFilename(), 'shelf-bracket.stl');
+  await wait(2700); // longer than the page waits before it sends words
+  assert.equal(bench.asked.length, 0);
+});
+
 test('"save the file as STEP" saves it, and "save it to my computer" asks which kind', async () => {
   const saved = bench.page.waitForEvent('download');
   await type('save the file as STEP');
@@ -158,6 +170,9 @@ test('with an empty model there is nothing to save', async () => {
   await bench.page.click('#new');
   await until(() => document.querySelectorAll('#steps li').length === 0);
   await type('save the project');
+  await said('There is nothing to save yet.');
+  await type('zoom in');
+  await type('save it as a 3MF');
   await said('There is nothing to save yet.');
 });
 

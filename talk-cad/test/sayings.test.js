@@ -317,6 +317,15 @@ test('"stop" and "I\'m done" only say that the recording goes on, and end nothin
   for (const words of ['stop and pin are one piece', 'the stop', "I'm done with the lid", 'pause the recording light on the lid']) assert.equal(live(words), false, words);
 });
 
+test('a kind of file that cannot be made is answered on the page, also at the end of a longer sentence', () => {
+  const { runs, commandAfter } = appWith(STATES[0]);
+  for (const words of ['save it as a 3MF', 'Export it as an OBJ.', 'save a picture of it']) {
+    assert.equal(runs(words), 'refuseFile', words);
+    assert.deepEqual(commandAfter(`Make the wall 4 mm and ${words}`), ['Make the wall 4 mm', words]);
+  }
+  for (const words of ['add a picture frame', 'save the drawing area for later']) assert.equal(runs(words), false, words);
+});
+
 test('a kind of file alone is a command only while the page asks which one to save', () => {
   const [open, late, closed] = [Date.now() + 9000, Date.now() - 1, 0].map((whichFile) => commandsWith({ ...STATES[0], whichFile }));
   for (const words of ['STL', 'as STEP', 'the project']) {

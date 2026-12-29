@@ -82,6 +82,19 @@ test('when the request fails, the page says that the file was not saved', async 
   assert.equal(files.length, 1);
 });
 
+test('a kind of file that cannot be made is answered at once, while Claude gets the change', async () => {
+  const answer = gate();
+  bench.answers = [[{ wait: answer.opened }, slot('fourth', 22)]];
+  await type('add a fourth slot and save it as a 3MF');
+  await said('I cannot make a 3MF. Say "save it as an STL" for 3D printing.');
+  await sent('add a fourth slot');
+  assert.ok(!bench.asked.some((a) => /save it as/.test(a.prompt)));
+  answer.open();
+  await stepsAre(4);
+  await idle();
+  assert.equal(files.length, 1);
+});
+
 test('for the first words of a new part, the file comes after the sketch was filled in', async () => {
   await bench.page.click('#new');
   await stepsAre(0);

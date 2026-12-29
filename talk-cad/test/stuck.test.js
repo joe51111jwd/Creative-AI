@@ -1,5 +1,6 @@
 // A step the CAD engine never finishes, or that takes it down: the worker is
-// real, but from that step on nothing more is heard from it.
+// real, but from that step on nothing more is heard from it. After a step that is
+// only slow, the rest is heard a second later.
 import assert from 'node:assert/strict';
 import { bench, dimsAre, idle, openPage, size, speak, steps, test, text, until } from './page.js';
 
@@ -12,8 +13,20 @@ openPage(() => {
       super(...args);
       window.workers++;
       let gone = false;
+      let held = null;
       this.addEventListener('message', (e) => {
-        if (gone) return e.stopImmediatePropagation();
+        if (gone || held) {
+          held?.push(e.data);
+          return e.stopImmediatePropagation();
+        }
+        if (e.data.type === 'step' && e.data.id.startsWith('slow')) {
+          held = [];
+          setTimeout(() => {
+            const late = held;
+            held = null;
+            for (const data of late) this.dispatchEvent(new MessageEvent('message', { data })); // the next slow step holds the rest again
+          }, 1000);
+        }
         if (e.data.type !== 'step' || !hard(e.data.id, this.peg)) return;
         gone = true;
         if (e.data.id === 'crash') setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'out of memory' })));
@@ -100,6 +113,15 @@ test('a step that crashes the engine is left out too, and Claude is told', async
   assert.equal(await steps(), 3);
   assert.equal(await workers(), 5);
   await dimsAre('50 mm', '20 mm', '12 mm');
+});
+
+test('steps that together pass the limit all stay, as each is within it', async () => {
+  await idle();
+  bench.answers = [[{ say: 'Five thin pegs.' }, peg('slow1', 3, -20), peg('slow2', 3, -14), peg('slow3', 3, -8), peg('slow4', 3, 10), peg('slow5', 4, 26)]];
+  await speak('there are five thin pegs on it as well');
+  await dimsAre('53 mm', '20 mm', '12 mm'); // the last peg stands out 3
+  assert.deepEqual([await steps(), await bench.page.locator('#steps em').allTextContents()], [8, []]);
+  assert.equal(await workers(), 5);
 });
 
 test('the page logged no errors', () => assert.deepEqual(bench.errors.filter((e) => !/fonts\./.test(e)), []));

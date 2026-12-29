@@ -24,7 +24,7 @@ function keyOf(f, part) {
 }
 
 // One CAD worker. `onStatus` hears of its loading, and of its failure to load. Once
-// loaded, a call that takes too long or crashes it ends it, and `onDown` is told.
+// loaded, a step that takes too long or crashes it ends it, and `onDown` is told.
 function startWorker(onStatus, onDown) {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map(); // the worker takes these in order, so only the first is being worked on
@@ -35,6 +35,8 @@ function startWorker(onStatus, onDown) {
 
   const first = () => waiting.values().next().value;
 
+  // The limit is for one step: each one starts the clock anew, and the last one's also
+  // covers the work after it. An export names no steps, so there it is for the whole file.
   // Loading the engine, or waiting behind another call, does not count.
   function time() {
     clearTimeout(clock);
@@ -58,7 +60,7 @@ function startWorker(onStatus, onDown) {
     if (over) return;
     if (data.type === 'step') {
       first().step = data.id;
-      return;
+      return time();
     }
     if (data.type !== 'reply') {
       if (data.type === 'ready') {

@@ -535,6 +535,37 @@ Ties: none are needed, and then ball and spring are in the group of the piece th
 Moves: the moving piece turns or slides from position to position. The ball lies in a dimple at each, is pushed back into its hole by h on the way, and drops into the next.`,
   },
   {
+    name: 'Push button or switch',
+    words: [
+      'push button', 'pushbutton', 'arcade button', 'momentary button', 'latching button', 'push push button', 'sprung button', 'spring loaded button', 'button that stays down', 'push switch', 'latching switch',
+      'toggle switch', 'flip switch', 'lever switch', 'light switch', 'wall switch', 'rocker switch', 'rocker button', 'keyboard switch', 'key switch', 'keyswitch',
+    ],
+    yields: ['Ballpoint pen'],
+    apart: / (?:arcade button|(?:toggle|flip|lever|light|wall|rocker|keyboard|key) ?switch)/,
+    // All three are built from these sizes and moved in test/mechanisms.test.js.
+    about: `Bodies: a hollow housing and one moving piece, a button or a lever, with a coil spring between them. Never a solid cap on a box.
+PUSH BUTTON, also an arcade button or a keyboard switch. D is the width of the cap, 12 to 18 mm on a keyboard and 24 to 60 in an arcade. T is how far it goes down, 0.12 to 0.25 of D. The top of the housing is at z = 0.
+Button: cap, stem and collar are one group. The cap is D across and 0.3*D high, its underside T + 0.2 mm above the housing. The stem is S = 0.5*D wide, square so that it cannot turn, and runs from the cap down to the underside of the collar. The collar is a disc 0.8*D across and 0.1*D thick, its top 0.2 mm under the guide: it keeps the button from falling out.
+Housing: 1.2*D wide. Its top is the guide, G = 0.4*D thick, with a square hole S + 0.4 mm wide for the stem. Under it is a round chamber 0.8*D + 1 mm across, from z = -G down to the floor, which is L below the underside of the collar and 0.1*D thick. The floor is a lid that is screwed or glued on, as button and spring go in from below; draw it as one with the housing.
+Spring: between the floor and the underside of the collar, L = 0.4*D + T long with the button up, 0.5*D across, of 0.05*D wire with 5 turns. A peg on the floor inside it, 0.3*D across and 0.2*D high, keeps it in place. It is a "spring" step without "group" and with "to" the button, so that it gets shorter as the button goes down.
+Stop: after T the cap's underside is 0.2 mm from the housing, which stops it before the turns of the spring touch.
+Joint: the button has one slide along "-Z", from 0 to T, modelled up at 0.
+BUTTON THAT STAYS DOWN until it is pressed again: the same with T at least 6 mm and D at least 4*T, and a pin that runs round a heart in the front of the stem. r = T/8 is the radius of the pin and s = 2.5*r + 0.2 mm how far it goes aside. Heights here are from the pin, which stays at z = -G/2.
+Groove: a recess in the stem's front face, 0.2*S deep, 7*r + 0.8 mm wide, from r + 0.2 mm below the pin to 9*r + 0.2 mm above it with the button up. In it stands the heart, level with the face, a path through [-0.3*r,3*r], [1.5*r,4.5*r], [1.5*r,6.2*r], [-0.3*r,5.4*r], [-1.5*r,6.2*r], [-1.5*r,4.5*r]. The spring pushes its upper notch against the pin, which holds the button down by about 6.5*r. Its lower tip is off the middle, so that the pin goes up on the +X side.
+Catch: a bar with the pin on it, a group of its own. The bar is 0.8*D long, 4*r high and 0.08*D thick, 0.3 mm in front of the stem, in a slot right across the guide along X that is 0.2 mm larger above, below and in front and open to the stem. The pin reaches into the groove and ends 0.3 mm before its floor.
+Tooth: to print one that really locks, hang a tooth 1*r long from the groove's ceiling, 0.3*r to the +X side of the middle. It leads the pin into the notch when the button is let go, and past it, down the other side, after the next push.
+Joints: the catch has a slide along "+X" from 0 to s, and one tie from the button to the catch with "follows" [[0,0],["3*r","s"],["T","s"]]. In the app the pin goes back the way it came and the button does not stay down by itself: say so, and set "now" to show it down.
+TOGGLE SWITCH. W is the length of the housing along X, the way the lever flips, 25 to 60 mm. The pin is at z = 0. The lever tilts by A = 15 to 20 degrees to either side.
+Lever: one group, 0.25*W deep along Y. A hub 0.3*W across round the pin, a handle 0.15*W thick up to z = 0.9*W, and an arm as thick down to z = -0.3*W. The hole for the pin is 0.1*W + 0.4 mm across.
+Housing: walls and floor 0.1*W thick, hollow inside from z = -0.55*W up to 0.2*W, and 0.5 mm of room on both sides of the lever. The pin, 0.1*W across, runs along Y through the hub from wall to wall and is one with the housing. The top is at z = 0.3*W. Its slot is as deep as the hollow and reaches (0.3*W*sin(A) + 0.075*W)/cos(A) + 0.3 mm to either side of the middle: its ends stop the handle. One side wall is a lid, so that the lever can go in.
+Spring: upright under the arm, from the floor to the arm's lower end, 0.25*W long with the lever in the middle, 0.14*W across, of 0.014*W wire with 8 turns, without "group" and with "to" the lever. It is shortest in the middle and 1.15 times as long at 20 degrees, so it pushes the lever on to whichever end is nearer. The real spring is 1.4 times as long when loose, so that it still presses at the ends.
+Joint: one hinge on the pin along "+Y", from -A to A, modelled upright at 0 with "now" at -A or A, as it never rests in the middle. The app does not flip it by itself: say so.
+ROCKER OR LIGHT SWITCH: the same with A = 12 to 15 degrees, and a paddle in place of hub and handle, 0.66*W long, from z = -0.12*W to 0.2*W, with the same hole and arm. The housing ends at z = 0.1*W and is open at the top over the whole hollow, 0.8*W long, so that the paddle's corners swing free. For a wide paddle make paddle and hollow deeper along Y.
+Stop of a rocker: a ledge on each end wall, from 0.25*W off the middle to the wall and from the floor up to 0.12*W*cos(A) + 0.33*W*sin(A) + 0.2 mm below the pin. The end of the paddle comes down on it.
+Current: these only move. To switch something, put a bought microswitch where the collar or the arm presses it, and use a bought switch for mains power.
+Moves: the button slides straight down by T, squeezing the spring, and comes back up when let go. The lever turns about its pin from one end over the middle to the other.`,
+  },
+  {
     name: 'Geneva drive',
     words: ['geneva drive', 'geneva wheel', 'geneva mechanism', 'maltese cross', 'indexing table', 'indexing wheel', 'intermittent drive'],
     // Each table is the formula under "Ties", in quarters of the way that the pin is in its slot.
@@ -1165,7 +1196,7 @@ const ONLY = {
 const BESIDE = '(?:cover|mount|mounting|bracket|stand|hoist|crane|holder|guard|hood|bay)';
 const engine = (word) => `${word}(?<! ${BESIDE}s? (?:for|on|to|of) (?:\\w+ ){0,3}${word})`
   + (INLINE.includes(word) ? '(?=(?:e?s)? (?:$|with |for |that ))' : word === 'v twin' ? '(?! engine)' : word.endsWith('engine') ? `(?! ${BESIDE}s? )` : '');
-const pattern = (word) => ONLY[word] ?? (/ fan$|^propell/.test(word) ? `${HELD}${word}${NOT_ROTOR}` : VALVES.has(word) ? valve(word) : BRAKES.has(word) ? brake(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
+const pattern = (word) => ONLY[word] ?? (/ fan$|^propell/.test(word) ? `${HELD}${word}${NOT_ROTOR}` : VALVES.has(word) ? valve(word) : BRAKES.has(word) ? brake(word) : SWITCHES.has(word) ? pressed(word) : /\bengine\b|^inline |^v twin$/.test(word) ? engine(word) : word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )').replace(/^(?:water|oil|fuel) pump/, '$&(?! with (?:a )?piston)'));
 // A bracket for a valve or an adapter for a tap is neither.
 const FITTING = '(?:holder|mount|bracket|stand|hanger|cover|adapter|adaptor|connector|aerator|extender|handle|knob|key)';
 const valve = (word) => `${word}(?<! ${FITTING}s? (?:for|on|onto|to|of) (?:\\w+ ){0,3}${word})(?!s? ${FITTING}s? )`;
@@ -1174,6 +1205,10 @@ const VALVES = new Set(MECHANISMS.find((mechanism) => mechanism.name === 'Valve 
 const SPARE = '(?:holder|mount|bracket|stand|cover|adapter|adaptor|handle|lever|pedal|cable|hose|pad|shoe|lining|tool)';
 const brake = (word) => `${word}(?<! ${SPARE}s? (?:for|on|onto|to|of) (?:\\w+ ){0,3}${word})(?<! (?:evening|leather|bridal|wedding|purse) clutch)(?!(?:e?s)? (?:${SPARE}s?|bags?|purses?|pencils?|it|them|the|this|that (?:bag|purse)|my|your|his|her|their) )`;
 const BRAKES = new Set(MECHANISMS.find((mechanism) => mechanism.name === 'Clutch or brake').words);
+// A cover plate for a light switch or a box with holes for arcade buttons has none of its own.
+const ROUND = '(?:cover|plate|holder|mount|bracket|guard|hole|cutout|opening|puller|tester|label|sticker)';
+const pressed = (word) => `${word}(?<! ${ROUND}s? (?:for|on|onto|to|of|over|around) (?:\\w+ ){0,3}${word})(?!(?:e?s)? ${ROUND}s? )`;
+const SWITCHES = new Set(MECHANISMS.find((mechanism) => mechanism.name === 'Push button or switch').words);
 const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|')})(?:e?s)?(?= )`, 'g');
 
 // Said of many mechanisms, or a piece of many, so it adds nothing to the count: any more exact name wins.

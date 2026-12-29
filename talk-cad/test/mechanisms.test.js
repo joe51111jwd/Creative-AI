@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { describe, machineCheck } from '../scripts/machine-check.mjs';
 import { beltOutline } from '../src/belt.js';
 import { beltProblems } from '../src/belt-check.js';
 import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { gearAcross } from '../src/gear.js';
-import { emptyPart, evaluate, tableOf } from '../src/model.js';
+import { applyLine, emptyPart, evaluate, tableOf } from '../src/model.js';
 import { driversOf } from '../src/motion.js';
 import { buildPrompt } from '../src/prompt.js';
+import { test as engineTest } from './part.js';
 
 const HEADING = /HOW SUCH THINGS ARE USUALLY MADE/;
 const named = (name) => ({ ...emptyPart(), name });
@@ -1666,4 +1668,128 @@ test('the prompt goes by what the person said, early or late, not by what Claude
   const prompt = (who) => buildPrompt({ part: emptyPart(), talk: [{ who, text: "we're gonna make a hole punch" }, ...later], task: 'fill' });
   assert.match(prompt('you'), HEADING);
   assert.doesNotMatch(prompt('claude'), HEADING);
+});
+
+const SWITCH = 'Push button or switch';
+
+test('buttons and switches are found by the names people say, and a cover or a hole for one is none', () => {
+  for (const said of [
+    'make me a push button', 'a pushbutton', 'an arcade button', 'two arcade buttons', 'a toggle switch', 'a light switch', 'a rocker switch', 'rocker switches',
+    'a keyboard switch', 'a button that stays down until it is pressed again', 'a box with a push button',
+  ]) assert.deepEqual(findAll('', said), [SWITCH], said);
+  assert.deepEqual(findAll('Box', 'add a toggle switch to the front'), [SWITCH]);
+  assert.deepEqual(findAll('', 'a pen holder with a toggle switch'), ['Ballpoint pen', SWITCH]);
+  for (const said of ['a click pen', 'a pen with a push button']) assert.deepEqual(findAll('', said), ['Ballpoint pen'], said);
+  assert.deepEqual(findAll('', 'a toggle clamp'), ['Toggle clamp']);
+  for (const said of [
+    'a light switch cover', 'a cover plate for a light switch', 'a box with holes for four arcade buttons', 'a bracket for my toggle switch', 'a keyboard switch puller',
+    'a shirt button', 'a button', 'switch the light on', 'push the button',
+  ]) assert.deepEqual(findAll('', said), [], said);
+});
+
+test('the notes on buttons and switches give the sizes that are built below', () => {
+  says(SWITCH, 'S = 0.5*D', 'G = 0.4*D', 'S + 0.4 mm', '0.8*D across and 0.1*D thick', '0.2 mm under the guide', '0.8*D + 1 mm across', 'L = 0.4*D + T', '0.05*D wire', 'T + 0.2 mm above the housing', 'from 0 to T', '"to" the button',
+    'r = T/8', 's = 2.5*r + 0.2 mm', '[-0.3*r,3*r], [1.5*r,4.5*r], [1.5*r,6.2*r], [-0.3*r,5.4*r], [-1.5*r,6.2*r], [-1.5*r,4.5*r]', '[[0,0],["3*r","s"],["T","s"]]',
+    '(0.3*W*sin(A) + 0.075*W)/cos(A) + 0.3 mm', '0.12*W*cos(A) + 0.33*W*sin(A) + 0.2 mm below the pin', '0.1*W + 0.4 mm', 'from -A to A', '"to" the lever');
+  // The spring of a switch is shortest in the middle, so it pushes the lever on to either end.
+  const long = (angle) => Math.hypot(0.55 - 0.3 * Math.cos((angle * Math.PI) / 180), 0.3 * Math.sin((angle * Math.PI) / 180));
+  near(long(0), 0.25);
+  for (let angle = 1; angle <= 20; angle += 1) assert.ok(long(angle) > long(angle - 1) && long(-angle) > long(1 - angle));
+  near(long(20) / long(0), 1.15, 0.005);
+});
+
+const across = (id, group, op, [x1, x2], [y1, y2], [z1, z2]) => ({ id, type: 'extrude', op, group, at: [(x1 + x2) / 2, (y1 + y2) / 2, z1], depth: z2 - z1, shape: { kind: 'rect', w: x2 - x1, h: y2 - y1 } });
+const upright = (id, group, op, d, [z1, z2]) => ({ id, type: 'cylinder', op, group, axis: '+Z', at: [0, 0, z1], d, h: z2 - z1 });
+const both = (half) => [-half, half];
+
+function switchPart(lines) {
+  const part = emptyPart();
+  for (const line of lines) assert.equal(applyLine(part, line).kind, Object.keys(line)[0], JSON.stringify(line));
+  return part;
+}
+async function passes(part, what) {
+  const result = await machineCheck(part);
+  assert.ok(result.passed, `${what}: ${describe(result)}`);
+}
+async function runsInto(part, id, more) {
+  const further = structuredClone(part);
+  further.joints.find((j) => j.id === id).max += more;
+  const { lines } = await machineCheck(further);
+  assert.ok(lines.some((l) => l.joint === id && l.check === 'hits nothing on its way' && !l.passed), `${id} has a stop`);
+}
+
+// The top of the housing is at z = 0 and the button goes down along Z.
+function pushButton(D, T, stays) {
+  const [S, G, C, L] = [0.5 * D, 0.4 * D, 0.1 * D, 0.4 * D + T];
+  const [collar, wire] = [-G - 0.2 - C, 0.05 * D];
+  const floor = collar - L;
+  const feature = [
+    across('housing', undefined, 'add', both(0.6 * D), both(0.6 * D), [floor - 0.1 * D, 0]),
+    upright('chamber', undefined, 'cut', 0.8 * D + 1, [floor, -G]),
+    across('guide', undefined, 'cut', both(S / 2 + 0.2), both(S / 2 + 0.2), [-G - 1, 1]),
+    upright('peg', undefined, 'add', 0.3 * D, [floor - 1, floor + 0.2 * D]),
+    across('stem', 'button', 'add', both(S / 2), both(S / 2), [collar, T + 0.2 + 0.1 * D]),
+    upright('collar', 'button', 'add', 0.8 * D, [collar, collar + C]),
+    upright('cap', 'button', 'add', D, [T + 0.2, T + 0.2 + 0.3 * D]),
+    { id: 'spring', type: 'spring', to: 'button', axis: '+Z', at: [0, 0, floor - wire / 2], d: 0.5 * D, wire, h: L + wire, turns: 5 },
+  ];
+  const joint = [{ id: 'press', group: 'button', type: 'slide', axis: '-Z', min: 0, max: T }];
+  const tie = [];
+  if (stays) {
+    const r = T / 8;
+    const s = 2.5 * r + 0.2;
+    const [z, front, b] = [-G / 2, -S / 2, 0.08 * D];
+    const heart = [[-0.3, 3], [1.5, 4.5], [1.5, 6.2], [-0.3, 5.4], [-1.5, 6.2], [-1.5, 4.5]].map(([u, v]) => [u * r, v * r]);
+    feature.push(
+      across('groove', 'button', 'cut', both(3.5 * r + 0.4), [front - 1, front + 0.2 * S], [z - r - 0.2, z + 9 * r + 0.2]),
+      { id: 'heart', type: 'extrude', group: 'button', axis: '-Y', at: [0, front + 0.2 * S + 0.5, z], depth: 0.2 * S + 0.5, shape: { kind: 'path', start: heart[0], to: heart.slice(1) } },
+      across('slot', undefined, 'cut', both(0.6 * D + 1), [front - 0.5 - b, front], [z - 2 * r - 0.2, z + 2 * r + 0.2]),
+      across('bar', 'catch', 'add', both(0.4 * D), [front - 0.3 - b, front - 0.3], [z - 2 * r, z + 2 * r]),
+      { id: 'pin', type: 'cylinder', group: 'catch', axis: '+Y', at: [0, front - 1, z], d: 2 * r, h: 0.2 * S + 0.7 },
+    );
+    joint.push({ id: 'sway', group: 'catch', type: 'slide', axis: '+X', min: 0, max: s });
+    tie.push({ id: 'heart_way', joints: ['press', 'sway'], follows: [[0, 0], [3 * r, s], [T, s]] });
+  }
+  return switchPart([...feature.map((f) => ({ feature: f })), ...joint.map((j) => ({ joint: j })), ...tie.map((t) => ({ tie: t }))]);
+}
+
+// The pin of the lever lies along Y at z = 0.
+function toggleSwitch(W, A, rocker) {
+  const [sin, cos] = [Math.sin, Math.cos].map((f) => f((A * Math.PI) / 180));
+  const deep = 0.25 * W;
+  const [top, floor, wire] = [(rocker ? 0.1 : 0.3) * W, -0.55 * W, 0.014 * W];
+  const ledge = -(0.12 * W * cos + 0.33 * W * sin) - 0.2;
+  const slot = (0.3 * W * sin + 0.075 * W) / cos + 0.3;
+  const wall = deep / 2 + 0.5;
+  const rod = (id, op, d, half, group) => ({ id, type: 'cylinder', op, group, axis: '+Y', at: [0, -half, 0], d, h: 2 * half });
+  const body = [
+    across('housing', undefined, 'add', both(0.5 * W), both(wall + 0.1 * W), [floor - 0.1 * W, top]),
+    across('chamber', undefined, 'cut', both(0.4 * W), both(wall), [floor, rocker ? top + 1 : 0.2 * W]),
+    ...(rocker
+      ? [-1, 1].map((side) => across(`ledge_${side + 1}`, undefined, 'add', [0.25 * side * W, 0.45 * side * W].sort((a, b) => a - b), both(wall + 1), [floor - 1, ledge]))
+      : [across('slot', undefined, 'cut', both(slot), both(wall), [0.1 * W, top + 1])]),
+    rod('pin', 'add', 0.1 * W, wall + 0.05 * W),
+  ];
+  const lever = [
+    ...(rocker
+      ? [across('paddle', 'lever', 'add', both(0.33 * W), both(deep / 2), [-0.12 * W, 0.2 * W])]
+      : [rod('hub', 'add', 0.3 * W, deep / 2, 'lever'), across('handle', 'lever', 'add', both(0.075 * W), both(deep / 2), [0, 0.9 * W])]),
+    across('arm', 'lever', 'add', both(0.075 * W), both(deep / 2), [-0.3 * W, 0]),
+    rod('bearing', 'cut', 0.1 * W + 0.4, deep / 2 + 1, 'lever'),
+  ];
+  const spring = { id: 'spring', type: 'spring', to: 'lever', axis: '+Z', at: [0, 0, floor - wire / 2], d: 0.14 * W, wire, h: 0.25 * W + wire, turns: 8 };
+  return switchPart([...body, ...lever, spring].map((feature) => ({ feature })).concat({ joint: { id: 'flip', group: 'lever', axis: '+Y', at: [0, 0, 0], min: -A, max: A } }));
+}
+
+engineTest('a push button built by the notes goes all the way down, with and without a catch, and has a stop', async () => {
+  for (const [D, T] of [[12, 1.5], [30, 7.5]]) await passes(pushButton(D, T), `${D} mm wide, ${T} mm down`);
+  await passes(pushButton(24, 6, true), 'one that stays down');
+  await runsInto(pushButton(30, 6), 'press', 1);
+});
+
+engineTest('a toggle and a rocker switch built by the notes flip from end to end and have a stop', async () => {
+  for (const [W, A] of [[25, 15], [40, 20]]) await passes(toggleSwitch(W, A), `toggle ${W} mm wide, ${A} degrees`);
+  for (const [W, A] of [[25, 12], [60, 15]]) await passes(toggleSwitch(W, A, true), `rocker ${W} mm wide, ${A} degrees`);
+  await runsInto(toggleSwitch(40, 20), 'flip', 5);
+  await runsInto(toggleSwitch(40, 15, true), 'flip', 5);
 });

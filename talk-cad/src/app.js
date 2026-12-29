@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, factorSaid, faults, fileName, forgetNotes, formatSize, gotWorse, hasInside, inUnit, isLength, jointsNamed, jointsOpened, lineForPiece, lineReader, longestSide, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdits, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, toBase, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { createCamera, current, cutPart, cutPiece, inWhole, boxToCut } from './camera.js';
@@ -650,7 +650,7 @@ function swing(end, name) {
   moveJoints(joints, joints.map((j) => j[end]), it, word);
 }
 
-// Moves joints to a place, as openedPartly() or slidTo() read it, and says where they stand.
+// Moves joints to a place, as openedPartly(), slidTo() or turnedTo() read it, and says where they stand.
 function swingPartly({ name, joints, places, where }) {
   moveJoints(joints, places, name ? `The ${name}` : 'It', where ?? placesText(joints, places));
 }
@@ -735,6 +735,7 @@ const COMMANDS = [
   [/^(?:(?:close|shut) the (.+)|swing the (.+) (?:closed|shut))$/, (m) => swing('min', m[1] ?? m[2]), moves],
   [/^(open|close|shut|swing) (it|the) .+$/, (m) => swingPartly(openedPartly(m[0], s.part)), (m) => openedPartly(m[0], s.part)],
   [{ exec: (words) => slidTo(words, s.part) }, swingPartly],
+  [{ exec: (words) => turnedTo(words, s.part) }, swingPartly],
 ];
 
 // These count only as the whole sentence.

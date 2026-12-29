@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asksForName, changedNames, clone, dropGuesses, emptyPart, evaluate, factorSaid, faults, forgetNotes, formatSize, gotWorse, hasInside, jointStop, jointsNamed, jointsOpened, lineForPiece, lineReader, modelText, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsToUndo, stillWanted, turnedTo, typedSize, wholeFactor, workingJoints, withoutStart, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -1633,6 +1633,8 @@ test('a longer sentence is split where its first half ends', () => {
     'Open the lid and show me the inside': ['Open the lid', 'show me the inside'],
     'Open the lid, show me the inside and make the wall 3 mm': ['Open the lid', 'show me the inside and make the wall 3 mm'],
     'Open the drawer an inch and a half and show me the inside': ['Open the drawer an inch and a half', 'show me the inside'],
+    'Turn the crank 90 degrees and show me the inside': ['Turn the crank 90 degrees', 'show me the inside'],
+    'Turn the model to the left and make it wider': ['Turn the model to the left', 'make it wider'],
     'Go back one step and make it wider': ['Go back one step', 'make it wider'],
   };
   for (const [said, halves] of Object.entries(cases)) assert.deepEqual(splitSentence(said), halves, said);
@@ -1644,7 +1646,7 @@ test('a sentence whose halves belong together is not split', () => {
     'Go back and make it wider', 'No, go back, and make it wider', 'Open the lid and the drawer', 'Open the lid, the drawer and the box',
     'Show me the front and back of the model', 'Show me the front and then the back', 'Undo that and the hole on the left',
     'Undo that, but keep the hole', 'Open the lid and make it 5 mm thick', 'Shut the lid and make it 5 mm thick', 'Swing the lid open and make it 5 mm thick',
-    'Slide the tray out and make it longer', 'Slide the tray in and out', 'Pull it out and back in',
+    'Slide the tray out and make it longer', 'Slide the tray in and out', 'Pull it out and back in', 'Turn the crank 90 degrees and make it longer',
   ]) assert.equal(splitSentence(said), null, said);
 });
 
@@ -1785,6 +1787,29 @@ test('a sliding piece goes out, in, halfway or to a length, and a hinge or a lon
   assert.deepEqual(slid('Slide the drawer 2 in'), ['drawer_2', 5]);
   p.joints = p.joints.slice(0, 1);
   assert.equal(slid('Pull it out'), null, 'nothing slides');
+});
+
+test('a piece on a hinge turns by an angle from where it stands, or to one, held between its ends', () => {
+  const hinge = (group, min, max, now) => ({ id: `${group}_hinge`, group, min, max, now });
+  const p = { ...emptyPart(), name: 'Winch', features: ['crank', 'wheel_2', 'tray'].map((group) => ({ id: `${group}_body`, group })), joints: [hinge('crank', 0, 360, 100), hinge('wheel_2', -90, 90, 0), { ...hinge('tray', 0, 40, 0), type: 'slide' }] };
+  const turned = (said) => {
+    const to = turnedTo(plainWords(said), p);
+    return to && [to.name, to.joints.map((j) => j.group).join(), ...to.places];
+  };
+  const cases = {
+    'Turn the crank 90 degrees.': ['crank', 'crank', 190], 'Can you spin the crank by ninety degrees, please?': ['crank', 'crank', 190], 'Rotate the crank 22.5°': ['crank', 'crank', 122.5],
+    'Rotate the crank to 45 degrees': ['crank', 'crank', 45], 'Turn the crank back to 45 degrees': ['crank', 'crank', 45],
+    'Turn the crank back 90 degrees': ['crank', 'crank', 10], 'Turn the crank back by 30 degrees': ['crank', 'crank', 70],
+    'Turn the crank 300 degrees': ['crank', 'crank', 360], 'Turn the crank back 300 degrees': ['crank', 'crank', 0], 'Turn the crank to 400 degrees': ['crank', 'crank', 360],
+    'Turn the wheel 2 45 degrees': ['wheel 2', 'wheel_2', 45], 'Turn the wheel 2 back 45 degrees': ['wheel 2', 'wheel_2', -45], 'Turn the crank hinge 10 degrees': ['crank hinge', 'crank', 110],
+  };
+  for (const [said, want] of Object.entries(cases)) assert.deepEqual(turned(said), want, said);
+  for (const said of [
+    'Turn it 90 degrees', 'Turn 90 degrees', 'Turn it around', 'Turn the crank', 'Turn the crank around', 'Turn the model to the left', 'Turn the winch 90 degrees', 'Turn the model 90 degrees',
+    'Turn the crank 90', 'Turn the crank 10 mm', 'Turn the tray 10 degrees', 'Turn the tray 10 mm', 'Turn the door 90 degrees', 'Turn the crank to minus 45 degrees', 'Turn the crank 90 degrees and make it red', 'The crank turns 90 degrees',
+  ]) assert.equal(turned(said), null, said);
+  p.name = 'Crank';
+  assert.deepEqual(turned('Turn the crank 90 degrees'), ['crank', 'crank', 190], 'a piece with the same name as the part');
 });
 
 test('what differs between two versions of a part is named', () => {

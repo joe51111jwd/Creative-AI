@@ -437,6 +437,32 @@ test('"open it halfway" and "open the lid to 45 degrees" act at once, each as on
   assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
+test('"turn the crank 90 degrees" adds to where it stands, "to 45 degrees" is a place, and the view still turns', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a crank.', [
+    block('base', 40, 20, 5), block('arm', 30, 10, 4, { group: 'crank', at: [-5, 0, 5] }), { joint: { ...lid, id: 'crank_hinge', group: 'crank', max: 360 } },
+  ]);
+  const at = (want) => until((w) => document.querySelector('#joints input')?.value === w, String(want));
+  await at(0);
+  await idle();
+  const from = wordsSent();
+  await speak('Turn the crank 90 degrees.');
+  await at(90);
+  await speak('Turn the crank 90 degrees.');
+  await at(180);
+  await until(() => document.querySelector('#said').textContent === 'The crank is at 180°.');
+  await speak('Rotate the crank to 45 degrees.');
+  await at(45);
+  await undo();
+  await at(180);
+  assert.equal(await bench.page.evaluate(() => document.querySelectorAll('.dim')[1].hidden), false);
+  await speak('Turn it to the back.');
+  await until(() => document.querySelectorAll('.dim')[1].hidden); // the depth is seen end on
+  await at(180);
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
+});
+
 test('"close the lid halfway", "shut the lid" and "swing the lid open" act at once, but not on something that does not move', async () => {
   await idle();
   await bench.page.click('#new');

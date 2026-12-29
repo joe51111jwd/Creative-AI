@@ -1634,7 +1634,7 @@ export function splitSentence(text) {
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
     const [plain, after] = [plainWords(first), plainWords(rest)];
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
-    if (/^(?:open|close|shut|swing|slide|pull|push) the /.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
+    if (/^(?:(?:open|close|shut|swing|slide|pull|push) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
     return [first, rest];
   }
   return null;
@@ -1741,6 +1741,22 @@ export function slidTo(plain, part) {
   const { before, way, after } = said.groups;
   if (before || after) return { name, joints, places: joints.map(middle) };
   return { name, joints, places: joints.map((j) => (way === 'out' ? j.max : j.min)), where: way };
+}
+
+// "Turn the crank 90 degrees", "rotate the knob to 45 degrees" or "spin the wheel back 90 degrees": the same as openedPartly() gives, for hinges only.
+// Without "to" the angle is added to where the joint stands, or taken away after "back". Null for anything else, also for a slide or
+// the name of the whole part: turning all of it is no matter of its hinges.
+export function turnedTo(plain, part) {
+  const { words: w, sizes } = readSizes(plain);
+  const size = sizes.at(-1);
+  if (size?.unit !== 'deg' || size.to < w.length) return null;
+  const said = /^(?:turn|rotate|spin) the (?<name>.+?)(?<back> back)?(?: (?<way>to|by))?$/.exec(w.slice(0, size.from).join(' '));
+  if (!said) return null;
+  const { name, back, way } = said.groups;
+  const joints = jointsNamed(name, { ...part, name: '' });
+  if (!joints.length || joints.some((j) => j.type === 'slide')) return null;
+  if (way === 'to') return { name, joints, places: joints.map((j) => held(j, size)) };
+  return { name, joints, places: joints.map((j) => within(j, j.now + (back ? -size.value : size.value))) };
 }
 
 // Whether a sentence is about what the part is called: "call it a bracket", but not "vertically".

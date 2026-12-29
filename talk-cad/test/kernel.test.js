@@ -943,6 +943,48 @@ test('exports hold every body where it is turned to', async () => {
   near(top, 35);
 });
 
+// The triangle count, box, volume and normals of a binary STL.
+async function readSTL(blob) {
+  const file = new DataView(await blob.arrayBuffer());
+  const count = file.getUint32(80, true);
+  assert.equal(file.byteLength, 84 + 50 * count);
+  const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  let volume = 0;
+  let badNormals = 0;
+  for (let i = 0; i < count; i++) {
+    const [n, a, b, c] = [0, 1, 2, 3].map((j) => [0, 1, 2].map((k) => file.getFloat32(84 + i * 50 + j * 12 + k * 4, true)));
+    for (const p of [a, b, c]) p.forEach((v, k) => { box[0][k] = Math.min(box[0][k], v); box[1][k] = Math.max(box[1][k], v); });
+    const [u, v] = [b, c].map((p) => p.map((x, k) => x - a[k]));
+    const over = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    volume += (a[0] * over[0] + a[1] * over[1] + a[2] * over[2]) / 6;
+    if (Math.hypot(...over) > 1e-6 && !(n[0] * over[0] + n[1] * over[1] + n[2] * over[2] > 0.99 * Math.hypot(...over))) badNormals++;
+  }
+  return { count, bytes: file.byteLength, box, volume, badNormals };
+}
+
+test('a part with a 25-turn spring gives a small STL, in its pose', async () => {
+  for (const now of [0, 90]) {
+    const out = kernel.build(boxed(now, { at: [-30, 0, 10] })); // stands out above the box
+    const stl = await readSTL(kernel.stl());
+    assert.ok(stl.bytes < 8e6, `${stl.bytes} bytes`);
+    stl.box.flat().forEach((v, i) => assert.ok(Math.abs(v - out.box.flat()[i]) < 0.03, `box ${JSON.stringify([stl.box, out.box])}`));
+    near(stl.volume, out.volume, 0.02);
+    assert.equal(stl.badNormals, 0);
+  }
+});
+
+test('an STL without springs is meshed as finely as ever', async () => {
+  const hole = { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 6, depth: 'through' };
+  for (const p of [part([block(40, 30, 10, { round: { r: 3 } }), hole]), hinged(90)]) {
+    kernel.build(p);
+    const stl = await readSTL(kernel.stl());
+    const whole = await readSTL(kernel.body().blobSTL({ tolerance: 0.02, angularTolerance: 0.1, binary: true }));
+    assert.equal(stl.count, whole.count);
+    near(stl.volume, whole.volume);
+    assert.equal(stl.badNormals, 0);
+  }
+});
+
 test('exports are real files in millimetres', async () => {
   kernel.build(part([block(40, 30, 10)]));
   const step = await kernel.step('plate').text();

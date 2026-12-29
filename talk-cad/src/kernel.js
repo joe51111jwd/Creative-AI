@@ -46,6 +46,7 @@ export function createKernel(r) {
   let cache = new Map();
   let compared = new Map(); // whether one step's solids stick out through another's wall, for each pair of the last build
   let shown = null; // every body of the last build, turned on its joint
+  let shownParts = { solid: null, springs: [] }; // the same bodies, springs apart
 
   // ---------- 2D profiles ----------
 
@@ -773,6 +774,36 @@ export function createKernel(r) {
     return out;
   }
 
+  // One binary STL: an 80-byte header, the triangle count, then for each triangle
+  // its normal, three corners and two zero bytes.
+  function writeSTL(meshes) {
+    const count = meshes.reduce((n, m) => n + m.triangles.length / 3, 0);
+    const out = new DataView(new ArrayBuffer(84 + 50 * count));
+    out.setUint32(80, count, true);
+    let at = 84;
+    for (const { vertices, triangles } of meshes) {
+      const corner = (i) => [0, 1, 2].map((k) => vertices[triangles[i] * 3 + k]);
+      for (let i = 0; i < triangles.length; i += 3) {
+        const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+        const n = cross(add(b, a, -1), add(c, a, -1));
+        const normal = size(n) > 0 ? unit(n) : n;
+        [...normal, ...a, ...b, ...c].forEach((v, k) => out.setFloat32(at + k * 4, v, true));
+        at += 50;
+      }
+    }
+    return new Blob([out.buffer], { type: 'application/sla' });
+  }
+
+  // A spring's long round wire is meshed coarser: as finely as the rest it takes
+  // many seconds and tens of megabytes.
+  function stl() {
+    const { solid, springs } = shownParts;
+    return writeSTL([
+      ...(solid ? [solid.mesh({ tolerance: 0.02, angularTolerance: 0.1 })] : []),
+      ...springs.map((s) => s.mesh({ tolerance: 0.02, angularTolerance: 0.5 })),
+    ]);
+  }
+
   // ---------- parts that stick out ----------
 
   // Stands in for a spring, whose coil is slow to cut.
@@ -914,7 +945,9 @@ export function createKernel(r) {
     // A compound takes over the shapes it is given, so the cached ones go in as copies.
     const together = (list) => (list.length > 1 ? r.makeCompound(list.map((s) => s.clone())) : list[0] ?? null);
     const body = together([...solids, ...springs]);
+    const solid = together(solids);
     shown = body;
+    shownParts = { solid, springs };
     if (!body) return { empty: true, problems, ghosts: {} };
 
     const box = body.boundingBox.bounds;
@@ -925,7 +958,7 @@ export function createKernel(r) {
       lines: shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle }).lines,
     });
     const mesh = joinMeshes([
-      ...(solids.length ? [meshOf(together(solids), tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : []),
+      ...(solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : []),
       ...springs.map((s) => meshOf(s, tolerance * 2, fine ? 0.25 : 0.8)),
     ]);
     let pieces = 0;
@@ -966,7 +999,7 @@ export function createKernel(r) {
   return {
     build,
     step: (name) => r.exportSTEP([{ shape: last(), name }], { unit: 'MM', modelUnit: 'MM' }),
-    stl: () => last().blobSTL({ tolerance: 0.02, angularTolerance: 0.1, binary: true }),
+    stl,
     body: last,
   };
 }

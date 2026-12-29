@@ -1,4 +1,5 @@
-// Tells when the axis of a hinge lies outside the pieces it joins, so that one would swing round a point in empty space.
+// Tells when the axis of a hinge lies outside the pieces it joins, or only outside the one that carries it, so that one would swing
+// round a point in empty space.
 // Plain logic with no DOM and no kernel: it only needs the triangles of the pieces as modelled, where every joint stands at 0.
 
 import { chainOf, jointsOf } from './linkage.js';
@@ -124,7 +125,7 @@ export function tiedIn({ ties = [] }, joints) {
   }));
 }
 
-// What to say in the build report about hinges whose axis misses both the piece they move and the one that carries it.
+// What to say in the build report about hinges whose axis misses the one that carries the piece, and maybe the piece as well.
 // `pieces` are the groups that have something in them, as { group, meshes, springs }, where meshes() gives a list of
 // { vertices, triangles } and springs() those of them that are springs. A generator that pauses after each hinge.
 export function* findPivots(part, pieces) {
@@ -142,22 +143,23 @@ export function* findPivots(part, pieces) {
     const meshes = bodies.map((list) => list.flatMap((p) => p.meshes()));
     const boxes = meshes.map(boxOf);
     const most = Math.max(FAR.least, FAR.share * Math.min(...boxes.map(longest)));
-    const missed = [];
-    for (const mesh of meshes) {
-      const by = missBy(mesh, joint, most);
-      if (!by || goesAround(mesh, joint)) break;
-      missed.push(by);
-    }
+    const [fromPiece, fromCarrier] = meshes.map((mesh) => missBy(mesh, joint, most));
+    yield;
+    if (!fromCarrier || meshes.some((mesh, i) => [fromPiece, fromCarrier][i] && goesAround(mesh, joint))) continue;
+    // An axle of its own holds a piece that its carrier does not reach.
+    if (!fromPiece && pieces.some((p) => !bodies.flat().includes(p) && !missBy(p.meshes(), joint, most))) continue;
     // A spring wound around the axis shows that it is meant to be there, whichever group has it.
-    if (missed.length === 2 && !pieces.some((p) => p.springs().some((spring) => goesAround([spring], joint)))) {
+    if (!pieces.some((p) => p.springs().some((spring) => goesAround([spring], joint)))) {
       const place = pivotBetween(...boxes, joint);
       const there = { at: place, dir: joint.dir };
       const onPiece = meshes.some((mesh) => !missBy(mesh, there, most));
       const to = (onPiece ? place : cornerNear(meshes[0], place)).map((v) => +v.toFixed(1) || 0);
       const carrier = joint.on ? `"${joint.on}"` : 'the fixed body';
-      found.push({ id: joint.id, level: 'warning', text: `the axis of "${joint.id}" passes ${mm(missed[0])} from "${joint.group}" and ${mm(missed[1])} from ${carrier}: move "at" to about [${to.join(', ')}]` });
+      const text = fromPiece
+        ? `passes ${mm(fromPiece)} from "${joint.group}" and ${mm(fromCarrier)} from ${carrier}: move "at" to about [${to.join(', ')}]`
+        : `runs through "${joint.group}" but passes ${mm(fromCarrier)} from ${carrier} that carries it: move "at" to about [${to.join(', ')}], or let ${carrier} reach the axis`;
+      found.push({ id: joint.id, level: 'warning', text: `the axis of "${joint.id}" ${text}` });
     }
-    yield;
   }
   return found;
 }

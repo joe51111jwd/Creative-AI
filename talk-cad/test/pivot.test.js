@@ -49,7 +49,7 @@ test('the piece that carries it is the one in "on", with all that is fastened to
   quiet(partOf([base, lower, upper], joints([55, 0, 70])));
   const pin = round('pin', 'pin', [200, 20, 150], 8, 40, { axis: '-Y' });
   const fastened = { id: 'pin_fixed', type: 'fixed', group: 'pin', on: 'arm', min: 0, max: 0, now: 0 };
-  quiet(partOf([base, arm, pin], [hinge('arm', '-Y', [200, 0, 150]), fastened]), 'the pin turns along with the arm');
+  one(partOf([base, arm, pin], [hinge('arm', '-Y', [200, 0, 150]), fastened]), /runs through "arm" but passes 192\.4 mm from the fixed body/); // the pin turns along with the arm
 });
 
 test.slow('hinges that sit where hinges do give nothing', () => {
@@ -60,7 +60,14 @@ test.slow('hinges that sit where hinges do give nothing', () => {
   const axle = round('axle', '', [0, 0, 0], 8, 40);
   quiet(partOf([axle, round('wheel', 'wheel', [0, 0, 20], 60, 10), { id: 'bore', type: 'hole', group: 'wheel', axis: '+Z', at: [0, 0, 20], d: 8.4, depth: 'through' }], [hinge('wheel', '+Z', [0, 0, 0])]), 'a wheel on an axle');
   quiet(partOf([block('post', '', [100, 0, 0], 20, 20, 60), round('ring', 'ring', [0, 0, 60], 180, 10, { hollow: { t: 6, open: ['+Z', '-Z'] } })], [hinge('ring', '+Z', [0, 0, 0])]), 'a ring about its middle');
-  quiet(partOf([base, arm], [hinge('arm', '-Y', [57, 0, 65])]), 'the axis runs through only the arm');
+});
+
+test('a hinge at the end of an arm that sticks out past its base has nothing there to turn on', () => {
+  const past = [hinge('arm', '-Y', [57, 0, 65])];
+  one(partOf([base, arm], past), /^the axis of "arm_turn" runs through "arm" but passes 27\.5 mm from the fixed body that carries it: move "at" to about \[30, 0, 60\], or let the fixed body reach the axis$/);
+  quiet(partOf([base, arm, block('lug', '', [50, 14, 0], 40, 6, 70)], past), 'a lug of the base beside the arm');
+  quiet(partOf([base, arm, round('axle', 'axle', [57, 20, 65], 6, 40, { axis: '-Y' })], past), 'an axle of its own');
+  quiet(partOf([base, arm], [hinge('arm', '-Y', [32, 0, 65])]), 'a little past the edge');
 });
 
 test('nothing is said of slides, tied joints, a hidden step or a hinge without a piece to turn on', () => {

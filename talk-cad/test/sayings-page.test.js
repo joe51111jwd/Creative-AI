@@ -25,8 +25,8 @@ test('the button opens the list, and Escape, a press outside and a second press 
     await page.click('#what-to-say');
     await opens();
     await until(() => /make the overall width 70 mm/.test(document.querySelector('#sayings').textContent)); // once the example has played
-    assert.match(await text('#sayings'), /make the overall width 70 mm[\s\S]*show it in inches[\s\S]*undo the last two changes[\s\S]*show me the back[\s\S]*new part/);
-    assert.doesNotMatch(await text('#sayings'), /open it|pull it|take it apart|light o|never mind|mark that|stop listening/);
+    assert.match(await text('#sayings'), /make the overall width 70 mm[\s\S]*show it in inches[\s\S]*show me the back[\s\S]*new part/);
+    assert.doesNotMatch(await text('#sayings'), /Start with|undo|open it|pull it|take it apart|light o|never mind|mark that|stop listening/);
     assert.equal(await page.getAttribute('#what-to-say', 'aria-expanded'), 'true');
     await close();
     await closes();
@@ -182,7 +182,13 @@ test('letters, threads and resizing all of it are listed only with a model of th
   assert.doesNotMatch(await look(), NEW);
   await type('new part');
   await page.locator('#sample-tag').waitFor({ state: 'hidden' });
-  assert.doesNotMatch(await look(), NEW);
+  const empty = await look();
+  assert.doesNotMatch(empty, NEW);
+  assert.match(empty, /^\s*Start with/);
+  assert.doesNotMatch(empty, /make the wall|undo|show me the|zoom/);
+  const hints = await page.locator('#hints button').allTextContents();
+  assert.equal(hints.length, 4);
+  for (const words of hints.slice(0, 3)) assert.ok(empty.includes(words), words);
 
   bench.answers = [[
     { param: 'length', value: 100, unit: 'mm', source: 'said', label: 'Overall length' },

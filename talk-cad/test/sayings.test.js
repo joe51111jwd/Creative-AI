@@ -6,7 +6,7 @@ import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
 import { EXAMPLE } from '../src/example.js';
 import { howToAsked } from '../src/how-to.js';
 import * as model from '../src/model.js';
-import { ALL_RIGHT, SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
+import { ALL_RIGHT, SAYINGS, STARTS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
 
 const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -20,10 +20,10 @@ assert.ok(filming.every(Boolean));
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], future = [], invented = false, filmInMaking = false }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], past = [], future = [], invented = false, filmInMaking = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, howToAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
+    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, howToAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, past, CORRECTING: 20000,
     s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
@@ -75,7 +75,7 @@ const STATES = [
   { part: partWith([body]), pieces: 1, earlier: [{ name: 'Phone stand' }] },
   { part: partWith([body]), pieces: 1, recording: true, mode: 'live' },
   { part: partWith([body, lid]), pieces: 2, units: 'in', faults: [{ overlap: { groups: ['', 'lid'], deep: 10 } }] },
-  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true, micOn: true },
+  { part: partWith([body, lid], [{ ...joint, type: 'hinge' }]), pieces: 2, recording: true, mode: 'live', lit: true, retry: true, micOn: true, past: [{}, {}] },
   { part: partWith([body, lid], [{ ...joint, type: 'slide' }]), pieces: 2, mode: 'live', waiting: [{ who: 'person', text: 'add a hole', fresh: true }] },
   { part: model.emptyPart(), pieces: 0 },
   { part: model.emptyPart(), pieces: 0, example: true },
@@ -109,6 +109,10 @@ test('every listed example is a command or a change of size', () => {
     assert.ok(!runs('open sesame'));
     for (const { group, examples } of listed) {
       for (const words of examples) {
+        if (STARTS.includes(words)) { // Claude makes these
+          assert.equal(runs(words), false, words);
+          continue;
+        }
         assert.ok(runs(words) || model.quickEdits(words, state.part) || model.guessesConfirmed(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || model.wholeFactor(words, state.part) || model.wholeToSize(words, state.part, state.units) || LETTERS.includes(words), `${group}: "${words}"`);
       }
     }
@@ -148,12 +152,32 @@ test('an undo after an "oops", a wish or a verdict is one undo, and a plain "sor
 
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
-  assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
-  assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Hiding', 'Playing', 'Buying'].includes(group)));
-  assert.deepEqual(groups(5), ['Units', 'Undo', 'View', 'Reading aloud', 'Opening']);
-  assert.deepEqual(groups(7), ['Sizes', 'All of it', 'Units', 'Undo', 'View', 'Pieces', 'Hiding', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
+  assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+  assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Start with', 'Hiding', 'Playing', 'Buying'].includes(group)));
+  assert.deepEqual(groups(5), ['Start with', 'Units', 'Reading aloud', 'Opening']);
+  assert.deepEqual(groups(7), ['Sizes', 'All of it', 'Units', 'View', 'Pieces', 'Hiding', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
+});
+
+test('without a model the list has ways to begin, and nothing about sizes, undo or the view', () => {
+  const groups = sayingsFor({ building: true, metric: true, listening: true });
+  assert.deepEqual(groups[0], { group: 'Start with', examples: STARTS.slice(0, 3) });
+  assert.deepEqual(groups.slice(1).map(({ group }) => group), ['Units', 'Reading aloud', 'Mic', 'Opening']);
+  assert.ok(!sayingsFor({ metric: true }).some(({ group }) => group === 'Start with'), 'only recording');
+});
+
+test('the example has sizes and views, and undo only after a change', () => {
+  const undoing = (more) => appWith({ ...STATES[0], example: true, ...more }).listed.find(({ group }) => group === 'Undo')?.examples;
+  const { listed } = appWith({ ...STATES[0], example: true });
+  assert.ok(['Sizes', 'View'].every((name) => listed.some(({ group }) => group === name)));
+  assert.ok(!listed.some(({ group }) => group === 'Start with'));
+  assert.equal(undoing(), undefined);
+  assert.deepEqual(undoing({ past: [{}] }), ['undo that']);
+  assert.deepEqual(undoing({ past: [{}, {}] }), ['undo the last two changes']);
+  const waiting = [{ who: 'person', text: 'add a hole', fresh: true }];
+  assert.deepEqual(undoing({ waiting }), ['undo that', 'never mind']);
+  assert.deepEqual(undoing({ waiting, past: [{}] }), ['undo the last two changes', 'never mind']);
 });
 
 test('"mute" and the like turn the mic off, only as the whole sentence', () => {

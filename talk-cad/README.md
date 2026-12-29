@@ -7,7 +7,7 @@ Say what you want, and an exact, editable CAD model builds itself while you talk
 
 What works in both, and what the camera adds:
 
-- **See what you can say:** press **What can I say?** under the box for typing, or say "help", "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, and goes away with the next thing you say. Ask "how do I save this", "can I print it", "where is the undo button" or "how do I turn the mic off", and the page says at once where to press and what to say.
+- **See what you can say:** press **What can I say?** under the box for typing, or say "help", "what can I say", "what can you do" or "show me the commands". The list has only what works at that moment, with a few ways to begin while there is no model, and goes away with the next thing you say. Ask "how do I save this", "can I print it", "where is the undo button" or "how do I turn the mic off", and the page says at once where to press and what to say.
 - **Watch it build:** a rough shape is up a few seconds after your first words. Each thing you say changes it at once, and the details from the pictures are worked in while you go on talking.
 - **Say it:** "It's a bracket, sixty millimetres wide, four mil plate, two six mil holes forty apart."
 - **Ask for a thread or letters:** say "give the jar a screw lid" for a real thread on the neck and a matching one in the lid, or "put JAMES 24 on the front in raised letters" or "engrave the name JAMES in the lid" for letters that stand out or are cut in. Letters are capitals, unless you ask for small letters or for a name written like 'James'.

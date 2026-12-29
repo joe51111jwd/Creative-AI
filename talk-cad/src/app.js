@@ -32,7 +32,7 @@ import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
-import { ALL_RIGHT, TO_TRY, sayingsFor } from './sayings.js';
+import { ALL_RIGHT, STARTS, TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, shownFirst, takenAfter } from './turned.js';
@@ -1724,6 +1724,7 @@ function drawSayings() {
     undone: future.length > 0,
     films: !whyNoFile('film'),
     waiting: canCancel(),
+    undos: past.length + (canCancel() ? 1 : 0), // as undo() counts them
     steps: hasSteps(s.part),
     model: own,
     faulty: meansFix(),
@@ -6452,7 +6453,12 @@ $('type').onsubmit = (e) => {
   heard(text, { via: 'typed' });
 };
 $('what-to-say').onclick = () => showSayings($('sayings').hidden);
-for (const b of document.querySelectorAll('#hints button')) b.onclick = () => heard(b.textContent, { via: 'typed' });
+$('hints').append(...STARTS.map((words) => {
+  const b = document.createElement('button');
+  b.textContent = words;
+  b.onclick = () => heard(words, { via: 'typed' });
+  return b;
+}));
 $('undo').onclick = () => undo();
 $('redo').onclick = () => redo();
 $('new').onclick = () => {

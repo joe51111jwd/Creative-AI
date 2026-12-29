@@ -4,17 +4,27 @@ export const ALL_RIGHT = 'all the sizes are right';
 const GROW = 'make it a bit bigger';
 const lengthWords = ({ inches }) => `make it ${inches ? '8 inches' : '200 mm'} long and keep the proportions`;
 
+// Ways to begin, which go to Claude. The page has a button for each while there is no part yet, and the list has the first three.
+export const STARTS = [
+  'A box, 80 by 50 by 30 mm, with a lid that slides on',
+  'A hook for a 25 mm rail that holds two kilos',
+  'A phone stand that folds flat',
+  'A gripper with two fingers that close together',
+];
+
 // What someone can say, as the page lists it. A new command gets its example here.
 // `when` names what has to be so for these to do anything, as drawSayings() in app.js works it out. An example in a group can have its own.
+// Where one name can't tell, `when` is a function of the same conditions.
 // Words that depend on the part are a function of the same conditions. Those of `size`, `askSize`, `one`, `angle`, `closer`, `move`, `remove`, `limit` and `turn` are found with TO_TRY below,
 // which also tells whether the part takes those of `grows` and `toLength`.
 export const SAYINGS = [
+  { group: 'Start with', examples: STARTS.slice(0, 3), when: ({ building, steps }) => building && !steps },
   { group: 'Sizes', examples: [{ words: ({ size }) => size, when: 'size' }, { words: ({ askSize }) => askSize, when: 'askSize' }, { words: 'how big is it', when: 'steps' }, { words: 'which sizes are still guesses', when: 'guesses' }, { words: ALL_RIGHT, when: 'confirms' }, { words: 'use the ruler', when: 'disagrees' }, { words: 'keep mine', when: 'disagrees' }] },
   { group: 'All of it', examples: [{ words: GROW, when: 'grows' }, { words: lengthWords, when: 'toLength' }], when: 'model' },
   { group: 'Units', examples: [{ words: 'show it in inches', when: 'metric' }, { words: 'use millimetres', when: 'inches' }] },
-  { group: 'Undo', examples: ['undo the last two changes', { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },
+  { group: 'Undo', examples: [{ words: 'undo that', when: ({ undos }) => undos === 1 }, { words: 'undo the last two changes', when: ({ undos }) => undos > 1 }, { words: 'redo', when: 'undone' }, { words: 'never mind', when: 'waiting' }] },
   { group: 'Trying again', examples: ['try again'], when: 'retry' },
-  { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in', { words: ({ closer }) => closer, when: 'closer' }, 'zoom to fit'] },
+  { group: 'View', examples: ['show me the back', 'show me the inside', { words: 'turn it a bit to the right', when: 'still' }, { words: 'close the cut', when: 'cut' }, 'zoom in', { words: ({ closer }) => closer, when: 'closer' }, 'zoom to fit'], when: 'steps' },
   { group: 'Moving pieces', examples: [{ words: ({ angle }) => angle, when: 'angle' }, { words: 'open it halfway', when: 'opens' }, 'close it', 'go back to the start position', { words: 'straighten it', when: 'bothWays' }, { words: 'open everything', when: 'several' }, { words: 'pull it out 10 mm', when: 'slides' }, { words: 'show me how it works', when: 'playable' }, { words: ({ one }) => one, when: 'one' }, { words: 'what is the gear ratio', when: 'geared' }, { words: ({ limit }) => limit, when: 'limit' }, { words: ({ turn }) => turn, when: 'turn' }], when: 'joints' },
   { group: 'Playing', examples: ['slower', 'stop'], when: 'playing' },
   { group: 'Pieces', examples: [{ words: 'take it apart', when: 'pieces' }, { words: 'put it together', when: 'pieces' }, { words: 'put it back', when: 'out' }] },
@@ -95,7 +105,7 @@ export const TO_TRY = {
 
 // The groups that have something to say now, each with the words of its examples.
 export function sayingsFor(now) {
-  const counts = ({ when }) => !when || now[when];
+  const counts = ({ when }) => !when || (typeof when === 'function' ? when(now) : now[when]);
   const wordsOf = (example) => {
     const words = example.words ?? example;
     return typeof words === 'function' ? words(now) : words;

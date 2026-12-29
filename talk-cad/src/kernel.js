@@ -44,6 +44,7 @@ const FEW = 4; // edges to round that do not meet are tried at least so many at 
 const EDGES_TRIED = 11000; // tries of a blend that does not go on in one piece, times the edges of the body
 const LEAST_TRIES = 12; // however many edges the body has
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
+const ROWS = 20; // and from so many copies in all when they are rings of fewer, one above the other
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const INTO_WALL = 0.05; // what is cut off at the inner face of a wall ends this far inside it, in mm
 // Directions spread evenly all round, about 10 degrees apart.
@@ -2395,10 +2396,17 @@ export function createKernel(r) {
   // Around what the solids of a step are spread evenly, all the way round, or null: then what they
   // cover looks the same after each turn of 360 / n degrees.
   function ringOf(f, num) {
-    const rep = [f.repeat ?? []].flat().at(-1)?.circle;
-    if (!rep || !fullCircle(num(rep.angle ?? 360))) return null;
-    const n = Math.round(num(rep.count));
-    return n >= RING ? { n, dir: axisOf(rep.axis).dir, center: (rep.center ?? [0, 0, 0]).map(num) } : null;
+    const reps = [f.repeat ?? []].flat();
+    const last = reps.findLastIndex((rep) => rep.circle);
+    if (last < 0) return null;
+    const { count, axis, center = [0, 0, 0], angle = 360 } = reps[last].circle;
+    const n = Math.round(num(count));
+    const all = reps.reduce((sum, { linear, circle }) => sum * Math.round(num((linear ?? circle)?.count ?? 1)), 1);
+    if (!(n >= RING || (n >= 3 && all >= ROWS)) || !fullCircle(num(angle))) return null;
+    const { dir } = axisOf(axis);
+    // Whole rings in a row along their axis are as even all the way round as one.
+    const along = ({ linear }) => linear && size(cross(linear.step.map(num), dir)) < 1e-9;
+    return reps.slice(last + 1).every(along) ? { n, dir, center: center.map(num) } : null;
   }
 
   // Whether a body is round and has faces that are slow to cut: a cut through flat and straight ones is quick anyway.
@@ -2455,12 +2463,39 @@ export function createKernel(r) {
       // A few sectors are joined first and those pieces then, as far fewer edges have to be matched that way.
       const some = Array.from({ length: Math.floor(Math.sqrt(n)) }, (_, i) => i + 1).findLast((k) => n % k === 0);
       const piece = some > 1 ? [sew(turned(skin, some, 360 / n)).simplify()] : skin;
-      const whole = solidFrom(sew(turned(piece, n / some, (360 / n) * some))).simplify();
-      return whole.solids.length === 1 && !off(volumeOf(whole), volumeOf(cut) * n) ? whole : null;
+      const sewn = solidFrom(sew(turned(piece, n / some, (360 / n) * some)));
+      if (sewn.solids.length !== 1 || off(volumeOf(sewn), volumeOf(cut) * n)) return null;
+      const whole = withHolesInPlace(sewn.simplify());
+      // Large faces with many holes are measured less exactly, and firstGood() sees to it that none is open.
+      return whole.solids.length === 1 && Math.abs(volumeOf(whole) - volumeOf(sewn)) < before * 1e-4 ? whole : null;
     };
     const whole = firstGood([sector(0), sector(half * 0.6)], (out) => out && staysWithin(body, out) && sound(out));
     if (whole && list.length === n) allTouch.add(list); // one of them cut, so each did
     return whole;
+  }
+
+  // A round face made whole from its sectors can have the outline of a hole a full turn away from the others on its
+  // surface. It is in the same place, but the face does not count as sound until all are in the same turn.
+  function withHolesInPlace(solid) {
+    const { ShapeFix_Face } = r.getOC();
+    const tooWide = (face) => {
+      if (face.geomType === 'PLANE') return false;
+      const { uMin, uMax } = face.UVBounds;
+      return uMax - uMin > 2 * Math.PI + 1e-6;
+    };
+    const faces = solid.faces;
+    const wide = faces.map(tooWide);
+    if (!wide.includes(true)) return solid;
+    return solidFrom(sew(faces.map((face, i) => {
+      if (!wide[i]) return face;
+      const fixer = new ShapeFix_Face(face.wrapped);
+      try {
+        fixer.FixOrientation();
+        return r.cast(fixer.Face());
+      } finally {
+        fixer.delete();
+      }
+    })));
   }
 
   // How the copies of a step are turned around an axis, or null. Before that come any copies, and after it only ones that

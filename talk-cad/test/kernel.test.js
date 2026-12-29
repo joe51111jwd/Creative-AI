@@ -8095,6 +8095,51 @@ test('a ring of grips on another axis, off the middle and with a shaft hole afte
   clean(fast);
 });
 
+const cone = (more = {}) => ({ id: 'k', type: 'cylinder', d: 60, d2: 80, h: 60, hollow: { t: 2, open: ['+Z'] }, ...more });
+const ringed = (count) => ({ circle: { count, axis: 'Z', center: [0, 0, 0] } });
+const tiers = (count, step) => ({ linear: { count, step, centered: true } });
+const pierced = (repeat, more = {}) => ({ id: 'g', type: 'hole', axis: '-X', at: [37, 0, 30], d: 5, depth: 14, repeat, ...more });
+
+test.slow('rows of holes around a hollow cone are cut in one sector, whatever their number and order', async () => {
+  const narrowing = cone({ d: 90, d2: 50, h: 80 });
+  for (const [body, holes] of [
+    [narrowing, pierced([ringed(17), tiers(3, [0, 0, 12])], { at: [42, 0, 40], d: 4, depth: 20 })],
+    [cone(), pierced([tiers(4, [0, 0, 10]), ringed(12)])],
+    [cone(), pierced([ringed(5), tiers(4, [0, 0, 9])])],
+  ]) {
+    const { sectors, fast } = await ringBothWays([body, holes]);
+    assert.equal(sectors, 1);
+    clean(fast);
+    assert.equal(fast.pieces, 1);
+  }
+});
+
+test.slow('rows of holes around a cone that run into each other or the rim give the same solid', async () => {
+  for (const row of [tiers(4, [0, 0, 4]), tiers(6, [0, 0, 10])]) {
+    clean((await ringBothWays([cone(), pierced([ringed(12), row])])).fast);
+  }
+});
+
+test.slow('a ring of holes repeated aside of its axis is cut from the whole cone', async () => {
+  const { sectors } = await ringBothWays([cone(), pierced([ringed(8), tiers(2, [1, 0, 10])])]);
+  assert.equal(sectors, 0);
+});
+
+test.slow('a cone with 96 holes takes far less time than when they are cut from the whole of it', async (t) => {
+  const steps = [cone(), pierced([ringed(24), tiers(4, [0, 0, 10])])];
+  const time = async (wrap) => {
+    const own = await loadKernel(wrap);
+    const start = process.cpuUsage();
+    clean(own.build(part(steps)));
+    const { user, system } = process.cpuUsage(start);
+    return user + system;
+  };
+  await time(); // the first one also waits for the engine to warm up
+  const [fast, whole] = [await time(), await time(() => ({ makePolygon: () => { throw new Error('no'); } }))];
+  t.diagnostic(`${(fast / 1e6).toFixed(2)} s of processor time, and ${(whole / 1e6).toFixed(2)} s from the whole`);
+  assert.ok(fast < whole * 0.6, `${(fast / whole).toFixed(2)} of the time`);
+});
+
 test('a ring of grooves in a body that is not the same all round is cut from the whole of it', async () => {
   const hole = { id: 'o', type: 'hole', axis: '-Z', at: [8, 3, 15], d: 5, depth: 'through' };
   const rib = { id: 'o', type: 'extrude', at: [5, 0, 14], depth: 4, shape: { kind: 'rect', w: 12, h: 3 } };

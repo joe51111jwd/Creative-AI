@@ -13,6 +13,10 @@
 // The cases then go one by one, so that four calls stay the most at once.
 // "sides right" counts the photos whose side Claude named as the camera saw it, of those
 // it was asked to name. Slanted photos that show two sides about equally are left out.
+// "answers (clock)" gives, for each of Claude's answers, the seconds on the clock until its first
+// words, its first shape and its end. "rebuilds" are all the times the model was built from them,
+// in seconds of processor time and on the clock. Judge a speed-up by the processor time: other
+// work on the computer, such as the other cases, makes the clock time longer.
 // --no-pictures sends the words alone, as from someone without a camera: what the
 // case has "told", or else the words of its turns. Its files have "words" in their names.
 import { spawn } from 'node:child_process';
@@ -24,6 +28,7 @@ import { parseArgs } from 'node:util';
 import { ask } from './ask.mjs';
 import { serve } from './serve.mjs';
 import { makePieces, sheetsOn } from './replay.mjs';
+import { minus, now, plus } from './stopwatch.mjs';
 import { plainMesh } from './sheet.mjs';
 import { pieceScore, shapeScore, throughHoles } from './shape-score.mjs';
 import { loadKernel } from '../test/load-kernel.js';
@@ -125,6 +130,19 @@ async function runCase(c, run) {
     const draw = sheetsOn(page);
     const sheet = () => draw(report, part);
 
+    // From here on only Claude's model is built, so this times every rebuild of it.
+    let rebuilds = { clock: 0, processor: 0 };
+    const { build } = kernel;
+    kernel.build = (...args) => {
+      const start = now();
+      try {
+        return build(...args);
+      } finally {
+        rebuilds = plus(rebuilds, minus(now(), start));
+      }
+    };
+    const secondsOf = (ms) => +(ms / 1000).toFixed(2);
+
     let part = emptyPart();
     const talk = [];
     const times = [];
@@ -178,9 +196,11 @@ async function runCase(c, run) {
       times.push(`${task} ${(first / 1000).toFixed(0)}/${(shapeAt / 1000).toFixed(0)}/${took.toFixed(0)}s`);
       talk.forEach((t) => delete t.fresh);
       writeFileSync(`${base}-reply-${sends++}-${task}.txt`, `${raw}\n`);
+      const earlier = rebuilds;
       report = kernel.build(part, { fine: true });
+      const rebuilt = minus(rebuilds, earlier);
       report.problems.push(...errors.map((text) => ({ id: null, level: 'error', text })));
-      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(shapeAt / 1000).toFixed(1)}s, all ${took.toFixed(1)}s, ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
+      console.log(`${c.name} ${run} ${task}: first words ${(first / 1000).toFixed(1)}s, first shape ${(shapeAt / 1000).toFixed(1)}s, all ${took.toFixed(1)}s on the clock, rebuilt in ${secondsOf(rebuilt.processor)}s of processor time (${secondsOf(rebuilt.clock)}s on the clock), ${part.features.length} steps, asks "${lastAsk}"${report.problems.length ? ` PROBLEMS ${JSON.stringify(report.problems)}` : ''}`);
       if (task !== 'repair' && report.problems.some((p) => p.level === 'error')) await send('repair', [], [], effort);
     };
     const pct = (x) => +(x * 100).toFixed(1);
@@ -244,7 +264,9 @@ async function runCase(c, run) {
       truth: dims(truthOut.box),
       model: report.empty ? '-' : dims(report.box),
       guesses: Object.values(part.params).filter((p) => p.source === 'guess').length,
-      times: times.join(', '),
+      'answers (clock)': times.join(', '),
+      'rebuilds (processor s)': secondsOf(rebuilds.processor),
+      'rebuilds (clock s)': secondsOf(rebuilds.clock),
       asks: lastAsk,
     });
     writeFileSync(`${base}.json`, JSON.stringify(part, null, 1));

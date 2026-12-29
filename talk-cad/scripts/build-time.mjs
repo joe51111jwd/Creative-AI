@@ -1,5 +1,7 @@
 // Builds a part one step at a time, the way it grows in a session, and prints how long
 // each step takes until the model could be shown and how long the checks take after that.
+// Both are given on the clock and as processor time. The processor time is the one to judge
+// by: with other work running, the clock says several times more for the same step.
 //   node scripts/build-time.mjs [project.json or models/*.json of a recording]
 // Without a file it uses the part below. The file is only read.
 import { readFileSync, realpathSync } from 'node:fs';
@@ -7,6 +9,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { finish } from '../src/kernel.js';
 import { loadKernel } from '../test/load-kernel.js';
+import { minus, now, plus } from './stopwatch.mjs';
 
 const RUNS = 3;
 const LIMIT = 2; // how many times as long a step may take with the checks
@@ -47,38 +50,44 @@ export function readPart(file) {
   return part;
 }
 
-/** The milliseconds each step takes when the part grows by it: [{ id, build, checks, failed }]. */
-export function grow(kernel, part, clock = () => performance.now()) {
+/** What each step takes when the part grows by it: [{ id, build, checks, failed }], with build and checks as { clock, processor } in milliseconds. */
+export function grow(kernel, part, time = now) {
   const steps = part.features.filter((f) => !f.off);
   return steps.map(({ id }, i) => {
     const grown = { ...part, features: steps.slice(0, i + 1) };
-    const start = clock();
+    const start = time();
     const { problems } = kernel.build(grown, { later: true });
-    const shown = clock();
+    const shown = time();
     finish(kernel.check());
-    return { id, build: shown - start, checks: clock() - shown, failed: problems.some((p) => p.id === id && p.level === 'error') };
+    return { id, build: minus(shown, start), checks: minus(time(), shown), failed: problems.some((p) => p.id === id && p.level === 'error') };
   });
 }
 
 /** Other work only ever adds time, so each time is the least of all runs. */
 export const fastest = (runs) => runs[0].map((step, i) => {
-  const least = (what) => Math.min(...runs.map((run) => run[i][what]));
+  const least = (what) => {
+    const of = (kind) => Math.min(...runs.map((run) => run[i][what][kind]));
+    return { clock: of('clock'), processor: of('processor') };
+  };
   const [build, checks] = [least('build'), least('checks')];
-  return { ...step, build, checks, total: build + checks };
+  return { ...step, build, checks, total: plus(build, checks) };
 });
 
 export function describe(steps) {
   const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`;
   const wide = Math.max(4, ...steps.map((s) => s.id.length));
-  const row = (id, ...cells) => [id.padEnd(wide), ...cells.map((c) => c.padStart(8))].join('  ');
-  const times = (s) => `${(s.total / s.build).toFixed(1)} times`;
-  const slowest = steps.reduce((a, b) => (b.total > a.total ? b : a));
-  const over = steps.filter((s) => s.total > LIMIT * s.build);
+  const row = (id, ...cells) => [id.padEnd(wide), ...cells.map((c) => c.padStart(9))].join('  ');
+  const both = ({ clock, processor }) => [seconds(clock), seconds(processor)];
+  const times = (s) => `${(s.total.processor / s.build.processor).toFixed(1)} times`;
+  const slowest = steps.reduce((a, b) => (b.total.processor > a.total.processor ? b : a));
+  const over = steps.filter((s) => s.total.processor > LIMIT * s.build.processor);
   return [
-    row('step', 'shown', 'checks', 'total'),
-    ...steps.map((s) => row(s.id, seconds(s.build), seconds(s.checks), seconds(s.total)) + (s.failed ? '  could not be built' : '')),
+    row('', 'shown', '', 'checks', '', 'total', '').trimEnd(),
+    row('step', ...Array(3).fill(['clock', 'processor']).flat()),
+    ...steps.map((s) => row(s.id, ...both(s.build), ...both(s.checks), ...both(s.total)) + (s.failed ? '  could not be built' : '')),
     '',
-    `Slowest step: ${slowest.id}, ${seconds(slowest.total)}`,
+    'By processor time, which other work on the computer hardly changes:',
+    `Slowest step: ${slowest.id}, ${seconds(slowest.total.processor)} (${seconds(slowest.total.clock)} on the clock)`,
     over.length ? `More than twice as long with the checks: ${over.map((s) => `${s.id} (${times(s)})`).join(', ')}` : 'No step takes more than twice as long with the checks.',
   ].join('\n');
 }

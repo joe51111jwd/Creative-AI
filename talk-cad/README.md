@@ -102,6 +102,7 @@ npm run test:server # one bad request or stray line cannot end the server; a few
 npx playwright install chromium   # once: the browser the page tests run in
 npm test           # kernel, logic, and the whole page in Chromium
 npm run eval       # accuracy check against rendered parts; makes real Claude calls
+node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks, on the clock and in processor time; judge by the processor time, which other work on the computer hardly changes; about a minute
 node scripts/verdict.mjs before.json after.json --blind shape-bottle,shape-spoon --log tried.md   # whether a change is kept, from the .eval/rows.json of two rounds with --runs 3
 node scripts/build-time.mjs [recordings/<id>/project.json]   # how long each step of a part takes, with and without the checks; about a minute
 ```

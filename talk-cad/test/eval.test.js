@@ -69,6 +69,8 @@ test('with pictures the photos go along, and the results of both are kept', asyn
   assert.deepEqual(requests.map((r) => r.pictures.filter((p) => !isModel(p)).length), [1, 2, 2]);
   assert.deepEqual(requests.map((r) => r.images), [1, 3, 3]);
   assert.equal(row('rows.json').given, undefined);
+  assert.match(row('rows.json')['answers (clock)'], /^rough \d+\/\d+\/\d+s, fill /);
+  for (const kind of ['processor', 'clock']) assert.ok(row('rows.json')[`rebuilds (${kind} s)`] > 0, kind);
   assert.equal(row('rows-words.json').given, 'words only');
   for (const file of [`${name}-1.row.json`, `${name}-words-1.row.json`]) assert.ok(existsSync(path.join(out, file)), file);
 });

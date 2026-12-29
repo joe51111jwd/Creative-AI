@@ -6261,6 +6261,35 @@ test('a joint is placed in mm, and moves along with what carries it', () => {
   near(flap.at, [1, 20, 35]); // 5 along with the latch, and then up with the lid
 });
 
+test('a hinge with a rise carries what is on it along its axis, and other joints have none', () => {
+  const part = withParams({ pitch: { label: 'Pitch', value: 4, unit: 'mm', source: 'said' } });
+  for (const group of ['lid', 'knob']) applyLine(part, { feature: { id: group, type: 'extrude', group, depth: 5, shape: { kind: 'rect', w: 5, h: 5 } } });
+  const lid = { id: 'lid_turn', group: 'lid', axis: '+Z', at: [0, 0, 0], rise: 'pitch', min: 0, max: 1080, now: 720 };
+  const send = (more) => applyLine(part, { joint: { ...lid, ...more } });
+  assert.equal(send().kind, 'joint');
+  assert.deepEqual(part.joints[0], lid);
+  assert.deepEqual([...paramsUsed(part.joints[0], part)], ['pitch']);
+  applyLine(part, { joint: { id: 'knob_tilt', group: 'knob', on: 'lid', axis: 'X', at: [3, 0, 10], now: 0 } });
+  placedJoints(part)[1].at.forEach((v, k) => assert.ok(Math.abs(v - [3, 0, 18][k]) < 1e-9));
+  assert.match(send({ rise: 'nope' }).text, /mistake in "rise"/);
+  assert.match(send({ type: 'slide' }).text, /only for a hinge/);
+  assert.deepEqual(part.joints[0], lid, 'what makes no sense changes nothing');
+  send({ rise: 0 });
+  assert.equal('rise' in part.joints[0], false);
+});
+
+test('the rise of a hinge is scaled along with the whole part', () => {
+  const doubled = (rise) => {
+    const part = withParams({ pitch: { label: 'Pitch', value: 4, unit: 'mm', source: 'said' } });
+    part.joints = [{ id: 'lid', group: 'lid', axis: '+Z', at: [0, 0, 0], ...(rise && { rise }), min: 0, max: 1080, now: 90 }];
+    scaleWhole(part, 2);
+    const [joint] = part.joints;
+    assert.deepEqual([joint.max, joint.now], [1080, 90]);
+    return joint.rise && evaluate(joint.rise, scopeOf(part));
+  };
+  assert.deepEqual([4, -1.5, 'pitch', '-pitch', 'pitch*2+1', undefined].map(doubled), [8, -3, 8, -8, 18, undefined]);
+});
+
 test('a dragged joint stops on the steps of its slider and at its ends', () => {
   const hinge = { min: 0, max: 67.5 };
   const slide = { type: 'slide', min: 0, max: 30 };

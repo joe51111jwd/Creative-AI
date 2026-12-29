@@ -294,3 +294,15 @@ test('motion_goes_into_the_3d_file', async () => {
   const file = writeGLB([{ name: 'piston', color: '#cfd6dc', mesh }], mechanismOf(engine), roundOf(engine).moments);
   assert.ok(new TextDecoder().decode(file).includes('"animations"'));
 });
+
+test('motion_a_screw_goes_all_its_turns_and_comes_back', () => {
+  const { of } = round(partOf([hinge('lid', { axis: '+Z', rise: 4, max: 1080 })]));
+  const lid = of('lid');
+  assert.deepEqual(range(lid), [0, 1080]);
+  near(lid.at(-1), 0);
+});
+
+test('motion_a_crank_that_turns_a_screw_takes_it_back', () => {
+  const { of } = round(partOf([hinge('crank', { max: 360 }), hinge('screw', { rise: 4, min: -2000, max: 2000 })], [{ id: 'gears', joints: ['crank', 'screw'], ratio: 1 }]));
+  assert.deepEqual([of('crank').at(-1), of('screw').at(-1)].map((v) => Math.round(v)), [0, 0]);
+});

@@ -6394,6 +6394,24 @@ test('a sliding joint moves the kept mesh, the box and the exported body', () =>
   boxIs({ box: kernel.body().boundingBox.bounds }, out.box);
 });
 
+test('a lid with a rise stands higher after each turn, in the mesh, the box and the exported body', () => {
+  const lid = (now, more) => {
+    const p = hinged(0);
+    Object.assign(p.joints[0], { axis: '+Z', at: [-5, 0, 5], max: 1080, now, ...more });
+    return kernel.build(p);
+  };
+  const first = lid(0, { rise: 4 });
+  const out = lid(720, { rise: 4 });
+  clean(out);
+  near(out.volume, first.volume);
+  boxIs(out, [[-20, -10, 0], [20, 10, 17]]);
+  boxIs({ box: kernel.body().boundingBox.bounds }, out.box);
+  near(Math.max(...out.vertices.filter((v, i) => i % 3 === 2)), 17);
+  boxIs(lid(90, { rise: -4 }), [[-20, -15, 0], [20, 15, 8]]);
+  boxIs(lid(720), [[-20, -10, 0], [20, 10, 9]]);
+  assert.ok(lid(90, { rise: 'nope' }).problems.some((p) => p.id === 'lid' && p.level === 'error'));
+});
+
 // The hinged arm with a 6 x 6 x 4 pusher on top of it, which slides along the arm.
 function pushed(angle, slide, on = 'arm') {
   const p = hinged(angle, [block(6, 6, 4, { id: 'push', group: 'pusher', at: [5, 0, 9] })]);

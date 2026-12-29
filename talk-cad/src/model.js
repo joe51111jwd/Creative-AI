@@ -397,7 +397,7 @@ function scaleSteps(part, ratio, scale, inText, keepSteps = new Set()) {
   part.joints = part.joints?.map((old) => {
     if (keepSteps.has(old.id)) return fitJoint(old, scope);
     const j = mixesLengths(old.axis, part) ? { ...old, axis: scalePlain(old.axis, ratio, inText) } : old;
-    if (j.type !== 'slide') return fitJoint({ ...j, at: scalePlain(j.at, ratio, inText) }, scope); // a hinge turns in degrees, so only its pivot
+    if (j.type !== 'slide') return fitJoint({ ...j, at: scalePlain(j.at, ratio, inText), ...(j.rise !== undefined && { rise: scalePlain(j.rise, ratio, inText) }) }, scope); // a hinge turns in degrees, so only its pivot and its rise
     // An end that follows a size has gone along with it, so only the plain lengths in it are left to scale.
     const end = (k) => (j.ends?.[k] === undefined ? scale(j[k]) : j[k]);
     const next = fitJoint({ ...j, min: end('min'), max: end('max'), ...(j.ends && { ends: scalePlain(j.ends, ratio, inText) }) }, scope);
@@ -648,6 +648,7 @@ export function firstJointLine(line, part, id) {
 
 // A hinge: the body of `group` turns about `axis` through `at`, in degrees.
 // A slide: it moves along `axis`, in mm. Only a slide keeps its type.
+// A hinge with `rise` also moves along its axis, that many mm for each full turn, as a screw does; it may be an expression.
 // `axis` is a letter with a sign, or for a slanted one a direction [x, y, z] of any length, see jointAxis().
 // `on` names the group that carries this one along when it moves itself.
 // `min` and `max` are always numbers; `ends` keeps the expressions of those that follow a size.
@@ -666,6 +667,13 @@ function applyJoint(part, j) {
     }
   } else if (!/^[+-]?[XYZ]$/i.test(j.axis)) return bad(`has unknown axis "${j.axis}"`);
   if (!slides && (!Array.isArray(j.at) || j.at.length !== 3 || !j.at.every((v) => Number.isFinite(v) || typeof v === 'string'))) return bad('needs "at" as [x, y, z]');
+  const rise = j.rise ?? 0;
+  if (slides && rise !== 0) return bad('has a "rise", which is only for a hinge: a slide moves along its axis already');
+  try {
+    evaluate(rise, scopeOf(part));
+  } catch (err) {
+    return bad(`has a mistake in "rise": ${err.message}`);
+  }
   const given = { min: j.min ?? 0, max: j.max ?? (slides ? NaN : 90) };
   const written = Object.fromEntries(Object.entries(given).filter(([, v]) => typeof v === 'string' && Number.isNaN(Number(v))));
   const now = Number(j.now ?? 0);
@@ -687,7 +695,7 @@ function applyJoint(part, j) {
   for (let g = carrier(on); g; g = carrier(g)) {
     if (g === j.group) return bad(`cannot put "${g}" on "${on}": "${on}" is itself carried by "${g}", so they would carry each other in a circle`);
   }
-  const joint = { id: j.id, ...(slides && { type }), group: j.group, ...(on && { on }), axis: j.axis, ...(!slides && { at: j.at }), ...at, now: between(now, at), ...(Object.keys(ends).length && { ends }) };
+  const joint = { id: j.id, ...(slides && { type }), group: j.group, ...(on && { on }), axis: j.axis, ...(!slides && { at: j.at }), ...(rise !== 0 && { rise }), ...at, now: between(now, at), ...(Object.keys(ends).length && { ends }) };
   const i = joints.findIndex((x) => x.id === j.id);
   if (i < 0) joints.push(joint);
   else if (JSON.stringify(joints[i]) === JSON.stringify(joint)) return { kind: 'joint', id: j.id, changed: false };
@@ -972,7 +980,7 @@ export function placedJoints(part) {
   const scope = scopeOf(part);
   const all = new Map((part.joints ?? []).map((j) => {
     try {
-      return [j.group, { ...j, axis: jointAxis(j.axis, scope), at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)) }];
+      return [j.group, { ...j, axis: jointAxis(j.axis, scope), at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) }];
     } catch {
       return [j.group, { ...j, at: null }];
     }
@@ -985,7 +993,8 @@ export function placedJoints(part) {
       if (!c.at) continue;
       if (c.type === 'slide') at = at.map((v, k) => v + c.axis[k] * c.now);
       else {
-        at = spin(at.map((v, k) => v - c.at[k]), c.axis, c.now).map((v, k) => v + c.at[k]);
+        const along = ((c.rise ?? 0) * c.now) / 360;
+        at = spin(at.map((v, k) => v - c.at[k]), c.axis, c.now).map((v, k) => v + c.at[k] + c.axis[k] * along);
         axis = spin(axis, c.axis, c.now);
       }
     }
@@ -5504,7 +5513,7 @@ export function howFarSaid({ name, goes, joint }, { ties }, unit) {
   const number = (v) => String(+v.toFixed(1) || 0); // no "-0"
   const size = (v) => (slides ? inUnit(v, unit) : `${number(v)} ${number(v) === '1' ? 'degree' : 'degrees'}`);
   if (movedByTie(joint, ties)) return `The ${name} moves along with another piece. It is at ${size(now)} now.`;
-  if (!slides && max - min >= 360) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
+  if (!slides && !joint.rise && max - min >= 360) return `The ${name} goes all the way round. It is at ${size(now)} now.`;
   const way = min === 0 ? `${goes} to` : `${goes === 'bends' ? goes : 'goes'} from ${slides ? size(min) : number(min)} to`;
   return `The ${name} ${way} ${size(max)}. It is at ${slides ? size(now) : number(now)} now.`;
 }

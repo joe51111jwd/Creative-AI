@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applySent, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent } from '../src/linkage.js';
+import { applySent, closeSent, drive, linkageProblems, mechanismOf, moveInTurn, moveTied, pointAt, poseOf, settleSent, wayBetween } from '../src/linkage.js';
 import { applyLine, emptyPart } from '../src/model.js';
 
 const hinge = (group, at, more) => ({ id: group, group, type: 'hinge', dir: [0, -1, 0], at, min: -720, max: 720, ...more });
@@ -557,5 +557,41 @@ test('mechanismOf_takes_a_slanted_axis_of_any_length', () => {
   for (const more of [{}, { type: 'slide' }]) {
     same(at(joint([1, 0, 0], more), 30, [1, 2, 3]), at(joint('+X', more), 30, [1, 2, 3]));
     same(at(joint([0, -7, 0], more), 30, [1, 2, 3]), at(joint('-Y', more), 30, [1, 2, 3]));
+  }
+});
+
+test('a_hinge_with_a_rise_moves_along_its_axis_as_it_turns', () => {
+  const lid = (more) => ({ joints: [{ id: 'lid', group: 'lid', axis: '+Z', at: [5, 0, 0], min: 0, max: 1080, now: 0, ...more }], params: { pitch: { value: 4, unit: 'mm' } } });
+  const at = (deg, more) => pointAt(mechanismOf(lid(more)).joints, { lid: deg }, 'lid', [15, 0, 20]);
+  const same = (got, want) => got.forEach((v, k) => near(v, want[k], 1e-9));
+  same(at(720, { rise: 'pitch' }), [15, 0, 28]);
+  same(at(90, { rise: 4 }), [5, 10, 21]);
+  same(at(90, { rise: -4 }), [5, 10, 19]);
+  same(at(720, { rise: 4, axis: [3, 0, 4], at: [15, 0, 20] }), [15 + 8 * 0.6, 0, 20 + 8 * 0.8]);
+  const { joints } = mechanismOf(lid({ rise: 4 }));
+  same(wayBetween(joints, { lid: 0 }, { lid: 720 }, 'lid'), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 8, 1]);
+  assert.equal('rise' in mechanismOf(lid()).joints[0], false);
+});
+
+test('a_pin_on_a_piece_that_a_screw_carries_still_meets', () => {
+  // The screw lifts the near end of a link, whose far end is pinned to a slide along X.
+  const jack = (rise) => ({
+    joints: [
+      { id: 'screw', group: 'screw', type: 'hinge', dir: [0, 0, 1], at: [0, 0, 0], rise, min: 0, max: 1800 },
+      { id: 'swivel', group: 'swivel', on: 'screw', type: 'hinge', dir: [0, 0, 1], at: [0, 0, 0], min: -3600, max: 3600 },
+      { id: 'link', group: 'link', on: 'swivel', type: 'hinge', dir: [0, -1, 0], at: [0, 0, 30], min: -90, max: 90 },
+      slide('block', [1, 0, 0]),
+    ],
+    ties: [pin('link', 'block', [40, 0, 0])],
+  });
+  for (const rise of [3, -3]) {
+    const made = jack(rise);
+    const { values, stuck } = drive(made, still(made), 'screw', 1800);
+    assert.equal(stuck, null);
+    near(apart(...['link', 'block'].map((g) => pointAt(made.joints, values, g, [40, 0, 0]))), 0);
+    near(40 + values.block, Math.sqrt(50 ** 2 - (30 + rise * 5) ** 2)); // five turns
+    const back = drive(made, values, 'block', 0);
+    assert.equal(back.stuck, null);
+    near(apart(...['link', 'block'].map((g) => pointAt(made.joints, back.values, g, [40, 0, 0]))), 0);
   }
 });

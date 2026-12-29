@@ -9761,7 +9761,8 @@ export function createKernel(r) {
 
   // How far each group is turned or slid: group -> { stand, rows, shift, move }. A point p
   // ends up at rows * p + shift, `move` gives a moved copy of a shape, and `stand` tells
-  // one place from another. `by` lists the joints that move it, a hinge with { about, dir, deg }. A group moves on its own joint first, and then with the group
+  // one place from another. `by` lists the joints that move it, a hinge with { about, dir, deg }, also
+  // when it moves along its axis as it turns. A group moves on its own joint first, and then with the group
   // that carries it, and so on up. `joints` tells where each joint itself then is:
   // group -> { type, dir, at, now }, `dir` being the way it opens and `at` null for a slide.
   function turns(part, num, problems) {
@@ -9783,13 +9784,15 @@ export function createKernel(r) {
           continue;
         }
         const [about] = points(j.at, num); // also when closed, so that a mistake in it is reported
+        const rise = num(j.rise ?? 0);
         joints.set(j.group, { ...placed, at: about });
         if (!now) continue;
         const [sin, cos] = [Math.sin(now * Math.PI / 180), Math.cos(now * Math.PI / 180)];
         const spun = Object.values(AXES).map((v) => add(add(v.map((x) => x * cos), cross(dir, v), sin), dir, dot(dir, v) * (1 - cos)));
         const rows = [0, 1, 2].map((k) => spun.map((v) => v[k]));
-        const shift = about.map((v, k) => v - dot(rows[k], about));
-        out.set(j.group, { stand: JSON.stringify([now, about, dir]), rows, shift, about, dir, deg: now, move: (s) => s.clone().rotate(now, about, dir) });
+        const along = dir.map((v) => (v * rise * now) / 360);
+        const shift = about.map((v, k) => v - dot(rows[k], about) + along[k]);
+        out.set(j.group, { stand: JSON.stringify([now, about, dir, ...(rise ? [rise] : [])]), rows, shift, about, dir, deg: now, move: (s) => (rise ? s.clone().rotate(now, about, dir).translate(along) : s.clone().rotate(now, about, dir)) });
       } catch (err) {
         problems.push({ id: j.id, level: 'error', text: reason(err) });
       }
@@ -10548,7 +10551,7 @@ export function createKernel(r) {
 
   // A joint that could not be placed stands still, as in the other files.
   const withPlacedJoints = (part, placed) => ({
-    ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, axis: '+Z', at: [0, 0, 0], min: 0, max: 0 })),
+    ...part, joints: part.joints?.map((j) => (placed.has(j.group) ? j : { ...j, axis: '+Z', at: [0, 0, 0], rise: undefined, min: 0, max: 0 })),
   });
 
   // What a film or a file that shows the movement is made from, of the part as it was last built. Each piece

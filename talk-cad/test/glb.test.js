@@ -269,3 +269,15 @@ test('glb_without_springs_between_pieces_has_the_same_bytes_as_before_they_could
   const bytes = writeGLB([{ name: '', color: '#ffffff', mesh }, { name: 'plate', color: '#000000', mesh }], { joints: [lift] }, along({ lift: 0 }, { lift: 7 }, { lift: 14 }), []);
   assert.equal(createHash('sha256').update(bytes).digest('hex'), '81234ffd2c8a6603a995af3a933ad7365e6fce5e65cf50ef521f02cf4a30ee73');
 });
+
+test('glb_a_screw_lid_turns_and_rises', async () => {
+  const mechanism = { joints: [{ id: 'turn', group: 'lid', type: 'hinge', dir: [0, 0, 1], at: [5, 0, 10], rise: 4 }], ties: [] };
+  const moments = Array.from({ length: 13 }, (_, i) => ({ t: i / 4, values: { turn: i * 60 } })); // two turns
+  const { track } = read(writeGLB([{ name: 'lid', color: '#8fb8f0', mesh: box([-5, -10, 10], [15, 10, 15]) }], mechanism, moments));
+  const [there, turned] = [track('lid', 'translation').rows, track('lid', 'rotation').rows];
+  moments.forEach(({ values }, i) => {
+    near(there[i], [5, 0, 10 + values.turn / 90], 1e-4);
+    near(place([10, 0, 0], there[i], turned[i]), pointAt(mechanism.joints, values, 'lid', [15, 0, 10]), 1e-4);
+  });
+  near(there.at(-1), [5, 0, 18], 1e-4);
+});

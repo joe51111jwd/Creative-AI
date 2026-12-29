@@ -694,8 +694,8 @@ function onTheWay(k) {
 // A round may leave a hinge whole turns past its end, which looks the same as before them.
 function withinEnds(values) {
   const near = { ...values };
-  for (const { id, type, min, max } of built.joints) {
-    if (type === 'slide') continue;
+  for (const { id, type, rise, min, max } of built.joints) {
+    if (type === 'slide' || rise) continue;
     const past = values[id] > max ? values[id] - max : Math.min(values[id] - min, 0);
     const back = values[id] - Math.sign(past) * Math.ceil((Math.abs(past) - 1e-6) / 360) * 360;
     if (back >= min - 1e-6 && back <= max + 1e-6) near[id] = back;

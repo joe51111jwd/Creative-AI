@@ -11,6 +11,7 @@ const MOST = 20000; // moments for one way, however fast a gear turns
 const STILL = 1e-3; // less than this is no movement
 
 const hinged = (j) => j.type !== 'slide';
+const comesRound = (j) => hinged(j) && !j.rise; // a screw is somewhere else after a full turn
 const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 const ease = (k) => (1 - Math.cos(Math.PI * k)) / 2;
 const even = (k) => k;
@@ -53,7 +54,7 @@ export function restOf(mechanism, plays = all) {
 
 // The pose from which a hinge gets through a full turn, and where that ends, or null when it can't.
 function fullTurn(mechanism, values, j) {
-  if (!hinged(j) || j.max - j.min < 360) return null;
+  if (!comesRound(j) || j.max - j.min < 360) return null;
   const begin = reach(mechanism, values, j, clamp(values[j.id], j.min, j.max - 360));
   if (begin.stuck) return null;
   const first = begin.end[j.id];
@@ -133,7 +134,7 @@ function way(mechanism, from, goals, seconds, pace) {
 
 // How far each joint is from where it was, when that is whole turns and so looks the same. Null when it isn't.
 function wholeTurns({ joints }, from, to) {
-  const turns = joints.map((j) => [j.id, hinged(j) ? Math.round((to[j.id] - from[j.id]) / 360) * 360 : 0]);
+  const turns = joints.map((j) => [j.id, comesRound(j) ? Math.round((to[j.id] - from[j.id]) / 360) * 360 : 0]);
   return turns.every(([id, by]) => Math.abs(to[id] - from[id] - by) < 0.05) ? Object.fromEntries(turns) : null;
 }
 

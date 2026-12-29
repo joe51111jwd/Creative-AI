@@ -3,7 +3,8 @@
 //
 // A joint moves one group: { id, group, on, type, dir, at, min, max }, as in the part, but
 // with `dir` as a unit vector and `at` as a point, both where the pieces were modelled, which
-// is where every joint stands at 0. Two kinds of ties make joints depend on each other:
+// is where every joint stands at 0. A hinge with `rise` also moves that many mm along `dir` for
+// each full turn, as a screw does. Two kinds of ties make joints depend on each other:
 //   { id, groups: [a, b], at, along }  a pin that holds a point of both groups together. With
 //                                      `along`, a unit vector, it may slide that way in a slot of group a.
 //   { id, joints: [a, b], ratio }      b moves `ratio` times as far as a, such as two gears.
@@ -37,7 +38,7 @@ export function mechanismOf(part) {
     }
   });
   return {
-    joints: each(part.joints, (j) => ({ ...j, dir: jointAxis(j.axis, scope), at: point(j.at) })),
+    joints: each(part.joints, (j) => ({ ...j, dir: jointAxis(j.axis, scope), at: point(j.at), ...(j.rise !== undefined && { rise: evaluate(j.rise, scope) }) })),
     ties: each(part.ties, (t) => ({ ...t, at: point(t.at), ...(t.along && { along: jointAxis(t.along) }), ...(t.joints && { ratio: evaluate(t.ratio, scope) }) })),
   };
 }
@@ -58,7 +59,11 @@ export const jointsOf = (part) => (part.joints ?? []).map((j) => {
   }
 });
 
-const movePoint = (j, value, p) => (j.type === 'slide' ? plus(p, j.dir, value) : plus(j.at, spin(plus(p, j.at, -1), j.dir, value)));
+function movePoint(j, value, p) {
+  if (j.type === 'slide') return plus(p, j.dir, value);
+  const turned = plus(j.at, spin(plus(p, j.at, -1), j.dir, value));
+  return j.rise ? plus(turned, j.dir, (j.rise * value) / 360) : turned;
+}
 const moveDir = (j, value, v) => (j.type === 'slide' ? v : spin(v, j.dir, value));
 
 // Where a point of a group is when the joints stand at `values`, by joint id.
@@ -85,7 +90,8 @@ function pointAndPull(joints, values, group, p) {
   chain.forEach((j) => {
     q = movePoint(j, values[j.id], q);
     for (const [id, v] of pulls) pulls.set(id, moveDir(j, values[j.id], v));
-    pulls.set(j.id, j.type === 'slide' ? j.dir : cross(j.dir, plus(q, j.at, -1)).map((v) => v * RAD));
+    const turning = j.type !== 'slide' && cross(j.dir, plus(q, j.at, -1)).map((v) => v * RAD);
+    pulls.set(j.id, !turning ? j.dir : j.rise ? plus(turning, j.dir, j.rise / 360) : turning);
   });
   return { q, pulls };
 }

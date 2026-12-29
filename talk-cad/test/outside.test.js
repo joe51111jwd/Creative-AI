@@ -2,6 +2,7 @@ import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, measureVolume } from 'replicad';
 import { applyLine, clone, emptyPart, lineForPiece, paramsUsed, removalNamed, sortLate, withoutChange } from '../src/model.js';
+import { finish } from '../src/kernel.js';
 import { GUIDE } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -205,6 +206,37 @@ test('a step whose "outside" cannot be followed is built as usual and reported',
   assert.ok(Math.abs(volume(solid, h) - volume(solid, mugHandle)) < 1e-3);
   assert.match(why([mug, { id: 'h', type: 'hole', at: [0, 0, 3], d: 5, outside: 'b' }])[0][1], /it only works when adding/);
   assert.deepEqual(why([mug, { id: 'h', type: 'sphere', d: 10, at: [0, 0, 40], outside: 'b' }]), [['error', 'all of it lies in the space inside "b": leave out "outside", or move it to the wall']]);
+});
+
+// Smooth bodies, on which an exact comparison takes seconds. The volumes are those from when each was still compared.
+const vase = {
+  id: 'b', type: 'loft', ruled: false, hollow: { t: 2.5, open: ['+Z'] },
+  sections: [[0, 60, 40], [40, 80, 56], [80, 50, 34]].map(([h, ...size]) => ({ h, shape: oval(...size) })),
+};
+const eggBowl = { id: 'b', type: 'sphere', size: [90, 70, 60], hollow: { t: 3, open: ['+Z'] } };
+const arm = { id: 'c', type: 'cylinder', axis: '+X', at: [36, 0, 40], d: 14, h: 40 };
+const foot = { id: 'c', type: 'cylinder', at: [0, 0, -35], d: 30, h: 9 };
+const POKES = '"c" sticks out through the wall of "b"';
+
+for (const [name, b, c, whole] of [['a smooth loft with a handle', vase, arm, 47852.071], ['an egg-shaped bowl with a foot', eggBowl, foot, 27295.478]]) {
+  test(`${name} that ends at the wall is checked in under a second`, () => {
+    const out = kernel.build(part([b, { ...c, outside: 'b' }]), { later: true });
+    const from = process.cpuUsage();
+    const found = finish(kernel.check());
+    const { user, system } = process.cpuUsage(from);
+    assert.deepEqual([...out.problems, ...found], []);
+    assert.ok(Math.abs(out.volume - whole) < 0.1, `${out.volume} mm3`);
+    assert.ok((user + system) / 1e6 < 1, `${(user + system) / 1e6} s`);
+    assert.deepEqual(texts(build(b, c)), [POKES], 'without "outside" it is still compared');
+  });
+}
+
+test('a step that ends at one wall is still compared with the others', () => {
+  const other = { ...mug, id: 'b2', at: [100, 0, 0] };
+  const bar = { id: 'c', type: 'cylinder', axis: '+X', at: [30, 0, 45], d: 10, h: 50 };
+  assert.deepEqual(texts(build(mug, other, { ...bar, outside: 'b' })), ['"c" sticks out through the wall of "b2"']);
+  assert.deepEqual(texts(build(mug, other, { ...bar, outside: 'b2' })), [POKES]);
+  assert.ok(texts(build(mug, { ...bar, outside: 'cup' })).includes(POKES), 'also when "outside" was left out');
 });
 
 test('the end follows the wall when only the hollow step changes', () => {

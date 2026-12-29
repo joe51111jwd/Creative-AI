@@ -405,7 +405,7 @@ export function createKernel(r) {
 
   const ridges = new WeakMap(); // solid of a thread -> { ridge, frame }, see joinRidges()
   const ringWith = new WeakMap(); // copy -> { dir, center, turned } it was turned around, one and the same for all copies of one solid. `turned` has the degrees for each
-  const cutClear = new WeakMap(); // solid -> the hollow bodies, each by its outer solid, whose space inside was cut off it, see keptOutside()
+  const cutClear = new WeakMap(); // solid -> the hollow bodies, each by its outer solid, whose space inside was cut off it, see nearSide()
   const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
   const sleeveOf = new WeakMap(); // spring -> gives the sleeve around it, where the spring is
   const links = new WeakMap(); // spring with "to" or "legs" -> { id, to, dir, h, spring, frame }, see linkSprings()
@@ -8375,10 +8375,7 @@ export function createKernel(r) {
       const trimmed = (shape) => {
         const near = bodies.filter(({ box }) => overlap(box, looseBox(shape)));
         if (!near.length) return [shape];
-        const left = shape.solids.flatMap((solid) => near.reduce((some, { space }) => some.flatMap((s) => nearSide(s, space())), [solid]));
-        // One that nothing came off is still looked at by the check: the cut may have missed.
-        for (const s of left.filter((x) => !shape.solids.some((y) => y.isSame(x)))) cutClear.set(s, new Set(near.map(({ outer }) => outer)));
-        return left;
+        return shape.solids.flatMap((solid) => near.reduce((some, { outer, space }) => some.flatMap((s) => nearSide(s, space(), outer)), [solid]));
       };
       const rings = new Map(); // ring -> its first copy as { deg, solids, even }, where `even` tells whether the others are the same, turned
       kept = list.map((shape) => {
@@ -8443,7 +8440,8 @@ export function createKernel(r) {
 
   // What is left of a solid on its own side of a space: the largest piece, as those past the space
   // are cut off from it. A bar that comes out evenly on both sides keeps both its ends.
-  function nearSide(solid, space) {
+  // One that nothing came off is not noted in `cutClear`, so the check still looks at it: the cut may have missed.
+  function nearSide(solid, space, outer) {
     const before = r.measureVolume(solid);
     const partsBy = (cut) => (before - r.measureVolume(cut) < Math.max(before * 1e-7, 1e-6) ? [solid] : pieces(cut));
     const isGood = (left) => left[0] === solid || left.every(sound);
@@ -8452,7 +8450,9 @@ export function createKernel(r) {
     if (!isGood(left)) throw new Error('it could not be cut off at the wall');
     const sizes = left.map((s) => r.measureVolume(s));
     const most = Math.max(...sizes);
-    return left.filter((_, i) => sizes[i] > most * 0.99);
+    const kept = left.filter((_, i) => sizes[i] > most * 0.99);
+    for (const s of kept.filter((x) => x !== solid)) cutClear.set(s, new Set([...(cutClear.get(solid) ?? []), outer]));
+    return kept;
   }
 
   // The edges of the joined body where the old body and the added solids meet: those
@@ -9837,7 +9837,7 @@ export function createKernel(r) {
   // the joints turn them. `made` has the solids of each step, in order. Pauses after each
   // pair it had to work out. That is noted at once, and old builds are only forgotten at
   // the end, so that a look which is cut short leaves all that is known. `told` gets the
-  // groups of each two bodies it reports.
+  // groups of each two bodies it reports. A solid that "outside" cut off at a wall is not compared with that one.
   function* findSticking(made, told) {
     const now = new Map();
     const hollows = made.filter((m) => m.bodies);

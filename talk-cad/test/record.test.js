@@ -90,6 +90,8 @@ test('a recording that is cut off still plays', async () => {
 test('watching back shows the words, and what they led to', async () => {
   await bench.page.goto(new URL(`review.html?id=${sessions()[0]}`, bench.page.url()).href);
   await bench.page.getByRole('button', { name: /Heard: It is an L shaped/ }).click();
+  assert.ok(readdirSync(path.join(HOME, sessions()[0])).includes('project.json'));
+  assert.equal(await bench.page.locator('header .button:visible').count(), 0, 'nothing was modelled, so there is nothing to open or save');
   await until(() => /It led to/.test(document.querySelector('#detail').textContent));
   await bench.page.locator('#detail').getByRole('button', { name: /Would have asked Claude/ }).click();
   await until(() => document.querySelector('#detail img')?.naturalWidth > 300);

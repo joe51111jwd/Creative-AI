@@ -15,7 +15,7 @@ Each session is one folder, `recordings/<date>-<time>/`. Start with `SUMMARY.md`
 | `models/001.jpg`, `.json` | the model after the request with the same number, from six sides, and as data (only when building live). A repair is included in the request it repairs, so it has no model of its own |
 | `frames.csv` | one line per camera frame the page drew: time, capture time, running count, size |
 | `events.ndjson` | everything that happened, one JSON object per line |
-| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped |
+| `project.json`, `model.step`, `model.stl` | the part as it stood when recording stopped. `review.html` saves the last two, and opens the first to go on working on it |
 
 ## Time
 

@@ -18,6 +18,7 @@ export function emptyPart() {
 }
 
 export const clone = (v) => JSON.parse(JSON.stringify(v));
+export const fileName = (part, format) => `${(part?.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part'}.${format}`;
 
 // ---------- expressions ----------
 // Sizes in a step may be numbers (mm) or strings such as "width/2 - wall".

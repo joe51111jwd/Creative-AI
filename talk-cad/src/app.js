@@ -1,7 +1,7 @@
 // Runs the session: what is heard and seen goes to Claude, what comes back
 // changes the part, and every change is rebuilt and shown at once.
 import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
-import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, formatSize, jointsNamed, lineReader, onlyFiller, plainWords, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
+import { MM, answersYesNo, applyLine, changedNames, clone, emptyPart, fileName, formatSize, jointsNamed, lineReader, onlyFiller, plainWords, quickEdit, readSizes, stillWanted, toBase, workingJoints } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
@@ -1020,6 +1020,7 @@ const rec = recorder && createRecordPanel({
     store.set(`${STORE}-record-only`, !on);
     trace('build live', { on }, why);
     if (!on) unblock();
+    $('idle-note').textContent = '';
     layOut();
   },
   async onDevice(id) {
@@ -1260,15 +1261,13 @@ function save() {
 }
 globalThis.claude?.hot?.snapshot?.(snapshot);
 
-const slug = () => s.part.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
-
 async function saveFile(format) {
   const note = $('save-result');
   note.hidden = false;
   note.textContent = 'Preparing the file';
   try {
     const data = format === 'json' ? new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }) : await engine.export(s.part, format);
-    const filename = `${slug()}.${format}`;
+    const filename = fileName(s.part, format);
     if (globalThis.claude?.use) {
       const downloads = await globalThis.claude.use('downloads');
       if (!downloads) throw new Error('files cannot be saved from this view');
@@ -1283,22 +1282,35 @@ async function saveFile(format) {
     note.textContent = e.code === 'declined' ? 'Not saved.' : `Could not save: ${e.message || e.code}.`;
   }
 }
+function openProject(data) {
+  if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
+  leaveExample();
+  newPart();
+  s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
+  setAsk(s.ask.text, s.ask.params);
+  rebuild();
+  draw();
+  save();
+}
 async function openFile(file) {
   try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.part?.features) || !data.part.params) throw new Error();
-    leaveExample();
-    newPart();
-    s = { ...fresh(), ...data, part: { ...emptyPart(), ...data.part }, example: false, filed: false };
-    setAsk(s.ask.text, s.ask.params);
-    rebuild();
-    draw();
-    save();
+    openProject(JSON.parse(await file.text()));
     $('save').open = false;
   } catch {
     $('save-result').hidden = false;
     $('save-result').textContent = 'That file is not a Talk CAD project.';
   }
+}
+async function openRecording(id) {
+  try {
+    openProject(await fetch(`/rec/${encodeURIComponent(id)}/file/project.json`).then((r) => r.json()));
+    if (!building) $('idle-note').textContent = `${s.part.name} is open. Untick “Only record, do not build” to see it.`;
+  } catch {
+    $('idle-note').textContent = 'No model was found for that recording.';
+  }
+  const url = new URL(location.href);
+  url.searchParams.delete('open');
+  history.replaceState(null, '', url); // or a reload would load it again, over any changes
 }
 
 // ---------- wiring ----------
@@ -1387,4 +1399,5 @@ else {
 }
 setMode('idle');
 if (justAsked() && !store.get(`${STORE}-camera-ok`)) $('idle-note').textContent = 'Press Start again. The page reloads once after you allow the camera or mic.';
-
+const wanted = new URLSearchParams(location.search).get('open');
+if (wanted) await openRecording(wanted);

@@ -1,5 +1,7 @@
 // Plays a recording back: camera and screen in step, every event on a timeline,
 // and for any event, what caused it and what it caused.
+import { fileName } from './model.js';
+
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id') ?? (await fetch('/rec/list').then((r) => r.json()))[0]?.id;
 const file = (name) => `/rec/${id}/file/${name}`;
@@ -56,6 +58,17 @@ function entitle() {
 }
 entitle();
 $('facts').textContent = `Camera ${summary.camera.size?.join(' × ') ?? ''} at ${summary.camera.fps} frames a second · ${summary.per_second.stills ?? 0} stills a second · ${summary.events.view ?? 0} sides kept · ${summary.events.request ?? 0} requests${session.finished ? '' : ' · cut off early'}`;
+
+// A recording that ended without a shape has a project.json too, with no steps in it.
+const project = summary.files['project.json'] && await fetch(file('project.json')).then((r) => r.json()).catch(() => null);
+$('open-model').href = `./?open=${id}`;
+$('open-model').hidden = !project?.part?.features?.length;
+for (const format of ['step', 'stl']) {
+  const a = $(`save-${format}`);
+  a.href = file(`model.${format}`);
+  a.download = fileName(project?.part, format);
+  a.hidden = !summary.files[`model.${format}`];
+}
 
 // ---------- the notes ----------
 

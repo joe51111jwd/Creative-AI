@@ -41,6 +41,33 @@ test('a sentence that changed nothing is counted apart', () => {
   assert.equal(delays([EVENTS[2]]).change, null);
 });
 
+// One sentence, and what followed from it.
+const group = (text, ...after) => delays([{ id: 1, t: 0, type: 'heard', text }, ...after.map((e, i) => ({ id: i + 2, t: i + 1, ...e }))]).sentences[0].nothing;
+const answered = (...results) => [{ type: 'request', task: 'words', cause: 1, causes: [1] }, ...results.map((result) => ({ type: 'line', result, cause: 2 })), { type: 'reply', cause: 2, ms: 1, text: '{}' }];
+
+test('remarks, pointing, commands and what was answered in words ask for no change', () => {
+  for (const text of ['Um', 'Okay so', "Oh, that's a lot better"]) assert.equal(group(text), 'remark', text);
+  for (const text of ['Like this', 'So you can see those', "I'm trying to show you here", 'Going back to this view', 'Okay, look at that right there']) assert.equal(group(text), 'pointing', text);
+  assert.equal(group('undo that', { type: 'command', cause: 1 }, { type: 'build', cause: 2, ms: 1 }), 'command');
+  assert.equal(group('The the circles on the', ...answered('say', 'ask')), 'answered in words');
+});
+
+test('in doubt a sentence asks for a change', () => {
+  for (const text of ['Make it like this', 'This hole here', '5 mm like that', 'Not like this', 'Back to that', "That's the side profile", 'One more here', 'It opens like this']) assert.equal(group(text), null, text);
+  for (const text of ['Make it rounder', 'The lid is 5 mm', 'The wall is too thin']) assert.equal(group(text, ...answered('say', 'ask')), null, text);
+  for (const results of [['say', 'note'], ['say', 'error'], ['say', 'param'], []]) assert.equal(group('The circles', ...answered(...results)), null, results.join());
+  assert.equal(group('The circles', ...answered('say').slice(0, 2)), null, 'no whole answer');
+  assert.equal(group('The circles', ...answered('say'), { type: 'request', task: 'words', cause: 1 }), null, 'asked about once more');
+  assert.equal(group('hide the lid and make it red', { type: 'command', cause: 1 }, { type: 'request', task: 'words', cause: 1 }), null);
+  const shared = delays([{ id: 1, t: 0, type: 'heard', text: 'The circles' }, { id: 3, t: 0, type: 'heard', text: 'on the staple part' }, { id: 2, t: 1, type: 'request', task: 'words', cause: 1, causes: [1, 3] }, { id: 4, t: 2, type: 'line', result: 'say', cause: 2 }, { id: 5, t: 3, type: 'reply', cause: 2, ms: 1 }]);
+  assert.equal(shared.askingNothing, 0);
+});
+
+test('"okay" after a yes or no question may ask for a change', () => {
+  const after = (text) => delays([{ id: 1, t: 0, type: 'shown', where: 'ask', text }, { id: 2, t: 1, type: 'heard', text: 'Okay' }]).askingNothing;
+  assert.deepEqual([after('Should the lid be round?'), after('Turn it slowly.')], [0, 1]);
+});
+
 test('two recordings stand side by side, a cut-off last line is left out, and nothing is written', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'talk-cad-delay-'));
   t.after(() => rmSync(root, { recursive: true }));
@@ -54,13 +81,24 @@ test('two recordings stand side by side, a cut-off last line is left out, and no
   const dirs = [make('one', EVENTS), make('two', EVENTS.slice(0, 7), '{"id":12,"t":9500,"type":"heard","te')];
   const before = readdirSync(root, { recursive: true });
   const rows = execFileSync(process.execPath, [SCRIPT, ...dirs], { encoding: 'utf8' }).trimEnd().split('\n').map((l) => l.trim().split(/ {3,}/));
-  assert.deepEqual(rows.slice(0, 5), [
+  assert.deepEqual(rows.slice(0, 8), [
     ['middle / worst', 'one', 'two'],
     ['first model', '5.0 s', '5.0 s'],
     ['sentence to change', '3.5 / 4.0 s', '3.5 / 4.0 s'],
     ['sentences that changed nothing', '1 of 3', '1 of 3'],
+    ['asks for a change: to change', '3.5 / 4.0 s', '3.5 / 4.0 s'],
+    ['asks for a change: changed nothing', '0 of 2', '0 of 2'],
+    ['asks for no change', '1 of 3', '1 of 3'],
     ['rebuild', '10 / 40 ms', '6 / 10 ms'],
   ]);
   assert.deepEqual(rows.find((r) => r[0] === 'letters of the prompt'), ['letters of the prompt', '50 / 50', '-']);
+  const listed = execFileSync(process.execPath, [SCRIPT, '--list', dirs[0]], { encoding: 'utf8' }).split('\n\n')[1].trimEnd().split('\n').map((l) => l.trim().split(/ {3,}/));
+  assert.deepEqual(listed, [
+    ['one'],
+    ['asks for', 'seconds', 'changed by', 'sentence'],
+    ['change', '4.0', 'words', 'It is a box'],
+    ['change', '3.0', 'words', 'with a lid'],
+    ['none: remark', '-', '-', 'Okay'],
+  ]);
   assert.deepEqual(readdirSync(root, { recursive: true }), before);
 });

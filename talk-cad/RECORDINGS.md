@@ -67,7 +67,14 @@ Each has `id`, `t`, `type` and usually `cause`, the `id` of what led to it. Foll
 
 `node scripts/summary.mjs recordings/<id>` writes the summary again.
 
-`node scripts/delay.mjs recordings/<id> [recordings/<another>]` prints how long a sentence took to change the model, in the middle and at worst, how many changed nothing, and how much of the time went to each kind of request and to the rebuild; two recordings stand side by side.
+`node scripts/delay.mjs recordings/<id> [recordings/<another>] [--list]` prints how long a sentence took to change the model, in the middle and at worst, how many changed nothing, and how much of the time went to each kind of request and to the rebuild; two recordings stand side by side. The first rows are over all sentences. The rows "asks for a change" leave out those that ask for none, so judge the goal for the delay on these. A sentence asks for none when it is
+
+- only a remark ("okay", "um"), unless it may answer a yes or no question of Claude
+- only pointing or announcing to show something, without a thing, a side, a size or an action ("like this")
+- a command that the app handled itself
+- answered alone and in words only, unless it has a size or a word for a change in it
+
+When in doubt it counts as asking for a change. `--list` also prints each sentence with its group and why, its seconds, and what made its first change: the task of the request, or `edit` or `command` when the app did it on the spot.
 
 `node scripts/play-again.mjs recordings/<id> [--until 30] [--out .eval/play-again]` plays a recording into the app as a session: its film as the camera, its sound as the microphone, and the words when they were said or typed. The new recording is made in the out folder, to set beside the old one with `delay.mjs`. It takes as long as the session did and makes as many real Claude calls, so play one once for each change that matters. It needs `ffmpeg`. The copies of the film are deleted at the end; the new recording shows the same face, so it is as private as the old one.
 

@@ -111,6 +111,8 @@ function bestPictures(names, views) {
   return chosen;
 }
 
+const namesOf = (piece) => new Set([piece.group, piece.name, ...piece.steps].filter(Boolean).map(plain));
+
 // Each piece as { id, name, group, steps, sizes, shared, pictures }: the ids of its steps, the names of
 // the sizes they use, those of them other pieces use too, and its pictures with the best one first.
 export function piecesOf(part, views = []) {
@@ -128,6 +130,46 @@ export function piecesOf(part, views = []) {
   return pieces.map((p) => ({
     ...p,
     shared: p.sizes.filter((name) => pieces.some((o) => o !== p && o.sizes.includes(name))),
-    pictures: bestPictures(new Set([p.group, p.name, ...p.steps].filter(Boolean).map(plain)), views),
+    pictures: bestPictures(namesOf(p), views),
   }));
+}
+
+// ---------- which piece a sentence is about ----------
+
+// Words that don't tell one piece from another. Sides have reminders of their own, see sides.js.
+const single = (word) => word.replace(/(?<=[a-z]{2}[^s])s$/, '');
+const SAYS_NOTHING = new Set(('part body side piece thing model shape object main whole hole edge corner detail ' +
+  'front back rear left right top bottom upper lower inside outside inner outer middle center centre ' +
+  'the and for with from this that these those one two three new other').split(' ').map(single));
+const singles = (text) => wordsOf(text).map(single);
+
+// The names a sentence uses for pieces, in the order they come: of steps, of groups, and of what was seen in
+// the pictures. A name said in full keeps out those said in part, and shorter ones within it: "the spring" is not
+// the "pusher spring", nor the other way round.
+export function piecesNamed(sentence, part, views = []) {
+  const said = singles(sentence);
+  const names = [...part.features.flatMap((f) => [f.id, f.label]), ...part.features.map((f) => f.group), ...views.flatMap((v) => v.seen?.pieces ?? [])];
+  const found = [...new Set(names.map(plain))].map((name) => {
+    const words = singles(name);
+    const at = words.filter((w) => !SAYS_NOTHING.has(w) && said.includes(w)).map((w) => said.indexOf(w));
+    return { name, words, at: Math.min(...at), unsaid: words.filter((w) => !said.includes(w)).length };
+  }).filter((n) => n.at < Infinity);
+  const least = Math.min(...found.map((n) => n.unsaid));
+  const full = found.filter((n) => n.unsaid === least);
+  const within = (n) => full.some((o) => o.words.length > n.words.length && n.words.every((w) => o.words.includes(w)));
+  return full.filter((n) => !within(n)).sort((a, b) => a.at - b.at).map((n) => n.name);
+}
+
+// The best picture for one of those names as { name, shot, box }, or null when none is known to show it.
+// A step that no picture names, such as a pin, is looked for on the piece it belongs to.
+export function pictureNamed(name, part, views) {
+  const step = part.features.find((f) => [f.id, f.label].some((n) => plain(n) === name)) ?? part.features.find((f) => plain(f.group) === name);
+  const piece = step && piecesOf(part, views).find((p) => p.steps.includes(step.id));
+  const names = new Set([name, step?.id, step?.label].filter(Boolean).map(plain));
+  const best = (own, pictures) => pictures.find((v) => v.seen?.pieces.some((n) => own.has(plain(n))));
+  const boxIn = (shot, own) => Object.entries(shot.seen.boxes ?? {}).find(([n]) => own.has(plain(n)))?.[1];
+  const shot = best(names, bestPictures(names, views));
+  if (shot) return { name, shot, box: boxIn(shot, names) };
+  const other = piece && best(namesOf(piece), piece.pictures);
+  return other ? { name: plain(piece.name), shot: other, box: boxIn(other, new Set([piece.id, piece.name].map(plain))) } : null;
 }

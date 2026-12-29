@@ -1,4 +1,4 @@
-// A side they named while showing it, or that Claude saw in a picture: that picture goes along when they talk about it again.
+// A side they named while showing it, or a side or piece that Claude saw in a picture: that picture goes along when they talk about it again.
 import assert from 'node:assert/strict';
 import { bench, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
 
@@ -111,5 +111,29 @@ test('undo to an empty part forgets it', async () => {
   await speak('undo');
   await until(() => !document.querySelectorAll('#steps li').length);
   assert.ok(!(await sentWith('the back should be thinner')).prompt.includes(earlier('The back')));
+});
+
+test('a piece they name goes along as a close cut of the picture that shows it', async () => {
+  await bench.page.click('#new');
+  await turnTo(1);
+  await wait(600); // until that side is kept
+  const channel = { feature: { ...block[1].feature, id: 'channel' } };
+  bench.answers = [[{ say: 'A channel.' }, channel, { seen: [{ picture: 1, side: 'inside', open: true, pieces: ['channel'], sure: true, boxes: { channel: [0.2, 0.2, 0.4, 0.3] } }] }]];
+  await sentWith('It is a folded sheet');
+  const label = earlier('The channel');
+  assert.ok(!(await sentWith('the channel is shiny')).prompt.includes(label), 'the camera still shows it');
+  await turnTo(2);
+  const { prompt, pictures } = await sentWith('the metal channel has two holes');
+  const at = Number(new RegExp(`(\\d+)\\. ${label}`).exec(prompt)?.[1]);
+  assert.ok(at > 1, 'after the picture of now');
+  const size = await bench.page.evaluate(async (data) => {
+    const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${data}` });
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }, pictures[at - 1]);
+  assert.deepEqual(size, [666, 374], 'its box in 1280 x 960, with some room around it');
+  const other = await sentWith('this part is made of steel');
+  assert.ok(!other.prompt.includes('as they showed it earlier'));
+  assert.equal(other.images, pictures.length - 1);
   assert.deepEqual(bench.errors, []);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLine, emptyPart } from '../src/model.js';
-import { piecesOf } from '../src/pieces.js';
+import { pictureNamed, piecesNamed, piecesOf } from '../src/pieces.js';
 import { EXAMPLE } from '../src/example.js';
 
 const rect = (w, h) => ({ kind: 'rect', w, h });
@@ -122,4 +122,40 @@ test('a piece no picture names gets the newest of different sides', () => {
   assert.deepEqual(lid([left, front, back, newer]), [newer, back, left]);
   assert.deepEqual(lid([shot('top', []), left, front, back, newer, unknown]), [unknown, newer, back, left]);
   assert.deepEqual(lid([]), []);
+});
+
+test('a sentence names pieces by step, label, group or what was seen', () => {
+  const part = build({}, [
+    { id: 'body', type: 'extrude', depth: 5, shape: rect(90, 30) },
+    { id: 'channel', type: 'extrude', depth: 5, shape: rect(80, 20) },
+    { id: 'bolt_holes', type: 'hole', d: 3 },
+    { id: 'plate', label: 'Metal cover', group: 'side_latch', type: 'extrude', depth: 1, shape: rect(80, 20) },
+  ]);
+  const views = [shot('inside', ['rubber-foot', 'channel'])];
+  for (const [sentence, names] of [
+    ['The metal channel has two holes.', ['channel']],
+    ["the channel's too long", ['channel']],
+    ['the metal piece is thinner', ['metal cover']],
+    ['The latch is on this side', ['side latch']],
+    ['the rubber foot sits under the channel', ['rubber foot', 'channel']],
+    ['this part', []],
+    ['the body has a hole on the left side', []],
+    ['channeling', []],
+    ['', []],
+  ]) assert.deepEqual(piecesNamed(sentence, part, views), names, sentence);
+  assert.deepEqual(piecesNamed('the spring is shorter', stapler), ['spring']);
+  assert.deepEqual(piecesNamed('the pusher spring is shorter', stapler), ['pusher spring']);
+  assert.deepEqual(piecesNamed('the channel', emptyPart()), []);
+});
+
+test('a named piece gets its best picture and its box there', () => {
+  const boxed = (view, boxes) => (Object.assign(view.seen, { boxes }), view);
+  const base = boxed(shot('bottom', ['base']), { base: [0, 0, 0.5, 0.5] });
+  const inside = boxed(shot('inside', ['top', 'Pusher_Spring']), { top: [0, 0, 1, 1], Pusher_Spring: [0.1, 0.1, 0.2, 0.2] });
+  const unsure = shot('front', ['base', 'clip'], false);
+  const views = [base, inside, unsure];
+  assert.deepEqual(pictureNamed('pusher spring', stapler, views), { name: 'pusher spring', shot: inside, box: [0.1, 0.1, 0.2, 0.2] });
+  assert.deepEqual(pictureNamed('anvil', stapler, views), { name: 'base', shot: base, box: [0, 0, 0.5, 0.5] }, 'on the piece it belongs to');
+  assert.deepEqual(pictureNamed('clip', stapler, views), { name: 'clip', shot: unsure, box: undefined }, 'seen, but not modelled yet');
+  assert.equal(pictureNamed('spring', stapler, views), null, 'no picture is known to show it');
 });

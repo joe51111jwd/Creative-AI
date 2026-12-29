@@ -4,7 +4,7 @@ import { buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { MM, answersYesNo, applyLine, asksForName, changedNames, clone, emptyPart, faults, fileName, formatSize, gotWorse, jointsNamed, jointsOpened, lineReader, longestSide, onlyFiller, paramsUsed, plainWords, quickEdit, scaleGuesses, stillWanted, toBase, typedSize, workingJoints, withoutStart } from './model.js';
 import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createAwake } from './awake.js';
-import { createCamera } from './camera.js';
+import { createCamera, cutPiece } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
 import { createPanel, guesses, stepName, stepsUsing } from './panel.js';
@@ -13,6 +13,7 @@ import { createVoice } from './voice.js';
 import { EXAMPLE } from './example.js';
 import { connectRecorder } from './recorder.js';
 import { createRecordPanel } from './record-panel.js';
+import { pictureNamed, piecesNamed } from './pieces.js';
 import { FACES, SIDE_NAMES, sideShown, sidesMentioned } from './sides.js';
 import { keepFile, recording, trace } from './trace.js';
 
@@ -35,7 +36,7 @@ const GLIMPSE = 300; // longest that words without a camera wait for the model's
 const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
 const SIDE_PICTURES = 3; // kept of each side, of those they named and of those Claude did, as the newest may turn out not to show the part
-const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
+const REMINDERS = 2; // most pictures of sides and pieces shown earlier that go with one request
 const TOO_DARK = 'It is hard to see. Say "light on" to light it with the screen.';
 const STRIP = 6; // newest kept pictures shown under the camera
 const MOST_PICTURES = 6; // in one request; more would only make the answer slower
@@ -689,6 +690,18 @@ async function pictures(task, said) {
     const known = shown.get(side)?.filter((o) => camera.shows(o.shot)) ?? [];
     const best = known.findLast((o) => o.said) ?? known.at(-1);
     if (add(best?.shot, `${SIDE_NAMES[side]}, as they showed it earlier.`, best?.said && side)) reminders++;
+  }
+  if (task === 'words' && reminders < REMINDERS && out.length < room) {
+    for (const name of new Set(said.flatMap((t) => piecesNamed(t.text, s.part, camera.views)))) {
+      const found = pictureNamed(name, s.part, camera.views);
+      if (!found || out.some((o) => o.shot && shows(o.shot, found.shot))) continue;
+      const text = `The ${found.name}, as they showed it earlier.`;
+      const near = await cutPiece(found.shot, found.box).catch(() => null);
+      // Like every cut it goes without its shot: boxes in the answer would be those of the cut.
+      if (near) out.push({ blob: near, text });
+      else add(found.shot, text);
+      break;
+    }
   }
   if (enough) return out;
   const quick = task === 'rough' || task === 'words';

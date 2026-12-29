@@ -212,7 +212,7 @@ export function talkToKeep(talk) {
   return talk.slice(Math.max(0, (theirs.at(-SENTENCES) ?? 0) - 1));
 }
 
-export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
+export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], report = null, rebuilding = false, task = 'talk', lastAsk = '', asks = [], units = 'mm' }) {
   const old = earlierText(talk);
   const fresh = talk.filter((t) => t.fresh);
   return [
@@ -225,7 +225,7 @@ export function buildPrompt({ part, talk = [], unfinished = [], pictures = [], r
     solidText(part, task),
     jointsList(part),
     `Your notes:\n${part.notes.length ? part.notes.map((n) => `- ${n}`).join('\n') : 'none yet'}`,
-    `Kernel report: ${reportText(report)}`,
+    `Kernel report${rebuilding ? ' (from before the latest changes, which are still being built)' : ''}: ${reportText(report)}`,
     '---- THE CONVERSATION ----',
     old || 'This is the start.',
     asksText(asks, lastAsk),

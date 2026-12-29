@@ -5,7 +5,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { bench, dimsAre, idle, openPage, speak, steadyCamera, steps, test, text, until, wait } from './page.js';
 
-openPage(steadyCamera);
+openPage(`(${steadyCamera})();
+  // A CAD engine that takes window.slow ms longer over everything.
+  window.Worker = class extends Worker {
+    postMessage(...given) { setTimeout(() => super.postMessage(...given), window.slow ?? 0); }
+  };`);
 const HOME = process.env.TALK_CAD_RECORDINGS;
 const events = () => readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const block = (w) => [{ say: 'A rough block.' }, { param: 'w', value: w, source: 'guess' }, { feature: { id: 'body', type: 'extrude', depth: 10, shape: { kind: 'rect', w: 'w', h: 20 } } }];
@@ -167,6 +171,72 @@ test('a size set on the spot is asked for when the pictures land without it', as
   assert.equal(sentAsNew('Make the lip 6 mm.'), 1);
   assert.equal(sentAsNew('There is a raised bit on top.'), 2);
   await dimsAre('77 mm', '20 mm', '16 mm');
+});
+
+// A block, and an answer that is all in while the CAD engine takes 4 s over each rebuild of it.
+async function slowRebuild(...after) {
+  await idle();
+  await speak('new part');
+  bench.answers = [block(77)];
+  bench.looks = [];
+  const seen = looks();
+  await speak('It is a small flat block.');
+  for (let i = 0; i < 200 && looks() === seen; i++) await wait(20);
+  assert.equal(looks(), seen + 1, 'the sketch is being filled in');
+  await idle();
+  await dimsAre('77 mm', '20 mm', '10 mm');
+  await bench.page.evaluate(() => (window.slow = 4000));
+  bench.answers = [[{ say: 'Wider, with a peg.' }, { param: 'w', value: 90, source: 'said' }, peg(0), { ask: 'How tall is the peg?' }], ...after];
+  const replied = () => events().some((e) => e.type === 'reply' && /How tall is the peg/.test(e.text) && !old.has(e.id));
+  const old = new Set(events().map((e) => e.id));
+  await speak('Stretch it to my thumb, and there is a peg.');
+  for (let i = 0; i < 100 && !replied(); i++) await wait(20);
+  assert.ok(replied());
+}
+const peg = (depth) => ({ feature: { id: 'peg', type: 'extrude', at: [0, 0, 10], depth, shape: { kind: 'rect', w: 5, h: 5 } } });
+const mended = [{ say: 'Mended the peg.' }, peg(3)];
+const repairs = (from) => events().slice(from).filter((e) => e.type === 'request' && e.task === 'repair');
+
+test('words said during a long rebuild go ahead of it, and nothing of the answer is lost', async () => {
+  const from = events().length;
+  const earlier = bench.asked.length;
+  await slowRebuild([{ say: 'A hole at the end.' }, { ...hole, feature: { ...hole.feature, at: [30, 0, 10] } }], mended);
+  const spoken = await speak('It has a hole at that end.');
+  const sent = () => bench.asked.slice(earlier).find((a) => a.prompt.split('NEW words:\n')[1]?.includes('It has a hole at that end.'));
+  for (let i = 0; i < 100 && !sent(); i++) await wait(20);
+  assert.ok(sent()?.at - spoken < 1000, `${sent()?.at - spoken} ms`);
+  assert.ok(/still being built/.test(sent().prompt), 'the kernel report is marked as older');
+  await bench.page.evaluate(() => (window.slow = 0));
+  await caption('Mended the peg.');
+  await idle();
+  await dimsAre('90 mm', '20 mm', '13 mm');
+  assert.equal(await steps(), 3);
+  assert.equal(await text('#ask-text'), 'How tall is the peg?');
+  await wait(1500);
+  assert.equal(sentAsNew('Stretch it to my thumb, and there is a peg.'), 1);
+  assert.equal(sentAsNew('It has a hole at that end.'), 1);
+  assert.equal(repairs(from).length, 1);
+  const all = events().slice(from);
+  const [first, second] = all.filter((e) => e.type === 'request' && e.task === 'words');
+  assert.ok(all.some((e) => e.type === 'overtaken' && e.task === 'rebuild' && e.cause === first.id));
+  const kept = all.filter((e) => e.type === 'model' && e.cause === first.id);
+  assert.equal(kept.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(HOME, readdirSync(HOME).sort().at(-1), kept[0].part), 'utf8')).features.map((f) => f.id), ['body', 'peg']);
+  assert.ok(second.t < all.find((e) => e.type === 'build' && e.cause && e.part.features.some((f) => f.id === 'peg')).t, 'sent before the rebuild was done');
+});
+
+test('a size set on the spot during a long rebuild leaves the repair and the question', async () => {
+  const from = events().length;
+  await slowRebuild(mended);
+  await speak('Make the w 85 mm.');
+  await caption('w is 85 mm.');
+  await bench.page.evaluate(() => (window.slow = 0));
+  await caption('Mended the peg.');
+  await idle();
+  await dimsAre('85 mm', '20 mm', '13 mm');
+  await wait(1500); // for the recording to be written
+  assert.equal(repairs(from).length, 1);
+  assert.equal(await text('#ask-text'), 'How tall is the peg?');
 });
 
 test('it was recorded too, with what led to what', async () => {

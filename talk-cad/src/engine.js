@@ -14,6 +14,7 @@ const join = (old, job) => ({
   causes: [...old.causes, ...job.causes],
   still: old.still && job.still,
   theirs: old.theirs === false ? false : job.theirs ?? old.theirs,
+  done: [...old.done, ...job.done],
 });
 
 // A step together with the sizes it uses.
@@ -93,6 +94,7 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
   let builder;
   let next = null;
   let running = null;
+  let current = null;
 
   const start = () => (builder = startWorker(onStatus, start));
 
@@ -129,8 +131,9 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
   async function run() {
     let again = false;
     while (next) {
-      const job = next;
+      const job = (current = next);
       next = null;
+      let retried = false;
       try {
         const began = performance.now();
         const { part, problems } = without(job.part);
@@ -147,11 +150,14 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
         if (e.restarted && (bad || !again)) {
           again = !bad;
           next = next ? join(job, next) : job;
+          retried = true;
         } else {
           again = false;
           onStatus({ type: 'broken', text: e.message });
         }
       }
+      current = null;
+      if (!retried) job.done.forEach((ok) => ok());
     }
     running = null;
   }
@@ -163,11 +169,18 @@ export function createEngine({ onBuilt, onStatus, limit = 30000, exportLimit = 1
     // nothing changed and false for any other change, which a merged build then counts as.
     // Resolves once nothing is left to build.
     build(part, ghosts = [], cause = null, still = false, theirs = false) {
-      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs };
+      const job = { part: clone(part), ghosts: [...new Set(ghosts)], causes: cause ? [cause] : [], still, theirs, done: [] };
       next = next ? join(next, job) : job;
       return (running ??= run());
     },
     settled: () => running ?? Promise.resolve(),
+    busy: () => Boolean(running),
+    // Resolves once what was asked for so far is built, whatever is asked for after that.
+    caughtUp: () => new Promise((ok) => {
+      const job = next ?? current;
+      if (job) job.done.push(ok);
+      else ok();
+    }),
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
   };
 }

@@ -27,6 +27,7 @@ const SETTLE = 800; // from keeping a new side to studying it
 const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
 const JOIN = 5000; // how soon the next phrase must be heard to finish the one before
+const GLIMPSE = 300; // longest that words without a camera wait for the model's own picture
 const RETRY = 200; // how soon to try again when something is in the way
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
@@ -76,6 +77,7 @@ let waitingSince = 0;
 let failedTask = null;
 let aside = null; // a look at the pictures that words have overtaken, still being thought through
 let owed = null; // while the part is only roughed out: what was there before
+let unmended = { touched: [], errors: [] }; // steps and errors of answers that words overtook before they could be repaired
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
@@ -387,7 +389,8 @@ function heard(text, { picture = null, via = 'voice', cause = why } = {}) {
   const line = turn && !canOvertake() ? null : quickEdit(text, s.part, bareUnit(), s.ask.params);
   if (line) {
     const dropped = turn?.repairing;
-    if (turn) overtake();
+    if (turn?.settling) turn.showAsk(); // no request follows, so it stays, to mend its own steps
+    else if (turn) overtake();
     why = trace('edit', { line }, why);
     const scaled = setSize(line.param, () => applyLine(s.part, line));
     s.talk.push({ who: 'person', text, event: why, size: line.param });
@@ -493,8 +496,9 @@ async function pictures(task, said) {
     if (add(await shown.get(side), `${SIDE_NAMES[side]}, as they showed it earlier.`)) reminders++;
   }
   if (enough) return out;
-  await engine.settled();
-  const model = s.part.features.length ? await viewer.sheet() : null;
+  const quick = task === 'rough' || task === 'words';
+  await (quick ? Promise.race([engine.settled(), wait(GLIMPSE)]) : engine.settled());
+  const model = s.part.features.length && !engine.busy() ? await viewer.sheet() : null;
   // Whole photos come before any closer cut; those that do not fit go in the next look.
   for (const v of photos) if (out.length < Math.max(1, room - (model ? 1 : 0))) add(v, 'A new side of the part, not studied yet.');
   if (model) out.push({ blob: model, text: 'MODEL: the current CAD model from six sides. Not a photo.' });
@@ -526,7 +530,7 @@ async function pictures(task, said) {
 // written down exactly as it would have been sent, and goes nowhere.
 async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], seen = report, part = s.part, talk = s.talk, unfinished = [] }) {
   mine.pics = pics; // by number, for the answer to point at
-  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, task, lastAsk, asks: s.asks, units: bareUnit() };
+  const input = { part, talk, unfinished, pictures: pics.map((p) => p.text), report: seen, rebuilding: engine.busy(), task, lastAsk, asks: s.asks, units: bareUnit() };
   const prompt = buildPrompt(input);
   if (recording()) {
     const n = String(++requests).padStart(3, '0');
@@ -631,28 +635,30 @@ async function ask(task, unprompted = false) {
     }
     if (task === 'rough') auto.begun = true;
     if (!mine.stopped && task !== 'words') owed = task === 'rough' && s.part.features.length ? mine.before : null;
-    await engine.settled();
-    if (mine !== turn) return;
-    const showAsk = () => {
-      why = mine.event ?? why;
+    let asked = null;
+    mine.showAsk = () => {
+      // Not shown twice: they may have answered it since.
+      if (asked && asked.ask === mine.ask && (mine.ask || asked.before === mine.before)) return;
+      asked = { ask: mine.ask, before: mine.before };
       if (!building || mine.stopped) return;
+      const was = why;
+      why = mine.event ?? why;
       if (mine.ask) setAsk(mine.ask.text, mine.ask.params, true);
       // Words, or a look that found nothing to say, leave the last question standing.
       else if (task !== 'words' && (mine.before || !unprompted)) setAsk(task === 'rough' && camera.live ? 'Turn it slowly, so every side shows.' : '');
+      why = was;
     };
-    showAsk(); // before the repair, which words may cut short
-    const { ask: asked, before } = mine;
+    mine.settling = true;
+    if (s.talk.some((t) => t.fresh)) schedule(); // said during the answer, and waiting since
+    await engine.settled();
+    mine.settling = false;
+    if (mine !== turn) return;
+    mine.showAsk(); // before the repair, which words may cut short
     if (task !== 'rough') await repair(mine);
     if (mine !== turn) return;
-    // Not shown twice: they may have answered it during the repair.
-    if (mine.ask !== asked || (!asked && mine.before !== before)) showAsk();
+    mine.showAsk();
     why = mine.event ?? why;
-    if (building && recording() && mine.number && s.part.features.length) {
-      const name = `models/${mine.number}`;
-      const data = new Blob([JSON.stringify(s.part, null, 2)]);
-      // Not waited for: recording never holds the session up.
-      viewer.sheet().then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
-    }
+    keepModel(mine, s.part);
   }
   turn = null;
   busy(false);
@@ -662,6 +668,15 @@ async function ask(task, unprompted = false) {
   if (more) schedule();
   if (!more || owed) sawSomething();
   freeAside();
+}
+
+// Puts the model as this request left it in the recording.
+function keepModel(mine, part) {
+  if (!building || !recording() || !mine.number || !part.features.length) return;
+  const name = `models/${mine.number}`;
+  const data = new Blob([JSON.stringify(part, null, 2)]);
+  // Not waited for: recording never holds the session up.
+  viewer.sheet().then((picture) => trace('model', { file: keepFile(`${name}.jpg`, picture), part: keepFile(`${name}.json`, data) }, mine.event)).catch(() => {});
 }
 
 // Signed out, or not installed: every request would fail, so what they say waits.
@@ -693,12 +708,14 @@ function tryAgain() {
 // each sentence started that over. So words overtake it: it is thought through
 // on the side. Once it is changing the part, it is let finish.
 // A repair that has changed nothing yet is dropped: the next request is told
-// about the refused step anyway.
-const canOvertake = () => turn.repairing || (turn.unprompted && !turn.before && !turn.notes);
+// about the refused step anyway. An answer that is all in, with only the rebuild
+// still running, is done: what is left of it is handed on.
+const canOvertake = () => turn.settling || turn.repairing || (turn.unprompted && !turn.before && !turn.notes);
 function overtake() {
   if (!canOvertake()) return false;
-  trace('overtaken', { task: turn.repairing ? 'repair' : turn.task }, turn.event);
-  if (turn.repairing) turn.stop.abort();
+  trace('overtaken', { task: turn.settling ? 'rebuild' : turn.repairing ? 'repair' : turn.task }, turn.event);
+  if (turn.settling) handOn(turn);
+  else if (turn.repairing) turn.stop.abort();
   else if (turn.task === 'rough') {
     turn.stop.abort(); // the words get a rough shape of their own
     auto.count--;
@@ -707,6 +724,17 @@ function overtake() {
   turn = null;
   busy(false);
   return true;
+}
+
+function handOn(mine) {
+  mine.showAsk(); // it stands unless the next answer brings another
+  if (mine.task !== 'rough') { // a sketch is not mended, but filled in
+    unmended.touched.push(...mine.touched);
+    unmended.errors.push(...mine.errors);
+  }
+  const part = clone(s.part);
+  engine.caughtUp().then(() => keepModel(mine, part));
+  save();
 }
 
 const replaces = (mine) => mine.task === 'fill' || Boolean(owed); // owed: the words have made a rough sketch since
@@ -778,6 +806,9 @@ function dropAside() {
 // One go at fixing steps the CAD kernel refused. No loops: what is still wrong
 // afterwards shows in the steps list.
 async function repair(mine) {
+  unmended.touched.forEach((id) => mine.touched.add(id));
+  mine.errors.unshift(...unmended.errors);
+  unmended = { touched: [], errors: [] };
   const bad = report?.problems?.filter((p) => p.id === null || mine.touched.has(p.id)) ?? [];
   if (!mine.errors.length && !(mine.touched.size && bad.length)) return;
   const problems = [...bad, ...mine.errors.map((text) => ({ id: null, level: 'error', text }))];
@@ -844,6 +875,7 @@ function take(line, mine) {
 
 function stopTurn() {
   loose = [];
+  unmended = { touched: [], errors: [] };
   clearTimeout(timer);
   clearTimeout(tryTimer);
   clearTimeout(auto.timer);

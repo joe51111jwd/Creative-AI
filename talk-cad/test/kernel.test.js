@@ -292,6 +292,29 @@ test('changing one size rebuilds correctly from the cache', () => {
   assert.equal(out.ghosts.base.length, 1);
 });
 
+test('a row of cuts can be built and highlighted at once', () => {
+  const out = kernel.build(part([
+    block(100, 20, 5),
+    { id: 'ridges', type: 'extrude', op: 'cut', at: [0, 0, 4], depth: 2, shape: { kind: 'rect', w: 2, h: 30 }, repeat: { linear: { count: 19, step: [5, 0, 0], centered: true } } },
+  ]), { ghosts: ['ridges'] });
+  clean(out);
+  near(out.volume, 10000 - 19 * 2 * 20);
+  assert.equal(out.ghosts.ridges.length, 19);
+  assert.ok(out.ghosts.ridges.every((g) => g.triangles.length > 0));
+});
+
+test('a highlight that cannot be meshed is skipped and the part survives', async () => {
+  const broken = await loadKernel((r) => ({
+    makeCylinder: (...args) => Object.assign(r.makeCylinder(...args), { mesh: () => { throw new Error('no mesh'); } }),
+  }));
+  const p = part([block(40, 40, 10), { id: 'c', type: 'cylinder', op: 'cut', d: 8, h: 10 }]);
+  const out = broken.build(p, { ghosts: ['base', 'c'] });
+  clean(out);
+  near(out.volume, 16000 - PI * 160);
+  assert.equal(out.ghosts.base.length, 1);
+  assert.deepEqual(out.ghosts.c, []);
+});
+
 // A 40 x 20 x 5 base with an arm of 30 x 10 x 4 lying on it, hinged at the base's left end.
 const hinged = (now, more = [], params) => ({
   ...part([block(40, 20, 5), block(30, 10, 4, { id: 'top', group: 'arm', at: [-5, 0, 5] }), ...more], params),

@@ -332,6 +332,7 @@ export function createKernel(r) {
   }
 
   const combine = (body, list, how) => {
+    // makeCompound deletes the solids it is given, and the highlight still needs them.
     if (list.length > 3 && how === 'cut' && apart(list)) return body.cut(r.makeCompound(list.map((s) => s.clone())));
     return list.reduce((acc, t) => acc[how](t), body);
   };
@@ -631,9 +632,13 @@ export function createKernel(r) {
     for (const id of ghosts) {
       if (!toolShapes[id]) continue;
       const { group = '' } = part.features.find((f) => f.id === id);
-      ghostMeshes[id] = toolShapes[id].slice(0, 60).map((s) => {
-        const m = turned(group, s).mesh({ tolerance: tolerance * 3, angularTolerance: 0.5 });
-        return { vertices: new Float32Array(m.vertices), triangles: new Uint32Array(m.triangles) };
+      ghostMeshes[id] = toolShapes[id].slice(0, 60).flatMap((s) => {
+        try {
+          const m = turned(group, s).mesh({ tolerance: tolerance * 3, angularTolerance: 0.5 });
+          return [{ vertices: new Float32Array(m.vertices), triangles: new Uint32Array(m.triangles) }];
+        } catch {
+          return []; // only the highlight is lost, not the part
+        }
       });
     }
     return {

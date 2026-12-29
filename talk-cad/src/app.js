@@ -4591,6 +4591,9 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('save').contains(e.target)) $('save').open = false;
   if (!$('sayings').contains(e.target) && e.target !== $('what-to-say')) showSayings(false);
 });
+// Where text is typed, Ctrl+Z and Cmd+Z are the browser's own. The word box is emptied when a sentence is sent
+// and keeps the focus, so while it is empty they are for the model.
+const undoesTyping = (target) => target.matches('textarea, input:not([type=range], [type=checkbox])') && !(target === $('words') && !target.value);
 function openSaveByKey() {
   const from = document.activeElement;
   if (!beforeSave || !$('save').contains(from)) beforeSave = from;
@@ -4610,7 +4613,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); // the browser would save the web page, without the model
     openSaveByKey();
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input:not([type=range])')) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !undoesTyping(e.target)) {
     e.preventDefault();
     (e.shiftKey ? redo : undo)();
   }

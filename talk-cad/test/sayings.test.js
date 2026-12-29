@@ -156,7 +156,7 @@ test('an undo after an "oops", a wish or a verdict is one undo, and a plain "sor
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
   assert.deepEqual(groups(0), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
-  assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
+  assert.deepEqual(groups(1), ['Sizes', 'All of it', 'Units', 'View', 'Steps', 'Letters and threads', 'Showing a movement', 'Looking', 'Measuring', 'Checking', 'Reading aloud', 'Light', 'Name', 'Saving', 'Opening', 'Start again', 'Recording']);
   assert.deepEqual(groups(2), ['Sizes', 'All of it', 'Units', 'View', 'Pieces', 'Steps', 'Letters and threads', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);
   assert.deepEqual(groups(3), SAYINGS.map(({ group }) => group).filter((group) => !['Start with', 'Hiding', 'Playing', 'Buying'].includes(group)));
   assert.deepEqual(groups(5), ['Start with', 'Units', 'Reading aloud', 'Opening']);
@@ -922,6 +922,17 @@ test('the picture is frozen by a whole sentence, while there is one on screen th
     for (const mode of ['idle', 'playing', 'measure']) assert.ok(!inMode(mode)(words), `${mode}: ${words}`);
   }
   for (const words of ['the slot measures 8 mm', 'measure the slot', 'measure this 8 mm slot', 'freeze the lid']) assert.ok(!inMode('live')(words), words);
+});
+
+test('the view is modelled by a whole sentence, while there is a picture and Claude can build from it', () => {
+  const inState = (more) => commandsWith({ ...STATES[0], mode: 'live', ...more });
+  const asks = ['model this view', 'Model this side.', 'okay, study this view please', 'study this side'];
+  for (const words of asks) {
+    for (const mode of ['live', 'photo']) assert.equal(inState({ mode })(words), '$,ask', `${mode}: ${words}`);
+    for (const mode of ['idle', 'talk', 'playing', 'measure']) assert.equal(inState({ mode })(words), false, `${mode}: ${words}`);
+    assert.equal(inState({ building: false })(words), false, `only recording: ${words}`);
+  }
+  for (const words of ['look at this', 'look at this side', 'model this', 'model this side with a slot', 'this side']) assert.equal(inState()(words), false, words);
 });
 
 test('a piece is removed by a whole sentence, when its name leaves no doubt', () => {

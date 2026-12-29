@@ -80,3 +80,26 @@ test('the next pause is told too', async () => {
   assert.equal(looks(), 8);
   assert.deepEqual(bench.errors, []);
 });
+
+test('typing "model this view" asks as the button does, and while an answer runs only says so', async () => {
+  const { page } = bench;
+  const type = async (words) => {
+    await page.fill('#words', words);
+    await page.press('#words', 'Enter');
+  };
+  const from = looks();
+  let open;
+  bench.looks = [[{ wait: new Promise((done) => (open = done)) }, { note: 'Seen again.' }]];
+  await type('model this view');
+  await reaches(looks, from + 1);
+  const asked = bench.asked.length;
+  assert.equal(await page.locator('#look').isDisabled(), true);
+  await type('study this side');
+  await until(() => document.querySelector('#said').textContent === 'Still working. Say it again in a moment.');
+  await until(() => document.querySelector('#said').textContent === 'Working in the pictures');
+  open();
+  await idle();
+  await wait(1000); // a request that had waited its turn would be out by now
+  assert.equal(bench.asked.length, asked);
+  assert.deepEqual(bench.errors, []);
+});

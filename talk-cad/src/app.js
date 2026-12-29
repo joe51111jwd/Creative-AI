@@ -1726,6 +1726,7 @@ function drawSayings() {
     building,
     earlier: Boolean(lastOne) || earlierParts.besides(s.part).length > 0,
     picture: pictureOn(),
+    looks: canLook(),
     recording: Boolean(recorder?.on),
     listening: micOn,
     dark: live && !lit(),
@@ -1760,6 +1761,7 @@ const hinged = () => workingJoints(s.part).length > 0;
 const ownModel = () => !s.example && hasSteps(s.part);
 const mayFix = () => Boolean(claude) && building && !s.example;
 const pictureOn = () => ['live', 'photo'].includes(stage.dataset.mode); // not while it is already being measured on
+const canLook = () => Boolean(claude) && building && pictureOn();
 const measuring = () => stage.dataset.mode === 'measure';
 const moves = (m) => jointsNamed(m[1] ?? m[2], s.part).length > 0;
 const straightens = (m) => jointsStraightened(m[1], s.part).length > 0;
@@ -1959,6 +1961,13 @@ function compareAfter(text) {
 const ASKS_FIX = /^(?:fix|repair) (?:it|that|this|the (?:problem|collision|overlap)s?)$/;
 const meansFix = () => mayFix() && faultsShown(s.part, report?.faults).length > 0 && !claudeAsks() && clickedStep() === null;
 
+// The same as a press on Model this view, which cannot be pressed while Claude is busy.
+function lookAloud() {
+  if (!$('look').disabled) return ask('look');
+  sayAloud('Still working. Say it again in a moment.');
+  busy(true); // once that is read, the line says again what Claude is working on
+}
+
 // Plain words have lost the "again" at their end, and "try that" alone means something else.
 const retryAsked = (words, text) => words === 'retry' || (/^try( that)?$/.test(words) && /\bagain\b/i.test(text));
 
@@ -2026,6 +2035,7 @@ const WHOLE_COMMANDS = [
   [ASKS_CHECK, viewOnly(() => say('There is no model to check yet. Say what you want made, or show a part.'))],
   [{ exec: (words, text) => (ASKS_FIX.test(words) ? text : null) }, checkAfter, meansFix],
   [{ exec: (words, text) => (findsFault(words) && !text.includes('?') ? text : null) }, compareAfter, picturesTell],
+  [/^(model|study) this (view|side)$/, lookAloud, canLook], // "look at this side" mostly belongs to what is said about the part
   [/^(freeze( (it|that|this|the picture))?|(let me )?measure (it|that|this)|measure on the picture)$/, freezePicture, pictureOn],
   [/^(stop listening|(don't|do not) listen|(mic|microphone) off|turn off the (mic|microphone)|turn the (mic|microphone) off|mute( (yourself|the (mic|microphone)))?)$/, viewOnly(() => turnMicOff())],
   [/^(lights? (on|off)|turn the lights? (on|off)|turn (on|off) the lights?)$/, (m) => askLight(!/\boff\b/.test(m[0]))],

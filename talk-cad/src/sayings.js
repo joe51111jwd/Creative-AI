@@ -32,6 +32,7 @@ export const SAYINGS = [
   { group: 'Steps', examples: [{ words: ({ move }) => move, when: 'move' }, { words: ({ remove }) => remove, when: 'remove' }] },
   { group: 'Letters and threads', examples: [{ words: 'put JAMES 24 on the front in raised letters', when: 'building' }, { words: 'give it a screw lid', when: 'building' }], when: 'model' },
   { group: 'Showing a movement', examples: ['it goes like this'], when: 'watching' },
+  { group: 'Looking', examples: ['model this view'], when: 'looks' },
   { group: 'Measuring', examples: ['freeze the picture'], when: 'picture' },
   { group: 'Buying', examples: ['what do I need to buy'], when: 'buys' },
   { group: 'Checking', examples: ['check it', { words: 'fix it', when: 'faulty' }], when: 'model' },

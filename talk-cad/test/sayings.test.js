@@ -103,6 +103,22 @@ test('every listed example is a command or a change of size', () => {
   for (const example of SAYINGS.flatMap(({ examples }) => examples)) assert.ok(seen.has(example), `never listed: ${example.words ?? example}`);
 });
 
+test('a command after "yeah" or "great" is followed at once, unless "yeah" answers Claude', () => {
+  const state = STATES[3];
+  const { runs, splits } = appWith(state);
+  const answering = appWith({ ...state, asks: 'Is the lid flat?' });
+  const telling = appWith({ ...state, asks: 'How high is it?' });
+  for (const [rest, called] of [['undo that', 'undo'], ['show me the back', 'turn back'], ['hide the lid', 'hideSteps'], ['open it', 'swing'], ['save it as an STL', 'saveAloud']]) {
+    for (const start of ['yeah,', 'then', 'great, now', 'right,']) assert.ok(String(runs(`${start} ${rest}`)).includes(called), `${start} ${rest}`);
+    assert.equal(answering.runs(`yeah, ${rest}`), false, rest);
+    assert.ok(answering.runs(`great, ${rest}`), rest);
+    assert.ok(telling.runs(`yeah, ${rest}`), rest);
+  }
+  assert.deepEqual(splits('yeah, undo that and make the wall 3 mm'), ['undo that', 'make the wall 3 mm']);
+  assert.equal(answering.splits('yeah, undo that and make the wall 3 mm'), null);
+  for (const words of ['yeah', 'right', 'right side']) assert.equal(runs(words), false, words);
+});
+
 test('a group is listed only when it has something to say', () => {
   const groups = (i) => appWith(STATES[i]).listed.map(({ group }) => group);
   assert.deepEqual(groups(0), ['Sizes', 'Units', 'Undo', 'View', 'Steps', 'Checking', 'Reading aloud', 'Name', 'Saving', 'Opening', 'Start again']);

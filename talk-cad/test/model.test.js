@@ -3815,6 +3815,28 @@ test('a "no" or "wait" before a command is taken off', () => {
   for (const [said, left] of Object.entries(cases)) assert.equal(withoutStart(plainWords(said)), left, said);
 });
 
+test('a "yeah", "right" or "then" before a command is taken off', () => {
+  const starts = ['yeah', 'Yes,', 'yep', 'alright', 'All right,', 'right', 'Right, now', 'well', 'then', 'great, now', 'cool', 'nice', 'Perfect!', 'okay, yeah, so', 'right then', 'yeah, right,'];
+  for (const start of starts) {
+    for (const rest of ['undo that', 'show me the back', 'hide the lid', 'open it', 'save it as an stl', 'move the hole 5 mm to the left', 'turn it around', 'stop']) {
+      assert.equal(withoutStart(plainWords(`${start} ${rest}`)), rest, `${start} ${rest}`);
+    }
+  }
+  for (const said of [...'yeah,yes,alright,all right,right,well,then,great,cool,nice,perfect'.split(','), 'right side', 'right view', 'right side view', 'right door opens 90 degrees', 'right slide 5 mm up', 'right the-lid']) assert.equal(withoutStart(said), said, said);
+
+  const question = 'Is the lid flat?';
+  for (const said of ['yeah undo that', 'yes undo that', 'yep undo that']) {
+    assert.equal(withoutStart(said, question), said, said);
+    assert.equal(withoutStart(said, 'How high is it?'), 'undo that', said);
+  }
+  assert.equal(withoutStart('alright yeah undo that', question), 'yeah undo that');
+  assert.equal(withoutStart('great now undo that', question), 'undo that');
+
+  assert.deepEqual(splitSentence('Yeah, undo that and make the wall 3 mm'), ['Yeah, undo that', 'make the wall 3 mm']);
+  assert.equal(splitSentence('great, undo that'), null);
+  assert.equal(splitSentence('Right, hide the lid and the drawer'), null);
+});
+
 test('how many steps a sentence asks to undo is read from the whole of it', () => {
   const cases = {
     'Undo': 1, 'Undo that, please.': 1, 'Undo the last one': 1, 'Go back one step': 1, 'Revert that': 1, 'Go back to the previous version.': 1, 'Undo once': 1,
@@ -4295,6 +4317,11 @@ test('"move the holes a bit to the left" and "nudge the ribs up" go a small shar
     'nudge the holes 5 mm to the left': [5, 0, 30],
   })) assert.deepEqual(moved(said)?.steps.map((f) => f.at), [spot], said);
   assert.deepEqual(moved('nudge the ribs up').steps[0].at, [0, 0, 2]);
+
+  const yeah = 'yeah, move the holes 5 mm to the left';
+  assert.deepEqual(moved(yeah)?.steps[0].at, [5, 0, 30]);
+  assert.deepEqual(stepsMoved(yeah, part, 'mm', 100, 'How high is it?')?.steps[0].at, [5, 0, 30]);
+  assert.equal(stepsMoved(yeah, part, 'mm', 100, 'Is the lid flat?'), null, 'an answer');
 
   for (const [longest, unit, value] of [[3, 'mm', 0.5], [60, 'mm', 1], [240, 'mm', 5], [1000, 'mm', 20], [20, 'in', 1 / 32], [100, 'in', 1 / 16], [254, 'in', 1 / 4], [1300, 'in', 1]]) {
     const { steps, ...rest } = moved('nudge the holes right', unit, longest);

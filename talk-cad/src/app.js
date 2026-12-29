@@ -1528,7 +1528,7 @@ const WRONG = /^((no|hey) )*(that'?s|that is|this is) (wrong|not right)$/;
 // The command that all of the words are, or null.
 function commandIn(text, commands, alone = true) {
   const plain = plainWords(text);
-  for (const words of new Set([plain, withoutStart(plain)])) {
+  for (const words of new Set([plain, withoutStart(plain, claudeAsks() ? s.ask.text : '')])) {
     const said = asOpenOrClose(words, s.part);
     for (const [pattern, run, when] of commands) {
       const m = pattern.exec(said, text); // a name is taken from the text, with its capitals
@@ -1586,7 +1586,7 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report)) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text) || sizeBefore(text, s.part, past));
+  return Boolean(wholeFactor(text, s.part) || wholeToSize(text, s.part, bareUnit()) || stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params, s.ask.text) || sizeBefore(text, s.part, past));
 }
 
 // The line for "no, 4 mm" or "a bit more" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -1727,7 +1727,7 @@ function changeNow(text, last, clicked, previous) {
     save();
     return true;
   }
-  const move = stepsMoved(text, s.part, bareUnit(), longestSide(report));
+  const move = stepsMoved(text, s.part, bareUnit(), longestSide(report), s.ask.text);
   if (move) {
     moveSteps(text, move);
     return true;

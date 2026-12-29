@@ -3503,12 +3503,28 @@ export function plainWords(text) {
     .replace(/(?: (?:please|now|for me)|(?<!^start) again)+$/, '');
 }
 
-const START = /^(?:(?:no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so)[\s,.!]+)+/i;
+// What people say to what they see, or to go on, ahead of a command: "yeah, undo that", "great, now open it".
+// "Right" may also begin a name, as in "right side view" or "right door", so it counts only before what begins a command.
+// A verb that may be a thing too, as in "right slide", needs a word such as "the" behind it.
+const POLITE_START = 'no|oh|wait|actually|hey|okay|ok|um|uh|now|please|so';
+const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
+const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
+const YES = 'yeah|yes|yep|yup';
+const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
+  + '|(?:slide|pull|push|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold) (?:the|it|that|this|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
+  + '|the|its?|that|this|i|in|from|what|how|where|which|is|are|does|can|could';
+const startWith = (reactions) => {
+  const before = `(?:${POLITE_START}|${reactions})[\\s,.!]+`;
+  return new RegExp(`^(?:${before}|right[\\s,.!]+(?=(?:${before}|right[\\s,.!]+)*(?:${COMMAND_VERB})(?![\\w'’-])))+`, 'i');
+};
+const COMMAND_START = startWith(`${GOING_ON}|${YES}`);
+const START_BUT_YES = startWith(GOING_ON);
 
-// What is left of plain words after a start such as "no, wait": "no undo that" is "undo that".
+// What is left of plain words after a start such as "no, wait" or "yeah": "no undo that" is "undo that".
 // Only for finding a command, because in "no holes on this side" the "no" matters.
-export function withoutStart(plain) {
-  return plainWords(plain.replace(START, ''));
+// After a yes or no `question` a "yes" or "yeah" is its answer, so that stays.
+export function withoutStart(plain, question = '') {
+  return plainWords(plain.replace(answersYesNo('yes', question) ? START_BUT_YES : COMMAND_START, ''));
 }
 
 const BREAK = /\s*[,.;!?]+(?!\d)\s*|\s+(?:and|then)\b[\s,]*/gi;
@@ -3523,15 +3539,18 @@ const afterGap = (said, gap) => said.slice(gap.index + gap[0].length).replace(/^
 
 // A longer sentence as its first half and the rest: "undo that and make the wall 3 mm" is ["undo that", "make the wall 3 mm"].
 // Null when there is no rest, or when the two halves only make sense together. Whether the first half is a command is not looked at.
+// A "yeah" stays in the first half, as it may answer a question.
 export function splitSentence(text) {
   const said = text.trim().replace(START, '');
+  const begins = COMMAND_START.exec(said)?.[0].length ?? 0;
   const numbers = (part) => readSizes(part).sizes.length;
   for (const gap of said.matchAll(BREAK)) {
+    if (gap.index < begins) continue;
     const first = said.slice(0, gap.index);
     const rest = afterGap(said, gap);
     if (!first || !rest) continue;
     if (numbers(first) + numbers(rest) > numbers(said)) continue; // inside "an inch and a half"
-    const [plain, after] = [plainWords(first), plainWords(rest)];
+    const [plain, after] = [withoutStart(plainWords(first)), plainWords(rest)];
     if (LISTS_PIECES.test(plain) && NO_SENTENCE.test(plainWords(rest.split(BREAK)[0]))) continue; // one more piece, and then the rest
     if (plain === 'go back' || NO_SENTENCE.test(after)) return null; // "go back" may mean the back of the real part
     if (/^(?:(?:(?:open|close|shut|lift|raise)(?: up)?|swing|lower|flip|fold|(?:slide|pull|push)(?:(?: back)? (?:out|in))?) the |(?:turn|rotate|spin) the .+(?:deg|degrees?|°)$)/.test(plain) && /^\w+ its?\b/.test(after)) return null; // "it" is the piece just named
@@ -3901,8 +3920,8 @@ function littleWay(longest, unit) {
 
 // The move that a sentence asks for, or null: { value, unit, name, and the way as `before` or `after` the distance, `before` when there is none }.
 // `mayResize` tells that the words can also be about a size, and `numbered` is the name with a bare number that may belong to it, as in "raise the rib 2".
-function moveAsked(spoken, fallbackUnit, longest) {
-  const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken)));
+function moveAsked(spoken, fallbackUnit, longest, question) {
+  const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken), question));
   if (!sizes.length) {
     const sentence = w.join(' ');
     const asked = MOVE.exec(sentence.replace(BY_A_BIT, '#')) ?? NUDGE.exec(sentence);
@@ -3925,8 +3944,9 @@ function moveAsked(spoken, fallbackUnit, longest) {
 // What "move the holes 5 mm to the left", "shift the ribs up by 3 mm" or "raise the lid 2 mm" does: { name, steps: as they are after it, value, unit, way }.
 // Without a number, as in "move the holes a bit to the left" or "nudge the ribs up", it goes by `longest`, the longest side of the model in mm.
 // Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
-export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0) {
-  const { name, before, after, value, unit, mayResize, numbered } = moveAsked(spoken, fallbackUnit, longest) ?? {};
+// After a yes or no `question` a "yeah" is its answer, see withoutStart().
+export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, question = '') {
+  const { name, before, after, value, unit, mayResize, numbered } = moveAsked(spoken, fallbackUnit, longest, question) ?? {};
   // In "slide the seat back 5 mm" the piece may be called "seat back", and then no direction is given.
   if (!name || (before && stepsNamed(`${name} ${before}`, part).length)) return null;
   if (numbered && stepsNamed(numbered, part).length) return null;

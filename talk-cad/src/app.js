@@ -31,7 +31,7 @@ import { movementText } from './movement.js';
 import { REMEMBERED, SIDE_NAMES, asksWhatsInside, centerAsked, closerAsked, fitAsked, insideAsked, movementWords, overAsked, sideAsked, sideShown, sidesMentioned, turnAsked, viewAsked, viewFrom } from './sides.js';
 import { pictureNamed, piecesNamed, piecesOf, sidesFirst } from './pieces.js';
 import { applySent, arrived, closeSent, moveInTurn, moveTied, poseOf, settleSent } from './linkage.js';
-import { TO_TRY, sayingsFor } from './sayings.js';
+import { ALL_RIGHT, TO_TRY, sayingsFor } from './sayings.js';
 import { hasSteps, keptViews, madeFromWords, modelAfterStop, newestModel, readEvents, recordingFile, saidIn } from './newest.js';
 import { keepFile, recording, trace } from './trace.js';
 import { NEW_SIDE, knownBefore, newSide, seenAs, shownFirst, takenAfter } from './turned.js';
@@ -1674,6 +1674,7 @@ function drawSayings() {
   const live = mode === 'live';
   const inches = bareUnit() === 'in';
   const own = ownModel(); // on the example only a change of size and moving a step work, the others would start a new part
+  const guesses = !s.invented && openGuesses(s.part).length > 0;
   const firstOf = (kind, works) => TO_TRY[kind](s.part, { inches, units: s.units }).map((example) => [example].flat()).find(([words, name]) => works(plainWords(words), name))?.[0];
   const changesOnly = (words, name) => {
     const lines = quickEdits(words, s.part, bareUnit());
@@ -1717,7 +1718,10 @@ function drawSayings() {
     inches,
     metric: !inches,
     disagrees: inConflict(s.part).length > 0,
-    guesses: !s.invented && openGuesses(s.part).length > 0,
+    guesses,
+    confirms: own && guesses && guessesConfirmed(ALL_RIGHT, s.part) !== null,
+    undone: future.length > 0,
+    films: !whyNoFile('film'),
     waiting: canCancel(),
     steps: hasSteps(s.part),
     model: own,
@@ -5988,6 +5992,10 @@ const allHidden = (format) => format !== 'json' && hasSteps(s.part) && s.part.fe
 
 const filmButton = () => document.querySelector('[data-save=film]');
 const canFilm = () => placedJoints(s.part).some((j) => j.max > j.min);
+function holdFilm(on) {
+  filmButton().disabled = on;
+  drawSayings();
+}
 
 // Films one full round of everything that moves in the part, seen from where the 3D view looks now.
 async function filmPart(part, onProgress) {
@@ -6085,7 +6093,7 @@ async function saveAllAloud(formats) {
   const reasons = new Set(formats.map((format) => whyNoFile(format)).filter(Boolean));
   const files = formats.filter((format) => !whyNoFile(format)).map((format) => fileNow(format, true));
   if (!files.length) return say([...reasons].join(' '));
-  if (files.some(({ format }) => format === 'film')) filmButton().disabled = true; // no second one while the other files are made
+  if (files.some(({ format }) => format === 'film')) holdFilm(true); // no second one while the other files are made
   const note = $('save-result');
   note.hidden = false;
   note.textContent = 'Preparing the files';
@@ -6141,7 +6149,6 @@ function fileNow(format, aloud, piece = null, toPrint = false) {
 // Makes the file and hands it to the browser. `line` is what the page said when it began, which the progress of a film may replace.
 async function writeFile({ format, piece, toPrint, part, steps, unseen, without, project, views }, line = '') {
   const note = $('save-result');
-  const button = document.querySelector(`[data-save=${format}]`);
   let told = note.textContent;
   let toldAloud = line;
   // Another file may be saved while a film is made, and what is said about that one stays. So does anything said since on the page.
@@ -6150,7 +6157,7 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
     if (note.textContent === told) note.textContent = told = text;
     if (line && $('said').textContent === toldAloud) $('said').textContent = toldAloud = text; // not say(), which would log every step
   };
-  if (format === 'film') button.disabled = true;
+  if (format === 'film') holdFilm(true);
   try {
     let data;
     let extension = format;
@@ -6174,7 +6181,7 @@ async function writeFile({ format, piece, toPrint, part, steps, unseen, without,
     }
     return { ...printed, filename, what, other: format === 'film' && extension !== 'mp4' ? ' This browser cannot make an MP4, so it is another kind of film.' : '' };
   } finally {
-    button.disabled = false;
+    if (format === 'film') holdFilm(false);
   }
 }
 

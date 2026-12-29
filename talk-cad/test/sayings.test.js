@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { asksLast, asksLastAlone, earlierAsked } from '../src/earlier-parts.js';
 import { EXAMPLE } from '../src/example.js';
 import * as model from '../src/model.js';
-import { SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
+import { ALL_RIGHT, SAYINGS, TO_TRY, sayingsFor } from '../src/sayings.js';
 import * as sides from '../src/sides.js';
 
 const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -14,14 +14,16 @@ const to = app.indexOf('function heard(');
 assert.ok(from > 0 && to > from);
 const conditions = /const live = mode[\s\S]*?const now = \{[\s\S]*?\n  \};/.exec(app)?.[0]; // in drawSayings()
 assert.ok(conditions);
+const filming = [/^const allHidden = .*$/m, /^const canFilm = .*$/m, /^function whyNoFile\([\s\S]*?^}$/m].map((piece) => piece.exec(app)?.[0]);
+assert.ok(filming.every(Boolean));
 
 // The app's own tables of commands and its conditions for the list, for a part in this state. What a command calls in the app is only noted down,
 // and for the light, the units, "never mind" and "new part" only when it would change something.
-function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [] }) {
+function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, units = 'mm', waiting = [], example = false, round = {}, player = null, alone = true, finishing = false, asks = '', live = false, views = [], building = true, whichFile = 0, out = [], inside = false, retry = false, clicked = null, earlier = [], lastOne = null, viewMoved = 0, micOn = false, faults = [], future = [], invented = false, filmInMaking = false }) {
   const called = [];
   const known = {
-    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, shelved: null, resized: null, part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
-    s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, units },
+    ...model, ...sides, asksLast, asksLastAlone, earlierAsked, earlierParts: { besides: () => earlier }, lastOne, TO_TRY, ALL_RIGHT, shelved: null, resized: null, future, filmButton: () => ({ disabled: filmInMaking }), allBought: () => '', ALL_HIDDEN: 'Everything is hidden.', part, round, player, report: { faults }, why: null, finishing, building, whichFile, viewMoved, micOn, CORRECTING: 20000,
+    s: { part, ask: { text: asks }, asks: asks ? [asks] : [], talk: waiting, example, invented, units },
     camera: { live, views },
     turnView: (view) => called.push(`turn ${view}`),
     stage: { dataset: { mode } },
@@ -47,7 +49,7 @@ function appWith({ part, pieces, recording = false, mode = 'idle', lit = false, 
     has: (_, name) => typeof name === 'string' && !(name in globalThis),
     get: (_, name) => (typeof name === 'symbol' ? undefined : name in known ? known[name] : () => called.push(name)),
   });
-  const { commandIn, splitCommand, commandAfter, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${conditions} return { commandIn, splitCommand, commandAfter, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
+  const { commandIn, splitCommand, commandAfter, all, now } = new Function('env', `with (env) { ${app.slice(from, to)}; ${filming.join('\n')} ${conditions} return { commandIn, splitCommand, commandAfter, now, all: [...COMMANDS, ...WHOLE_COMMANDS, ...(${recording} ? REC_COMMANDS : [])] }; }`)(env);
   // What the words call, or false.
   const runs = (words, via = 'typed') => {
     called.length = 0;
@@ -91,12 +93,13 @@ const wheels = ['small', 'big'].map((group) => ({ ...joint, id: `${group}_turn`,
 const GEARED = { part: { ...partWith([body, ...wheels.map(({ group }) => ({ ...body, id: `${group}_gear`, group }))], wheels), ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio: -0.5 }] }, pieces: 3 };
 
 const BUYS = { part: partWith([body, { id: 'servo', type: 'bought', group: 'motor', part: 'servo micro', at: [0, 0, 0] }]), pieces: 2 };
+const UNDONE = { part: partWith([body]), pieces: 1, future: [partWith([body, lid])] };
 
 const LETTERS = ['put JAMES 24 on the front in raised letters', 'give it a screw lid']; // Claude makes these
 
 test('every listed example is a command or a change of size', () => {
   const seen = new Set();
-  for (const state of [...STATES, GEARED, BUYS]) {
+  for (const state of [...STATES, GEARED, BUYS, UNDONE]) {
     const { runs, listed, now } = appWith(state);
     for (const example of SAYINGS.flatMap(({ examples }) => examples)) {
       const words = example.words ?? example;
@@ -105,7 +108,7 @@ test('every listed example is a command or a change of size', () => {
     assert.ok(!runs('open sesame'));
     for (const { group, examples } of listed) {
       for (const words of examples) {
-        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || model.wholeFactor(words, state.part) || model.wholeToSize(words, state.part, state.units) || LETTERS.includes(words), `${group}: "${words}"`);
+        assert.ok(runs(words) || model.quickEdits(words, state.part) || model.guessesConfirmed(words, state.part) || model.stepsMoved(words, state.part) || (state.mode === 'live' && sides.movementWords(words)) || model.wholeFactor(words, state.part) || model.wholeToSize(words, state.part, state.units) || LETTERS.includes(words), `${group}: "${words}"`);
       }
     }
   }
@@ -230,6 +233,28 @@ test('the light, the units, a sliding piece and "never mind" are listed only whe
   assert.deepEqual(having('pull it out 10 mm'), [4, 12]);
   assert.deepEqual(having('never mind'), [4]);
   assert.deepEqual(having('new part'), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+});
+
+test('confirming the guesses, "redo" and saving a film are listed only when they do something', () => {
+  const lists = (words, state) => appWith(state).listed.some(({ examples }) => examples.includes(words));
+  const guessing = STATES[13];
+  assert.deepEqual(having(ALL_RIGHT), [13]);
+  assert.equal(model.guessesConfirmed(ALL_RIGHT, guessing.part).length, 1);
+  assert.equal(lists(ALL_RIGHT, { ...guessing, example: true }), false, 'the example is not theirs');
+  assert.equal(lists(ALL_RIGHT, { ...guessing, invented: true }), false, 'a design has no guesses to confirm');
+  const sameName = { ...guessing.part, params: { wall: { ...guessing.part.params.wall, label: 'All the sizes' }, other: { value: 5, unit: 'mm', label: 'Other', source: 'said' } } };
+  assert.equal(lists(ALL_RIGHT, { ...guessing, part: sameName }), model.guessesConfirmed(ALL_RIGHT, sameName) !== null);
+
+  assert.deepEqual(having('redo'), []);
+  assert.ok(lists('redo', UNDONE));
+  assert.equal(appWith(UNDONE).runs('redo'), 'redo');
+
+  const film = 'save a film of it moving';
+  assert.deepEqual(having(film), STATES.flatMap(({ part }, i) => (model.placedJoints(part).some((j) => j.max > j.min) ? [i] : [])));
+  assert.equal(appWith(STATES[3]).runs(film), 'saveAloud');
+  assert.equal(lists(film, { ...STATES[3], filmInMaking: true }), false);
+  const hidden = { ...STATES[3].part, features: STATES[3].part.features.map((f) => ({ ...f, off: true })) };
+  assert.equal(lists(film, { ...STATES[3], part: hidden }), false, 'nothing is on screen');
 });
 
 test('a hinge goes up or down by an angle with one command, and what goes neither way is left to Claude', () => {

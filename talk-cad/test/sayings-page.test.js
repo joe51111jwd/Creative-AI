@@ -248,6 +248,43 @@ test('undo, redo, hide and show work on the example and leave it on screen', asy
   bench.asked.length = 0;
 });
 
+test('the open list follows an undo, a redo, a confirmed guess and the making of a film', async () => {
+  const { page } = bench;
+  const listed = (words, on) => until(([w, want]) => !document.querySelector('#sayings').hidden && document.querySelector('#sayings').textContent.includes(`\u201c${w}\u201d`) === want, [words, on]);
+  await type('make it 80 mm wide');
+  await dimsAre('80 mm', '40 mm', '35 mm');
+  await type('help');
+  await listed('redo', false);
+  await page.press('#undo', 'Enter'); // a press with the mouse would close the list
+  await listed('redo', true);
+  await page.press('#redo', 'Enter');
+  await listed('redo', false);
+
+  const params = { length: { label: 'Overall length', value: 100, unit: 'mm', source: 'guess' } };
+  const block = { id: 'body', type: 'extrude', depth: 30, shape: { kind: 'rect', w: 'length', h: 40 } };
+  const part = { name: 'Box', named: true, params, features: [block, CASE[2].feature], joints: [CASE[3].joint], notes: [] };
+  await page.setInputFiles('#open', { name: 'part.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ part })) });
+  await size('Overall length').waitFor();
+  await idle();
+  await type('help');
+  await listed('all the sizes are right', true);
+  await page.getByLabel("That's right: Overall length", { exact: true }).press('Enter');
+  await listed('all the sizes are right', false);
+
+  await listed('save a film of it moving', true);
+  const whileMade = await page.evaluate(() => {
+    document.querySelector('[data-save=film]').click();
+    return document.querySelector('#sayings').textContent;
+  });
+  assert.doesNotMatch(whileMade, /save a film/);
+  await listed('save a film of it moving', true);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await dimsAre('60 mm', '40 mm', '35 mm');
+  bench.asked.length = 0;
+});
+
 test('typing "help" opens it and leaves the example alone, and "help me make a phone stand" goes to Claude', async () => {
   const { page } = bench;
   await type('help');

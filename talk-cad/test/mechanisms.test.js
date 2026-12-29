@@ -39,6 +39,10 @@ test('things with linked pieces are found by the names people say', () => {
     'Hand crank with gears': ['hand crank', 'a crank and gears', 'a hand crank with gears'],
     'Gearbox or gear train': ['a gear train', 'a gearbox', 'two gearboxes', 'a reduction gear'],
     'Planetary gears': ['a planetary gearbox', 'planetary gears', 'an epicyclic gear train', 'a planetary reduction gearbox'],
+    'Cycloidal drive': [
+      'a cycloidal drive', 'a cycloidal gearbox', 'two cycloidal gearboxes', 'a cycloidal reducer', 'a cycloid drive', 'a cyclo drive', 'a cyclo-drive', 'a cycloidal speed reducer', 'a gearbox with a cycloidal disc',
+      'a cycloidal drive\nthe gearbox is round\nclose the gearbox', 'a cycloidal drive with a hand crank',
+    ],
     Differential: ['a differential for a toy car', 'a differential', 'two differential gears', 'a diff gear', 'the car differential', 'a differential gearbox'],
     'Worm drive': ['a worm gear', 'a worm drive', 'a worm gearbox'],
     'Rack and pinion': ['a rack and pinion', 'a rack-and-pinion'],
@@ -224,6 +228,41 @@ test('a kind of gears that is named wins over the general word for it', () => {
   assert.equal(find('', 'a hand crank\nthe hand crank turns a worm gear'), 'Worm drive');
   assert.equal(find('Hand crank gearbox'), 'Gearbox or gear train');
   assert.equal(find('', 'a hand crank with gears\nthe small gear and the large gear'), 'Hand crank with gears');
+});
+
+// How near the disc of a cycloidal drive comes to its ring pins over a turn of the input, with the outline as the entry gives it.
+function leastGap({ N, R, D, E, G }, second = false) {
+  const { about } = MECHANISMS.find((m) => m.name === 'Cycloidal drive');
+  const [W, x, y] = [/with W = (.*):$/m, /^x = (.*)$/m, /^y = (.*)$/m].map((line) => about.match(line)[1]);
+  const outline = Array.from({ length: 150 * N }, (_, i) => {
+    const sizes = { N, R, D, E, G, t: (360 * i) / (150 * N) };
+    const scope = { ...sizes, W: evaluate(W, sizes) };
+    return [evaluate(x, scope), evaluate(y, scope)];
+  });
+  const rad = Math.PI / 180;
+  const pins = Array.from({ length: N + 1 }, (_, i) => [R * Math.cos((360 * rad * i) / (N + 1)), R * Math.sin((360 * rad * i) / (N + 1))]);
+  let least = Infinity;
+  for (let input = 0; input < 360; input += 24) {
+    const turned = (-input / N + (second ? 180 / N : 0)) * rad;
+    const [cos, sin, out] = [Math.cos(turned), Math.sin(turned), second ? -E : E];
+    for (const [u, v] of outline) {
+      const at = [u * cos - v * sin + out * Math.cos(input * rad), u * sin + v * cos + out * Math.sin(input * rad)];
+      for (const pin of pins) least = Math.min(least, Math.hypot(at[0] - pin[0], at[1] - pin[1]) - D / 2);
+    }
+  }
+  return least;
+}
+
+test('the disc of a cycloidal drive keeps its gap to all ring pins, up to the stated eccentricity', () => {
+  const G = 0.2;
+  for (const sizes of [{ N: 10, R: 40, D: 6, E: 2, G }, { N: 15, R: 40, D: 5, E: 1.6, G }, { N: 6, R: 30, D: 8, E: 2.5, G }]) {
+    for (const second of [false, true]) near(leastGap(sizes, second), G, 0.01);
+  }
+  const limit = MECHANISMS.find((m) => m.name === 'Cycloidal drive').about.match(/E stays below (.*), or the lobes/)[1];
+  const thick = { N: 10, R: 40, D: 20, G };
+  const most = evaluate(limit, thick);
+  near(leastGap({ ...thick, E: most * 0.98 }), G, 0.01);
+  assert.ok(leastGap({ ...thick, E: most * 1.1 }) < G - 0.05, 'lobes that cut into themselves');
 });
 
 // The stated ties, tried on gears of the stated sizes. Where two gears touch, both must go the same way equally fast.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, machineCheck } from '../scripts/machine-check.mjs';
 import { drive, mechanismOf, pointAt } from '../src/linkage.js';
+import { MECHANISMS } from '../src/mechanisms.js';
 import { applyLine, emptyPart } from '../src/model.js';
 import { test } from './part.js';
 
@@ -797,4 +798,59 @@ test('machine_wants_with_a_mistake_are_refused', async () => {
   for (const wants of [[{ rato: 3 }], [{ ratio: 0 }], [{ joints: '5' }], [{}], { ratio: 3 }]) {
     await assert.rejects(machineCheck(said('gears'), wants), /want/);
   }
+});
+
+// Drawn from the text of its entry, with the sizes of the example there.
+function cycloidalDrive() {
+  const { about } = MECHANISMS.find((m) => m.name === 'Cycloidal drive');
+  const [, ...example] = about.match(/Example: N = (\d+), R = (\d+), D = (\d+), E = (\d+), G = ([\d.]+)\./).map(Number);
+  const sizes = Object.fromEntries(['N', 'R', 'D', 'E', 'G'].map((name, i) => [name, example[i]]));
+  const [W, x, y] = [/with W = (.*):$/m, /^x = (.*)$/m, /^y = (.*)$/m].map((line) => about.match(line)[1]);
+  const point = (t) => [x, y].map((text) => text.replace(/\bW\b/, W).replace(/\bt\b/g, `(${t})`));
+  const rod = (id, group, op, at, d, h, count) => ({
+    id, type: 'cylinder', op, ...(group && { group }), axis: '+Z', at, d, h,
+    ...(count && { repeat: { circle: { count, axis: 'Z', center: [group === 'disc' ? 'E' : 0, 0, 0] } } }),
+  });
+  const lobe = { kind: 'path', start: [0, 0], to: [point('0'), { curve: Array.from({ length: 12 }, (_, i) => point(`${30 * (i + 1)}/N`)) }] };
+  const part = emptyPart();
+  for (const [param, value] of Object.entries(sizes)) applyLine(part, { param, value, unit: param === 'N' ? '' : 'mm', source: 'guess', label: param });
+  const lines = {
+    feature: [
+      rod('cup', '', 'add', [0, 0, 0], '2.6*R', 18.5),
+      rod('room', '', 'cut', [0, 0, 4], '2*(R + 2*E - D/2 + 0.5)', 20),
+      rod('input_hole', '', 'cut', [0, 0, -1], 10.4, 10),
+      rod('ring_pins', '', 'add', ['R', 0, 3], 'D', 9.7, 'N+1'),
+      rod('cover', '', 'add', [0, 0, 18.5], '2.6*R', 4),
+      rod('output_hole', '', 'cut', [0, 0, 17], 20.4, 10),
+      rod('input_shaft', 'input', 'add', [0, 0, -10], 10, 14.5),
+      rod('eccentric', 'input', 'add', ['E', 0, 4.4], '0.5*R', 8.1),
+      { id: 'lobes', type: 'extrude', group: 'disc', at: ['E', 0, 4.5], depth: 8, shape: lobe, repeat: { circle: { count: 'N', axis: 'Z', center: ['E', 0, 0] } } },
+      rod('disc_bore', 'disc', 'cut', ['E', 0, 0], '0.5*R + 2*G', 20),
+      rod('disc_holes', 'disc', 'cut', ['E + 0.575*R', 0, 0], '6 + 2*E + 2*G', 20, 6),
+      rod('plate', 'output', 'add', [0, 0, 13], '1.5*R', 5),
+      rod('output_pins', 'output', 'add', ['0.575*R', 0, 4.5], 6, 9, 6),
+      rod('output_shaft', 'output', 'add', [0, 0, 17], 20, 16),
+    ],
+    joint: [
+      { id: 'input_turn', group: 'input', axis: '+Z', at: [0, 0, 0], min: 0, max: 360 },
+      { id: 'disc_turn', group: 'disc', on: 'input', axis: '+Z', at: ['E', 0, 0], min: '-360*(N+1)', max: 0 },
+      { id: 'output_turn', group: 'output', axis: '+Z', at: [0, 0, 0], min: -360, max: 0 },
+    ],
+    tie: [
+      { id: 'roll', joints: ['input_turn', 'disc_turn'], ratio: about.match(/input to disc, ratio "(.*?)"/)[1] },
+      { id: 'reduction', joints: ['input_turn', 'output_turn'], ratio: about.match(/Input to output, ratio "(.*?)"/)[1] },
+    ],
+  };
+  for (const [kind, all] of Object.entries(lines)) for (const line of all) assert.equal(applyLine(part, { [kind]: line }).kind, kind);
+  return part;
+}
+
+test.slow('machine_cycloidal_drive_built_as_told_turns_at_10_and_its_disc_hits_no_pin', async () => {
+  const part = cycloidalDrive();
+  const result = await machineCheck(part, [{ ratio: 10 }, { joints: 3 }]);
+  assert.deepEqual(failed(result), [], describe(result));
+  assert.match(result.lines.find((l) => l.joint === 'input_turn').reason, /^goes from 0 to 360 degrees/);
+  assert.match(result.lines.find((l) => l.check === 'wanted: ratio 10').reason, /input_turn and output_turn/);
+  part.ties.find((t) => t.id === 'roll').ratio = '-(N-1)/N';
+  assert.ok(failed(await machineCheck(part)).includes('disc_turn hits nothing on its way'), 'a disc that turns at a wrong ratio runs into the pins');
 });

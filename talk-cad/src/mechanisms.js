@@ -184,7 +184,7 @@ Moves: turning the screw about its own axis draws the side blocks together. All 
   {
     name: 'Hand crank with gears',
     words: ['hand crank', 'geared crank', 'gear crank', 'crank gear', 'crank and gear', 'crank with gear', 'hand cranked gear'],
-    yields: ['Gearbox or gear train', 'Planetary gears', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry', 'Gear pump', 'Peristaltic pump', 'Syringe pump', 'Conveyor', 'Automaton or moving figure'],
+    yields: ['Gearbox or gear train', 'Planetary gears', 'Cycloidal drive', 'Worm drive', 'Rack and pinion', 'Linear slide with a screw or belt', 'Two-axis table or gantry', 'Gear pump', 'Peristaltic pump', 'Syringe pump', 'Conveyor', 'Automaton or moving figure'],
     about: `Bodies: a frame or housing, a crank arm with a knob, a drive shaft, a large gear, a small gear and a driven shaft.
 Frame: one or two flat plates 0.03 to 0.06 thick, or a closed box, with a round hole or a fixed post for each shaft.
 Crank: a flat arm 0.3 to 0.5 long, fixed to the outer end of the drive shaft. The knob, 0.08 to 0.12 across and 0.15 to 0.25 long, stands on a pin at the arm's far end, parallel to the shaft and pointing away from the frame.
@@ -195,7 +195,7 @@ Moves: the crank arm, drive shaft and large gear turn as one about the drive sha
   {
     name: 'Gearbox or gear train',
     words: ['gearbox', 'gear box', 'gear train', 'geartrain', 'reduction gear', 'reduction gearbox', 'gear reduction', 'gear reducer', 'speed reducer'],
-    yields: ['Planetary gears', 'Worm drive'],
+    yields: ['Planetary gears', 'Cycloidal drive', 'Worm drive'],
     about: `Bodies: a housing, its cover, an input shaft, an output shaft, often one or more shafts between them, and two or more gears.
 Housing: a closed box with walls 0.03 to 0.05 thick, split so that the shafts can be laid in; the cover is the other half or one wall, screwed on.
 Shafts: parallel, 0.05 to 0.1 across. Each is held at both ends, in a bearing or a round boss in two opposite walls, with the holes in line. Only the input and the output go on through a wall. A shaft never ends in the air.
@@ -213,6 +213,28 @@ Places: sun, ring and carrier share one axis. The planets lie in the plane of th
 Held: the ring is fixed in the housing. The carrier, a plate on each side of the planets, holds both ends of every planet pin. The input and output shafts stand in bearings in opposite end walls; the inner end of the sun's shaft turns in the carrier.
 Ratio: with the ring fixed and the carrier as output, sun to carrier is 1 + ring / sun, both turning the same way.
 Moves: sun and carrier each have a hinge about the main axis. Each planet has its own hinge about its pin, "on" the carrier, so that it is carried round. All axes point the same way. Ties: sun to carrier, ratio sun / (sun + ring); carrier to each planet, ratio -ring / planet. The ring has no joint.`,
+  },
+  {
+    name: 'Cycloidal drive',
+    words: ['cycloidal drive', 'cycloid drive', 'cyclo drive', 'cycloidal gearbox', 'cycloidal gear box', 'cycloid gearbox', 'cyclo gearbox', 'cycloidal reducer', 'cycloid reducer', 'cyclo reducer', 'cycloidal gear reducer', 'cycloidal speed reducer', 'cycloidal reduction', 'cycloidal disc', 'cycloidal disk'],
+    // The outline, its limit and the second disc are tried in test/mechanisms.test.js, the whole drive in test/machine-check.test.js.
+    about: `Bodies: a housing with N + 1 round ring pins, an input shaft with an eccentric, a disc with N lobes, an output plate with 4 to 8 pins and the output shaft, and a cover. Input shaft, disc and output plate are a group each.
+Sizes: R is the radius of the circle through the middles of the ring pins, D the diameter of a ring pin, E the eccentricity, which is how far the middle of the disc is from the main axis, and G the gap all round, 0.15 to 0.25 mm printed, 0.05 machined. Make them and N params. The whole is about 2.6 * R across. D is 0.25 to 0.5 of the distance between two pins, 2*R*sin(180/(N+1)). Example: N = 10, R = 40, D = 6, E = 2, G = 0.2.
+Eccentricity: K = E*(N+1)/R is 0.5 to 0.75. E stays below R/(N+1) * sqrt(1 - ((D/2+G)/R)*((D/2+G)/R)*(N+2)*(N+2)*(N+2)/(27*N)), or the lobes cut into themselves. When it does not, make D smaller. D is also more than 2*E + 1, so that the wall can hold the pins.
+Outline of the disc, from its own middle, for t in degrees, with W = sqrt(R*R + E*E*(N+1)*(N+1) - 2*R*E*(N+1)*cos(N*t)):
+x = R*cos(t) - E*cos((N+1)*t) - (D/2+G)*(R*cos(t) - E*(N+1)*cos((N+1)*t))/W
+y = R*sin(t) - E*sin((N+1)*t) - (D/2+G)*(R*sin(t) - E*(N+1)*sin((N+1)*t))/W
+The gap is already in it, so add no other. Never draw the lobes as circles or a sine wave: they jam. One lobe is enough: an extrude with a path that starts at [0,0], goes to the point for t = 0 and on with one "curve" through the 12 points for t = 30/N, 60/N and so on to 360/N, with "at" [E,0,z] and "repeat" {"circle":{"count":"N","axis":"Z","center":["E",0,0]}}. Write the points as expressions, so that they follow the sizes.
+Places: the main axis is Z. Model it with the eccentric towards +X: the middle of the disc is at [E,0], the first ring pin at [R,0], the others evenly round the main axis. A dent of the disc then lies at the first pin.
+Housing: a cup with a round room of radius R + 2*E - D/2 + 0.5, so that the ring pins are partly sunk in its wall. They stand on its floor and are as high as the disc or higher. The cover closes the room.
+Input: a shaft through the floor, on the main axis, and on it the eccentric, a round disc about 0.5 * R across with its middle at [E,0], as thick as the lobed disc. It is more than the shaft plus 2*E across. The disc has a bore for it, 2*G wider, or a ball bearing between them.
+Output: the plate lies on the far side of the disc, with its shaft through the cover on the main axis. Its pins are evenly round the main axis, about 0.55 to 0.6 * R out, and 0.12 to 0.2 * R across. They go through holes in the disc that are as far out from the middle of the disc. Each hole is the output pin plus 2*E plus 2*G across: 6 + 4 + 0.4 = 10.4 in the example. Leave at least 3 mm of disc between holes, bore and dents; the dents are R - E - D/2 - G from its middle.
+Heights: disc 0.15 to 0.25 * R thick. 0.3 to 0.5 mm between floor, disc, plate and cover. The output pins and the eccentric stop as far short of what lies behind them.
+Two discs: one disc shakes at speed. A second one in the next layer sits on a second eccentric towards -X, its middle at [-E,0], its outline turned by 180/N about its own middle, but its holes not turned.
+Ratio: N turns of the input give one turn of the output, the other way round. When the output plate is held and the ring turns instead, it is N + 1 to 1, the same way round as the input.
+Joints: all axes "+Z". The input has a hinge on the main axis, 0 to "360*N" for one turn of the output. The disc has a hinge at [E,0,z] "on" the input, "-360*(N+1)" to 0. The output has a hinge on the main axis, -360 to 0, and is not "on" another. The housing with the ring pins has none.
+Ties: input to disc, ratio "-(N+1)/N", as its hinge is carried round by the input: against the housing it then turns back by 1/N of a turn for each turn of the input. Input to output, ratio "-1/N". No tie between disc and output.
+Moves: the input turns, the middle of the disc goes round with the eccentric, and the disc rolls slowly backwards inside the ring pins. Its holes push the output pins along, so that the output turns as the disc does, without the wobble.`,
   },
   {
     name: 'Differential',

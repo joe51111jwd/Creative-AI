@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
+import { MM, answersYesNo, applyLine, applySizes, asOpenOrClose, asWritten, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, groupsIn, guessRatio, guessesConfirmed, guessesText, hasInside, inConflict, inUnit, isBody, isLength, jointsNamed, jointsOpened, keepOwn, lineForPiece, lineReader, longestSide, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, pieceToHide, placedJoints, plainWords, quickEdits, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, toBase, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -1691,7 +1691,8 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     else if (aside.includes(mine) && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
       freeAside();
-    } else if (aside.includes(mine) || (mine === turn && (!mine.now || stillWanted([line], mine.part, mine.now).length))) take(line, mine);
+    } else if (mine === turn && mine.now) takeLate([line], mine);
+    else if (aside.includes(mine) || mine === turn) take(line, mine);
   }, (text) => {
     if (gone()) return;
     trace('line', { line: text, result: 'error', error: 'not readable as JSON' }, mine.event);
@@ -1761,7 +1762,7 @@ async function ask(task, unprompted = false, beside = false) {
   const mine = {
     task, unprompted, stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
-    part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, // what it was given, what it says once overtaken, and the part it then landed on
+    part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), removed: new Set(), emptied: new Set(), // joints moved, joints given an end, steps removed and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
@@ -2011,7 +2012,21 @@ function resume(mine) {
     if (was) joint.now = was.now;
     if (was && mine.limited.has(joint.id)) Object.assign(joint, { min: was.min, max: was.max, ends: was.ends });
   }
-  for (const line of stillWanted(mine.held.splice(0), mine.part, mine.now)) take(line, mine);
+  takeLate(mine.held.splice(0), mine);
+}
+
+// All its late lines are judged together each time, as one may need another. A new size waits for the
+// first line that uses it, or for the end of the answer.
+function takeLate(lines, mine, ended = false) {
+  mine.late.push(...lines);
+  const { wanted, overtaken } = sortLate(mine.late, mine.part, mine.now);
+  if (overtaken) notCompared(mine); // so the model is compared again as it is now
+  const waiting = ended ? [] : unusedSizes(wanted, mine.now);
+  for (const line of wanted) {
+    if (mine.done.has(line) || waiting.includes(line)) continue;
+    mine.done.add(line);
+    take(line, mine);
+  }
 }
 
 function comeBack(mine) {
@@ -2073,13 +2088,14 @@ async function land(mine) {
   draw();
 }
 
-// A check that was cut short has compared nothing, so what it was for still counts.
+// A check that was cut short or overtaken has not compared the model as it is, so what it was for still counts, once.
 function notCompared(mine) {
   if (!mine?.uncompared) return;
   auto.steps += mine.uncompared.steps;
   auto.changed ||= mine.uncompared.changed;
   if (mine.uncompared.together) auto.together = false;
   if (mine.uncompared.mend) Object.assign(auto, { mend: true, mended: '' });
+  mine.uncompared = null;
 }
 
 function dropAside(which = aside) {
@@ -2239,19 +2255,21 @@ async function landPiece(mine) {
   const draft = clone(s.part);
   const names = {};
   const lines = [];
+  const late = [];
   for (const given of mine.held) {
     if (given.say || given.ask) continue; // several at once would talk over each other, and over the answer to their words
     if (given.seen || given.empty) continue; // the sides are known, and a cut is not the picture it came from
     const { line, reason } = lineForPiece(given, mine.piece, draft, names);
     if (!line) trace('line', { line: given, result: 'refused', changed: false, error: reason }, mine.event);
-    else if (asTheyLeftIt(line, mine) && stillWanted([line], mine.part, s.part).length) {
+    else if (late.push(line) && asTheyLeftIt(line, mine) && stillWanted(late, mine.part, s.part).includes(line)) {
       const res = applyLine(draft, line);
       if (res.kind === 'error' && !line.remove) mine.errors.push(res.text);
       lines.push(line);
     }
   }
   if (mine.errors.length) return pieceFailed(mine, mine.errors.join('; '));
-  for (const line of lines) if (!mine.stopped) take(line, mine);
+  const wanted = stillWanted(late, mine.part, s.part);
+  for (const line of lines) if (!mine.stopped && wanted.includes(line)) take(line, mine);
   settleJoints(mine);
   if (!mine.before || mine.stopped) return save();
   rebuild([...mine.touched]);
@@ -2518,7 +2536,9 @@ function take(given, mine) {
 
 // Moves the joints that an answer turned, once it is all in, with everything tied to them.
 function settleJoints(mine) {
-  if (!going(mine) || mine.stopped || !(mine.before || mine.sent.size)) return;
+  if (!going(mine) || mine.stopped) return;
+  if (mine === turn && mine.now) takeLate([], mine, true);
+  if (!(mine.before || mine.sent.size)) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const moved = settleSent(s.part, mine.sent, mine.turned);
   mine.sent.clear();

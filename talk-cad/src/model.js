@@ -828,7 +828,7 @@ function spin(v, axis, deg) {
 export function placedJoints(part) {
   const scope = scopeOf(part);
   const all = new Map((part.joints ?? []).map((j) => {
-    const axis = ['X', 'Y', 'Z'].map((l) => (j.axis.slice(-1).toUpperCase() !== l ? 0 : j.axis[0] === '-' ? -1 : 1));
+    const axis = axisVector(j.axis);
     try {
       return [j.group, { ...j, axis, at: (j.at ?? [0, 0, 0]).map((v) => evaluate(v, scope)) }];
     } catch {
@@ -860,16 +860,106 @@ export function jointStop(j, value) {
   return Math.min(Math.max(near, j.min), j.max);
 }
 
-// Which of the lines held back since the part was `was` still go onto the part as
-// it is `now`: none that would undo what has been changed in between.
-export function stillWanted(lines, was, now) {
+const axisVector = (name) => ['X', 'Y', 'Z'].map((l) => (name.slice(-1).toUpperCase() !== l ? 0 : name[0] === '-' ? -1 : 1));
+const midway = (values) => (values.length ? (Math.min(...values) + Math.max(...values)) / 2 : 0);
+
+// Every point in an outline, path or profile, however deep it lies in arcs and curves.
+function pointsIn(v) {
+  if (!v || typeof v !== 'object') return [];
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x !== 'object')) return [v];
+  return Object.values(v).flatMap(pointsIn);
+}
+
+// Where the solids of a step stand, as { mid, dir }: the middle of each and the way it points. Those of a
+// hole right through have no middle along `dir`. Null for a step without a place of its own, such as a fillet.
+function standsAt(f, scope) {
+  if (['copy', 'pocket', 'shell', 'fillet', 'chamfer'].includes(f.type)) return null;
+  const num = (v) => evaluate(v, scope);
+  const mid = (list, k) => midway(list.map((p) => num(p[k])));
+  const dir = axisVector(f.axis ?? (f.type === 'hole' ? '-Z' : '+Z'));
+  const k = dir.findIndex(Boolean);
+  const offset = [0, 0, 0];
+  if (f.path) offset.forEach((_, i) => (offset[i] = mid(pointsIn(f.path), i)));
+  else {
+    const shape = f.shape ?? f.sections?.[0]?.shape;
+    const drawn = shape?.kind === 'path' ? pointsIn([shape.start, shape.to]) : [];
+    [0, 1, 2].filter((i) => i !== k).forEach((i, n) => (offset[i] = num(shape?.c?.[n] ?? 0) + mid(drawn, n)));
+    const length = f.type === 'extrude' || f.type === 'hole' ? f.depth : f.h;
+    const along = f.profile ? mid(pointsIn(f.profile), 1) : f.sections ? midway(f.sections.map((x) => num(x.h))) : f.both || length === 'through' ? 0 : num(length ?? 0) / 2;
+    offset[k] = along * dir[k];
+  }
+  const add = (a, b, by = 1) => a.map((v, i) => v + b[i] * by);
+  const turn = ({ mid: m, dir: d }, about, axis, deg) => ({ mid: add(about, spin(add(m, about, -1), axis, deg)), dir: spin(d, axis, deg) });
+  const at = f.at ?? [0, 0, 0];
+  let out = (Array.isArray(at[0]) ? at : [at]).map((spot) => {
+    const from = spot.map(num);
+    const one = { mid: add(from, offset), dir };
+    return f.rot ? turn(one, f.rot.about?.map(num) ?? from, axisVector(f.rot.axis), num(f.rot.deg)) : one;
+  });
+  for (const { linear, circle, mirror, at: plane = 0 } of [f.repeat ?? []].flat()) {
+    const n = mirror ? 2 : Math.round(num((linear ?? circle).count));
+    if (n > 200) return null; // the engine refuses it
+    const angle = circle && num(circle.angle ?? 360);
+    const copy = (one, i) => {
+      if (linear) return { ...one, mid: add(one.mid, linear.step.map(num), i - (linear.centered ? (n - 1) / 2 : 0)) };
+      if (circle) return turn(one, (circle.center ?? [0, 0, 0]).map(num), axisVector(circle.axis ?? '+Z'), i * (Math.abs(angle - 360) < 1e-6 ? angle / n : angle / Math.max(n - 1, 1)));
+      const across = axisVector(mirror).map(Math.abs);
+      return i ? { mid: one.mid.map((v, j) => (across[j] ? 2 * num(plane) - v : v)), dir: one.dir.map((v, j) => (across[j] ? -v : v)) } : one;
+    };
+    out = out.flatMap((one) => Array.from({ length: n }, (_, i) => copy(one, i)));
+  }
+  return out;
+}
+
+// Whether all of the late step stands where one of `theirs` does: the same kind of step in the same
+// group, on the same axis, with its middle within 1 mm, or within a quarter of its width when it is tiny.
+function standsThere(late, theirs, lateScope, scope) {
+  const kind = (f) => [f.type, f.op ?? 'add', f.group ?? ''].join();
+  const others = theirs.filter((f) => kind(f) === kind(late));
+  if (!others.length) return false;
+  const places = (f, sizes) => {
+    try {
+      return standsAt(f, sizes);
+    } catch {
+      return null; // a size it uses is not there; the engine reports it
+    }
+  };
+  const mine = places(late, lateScope);
+  if (!mine?.length) return false;
+  const near = Math.min(1, ...[late.d, late.shape?.d, late.shape?.w, late.shape?.h, late.shape?.af, late.size].flat().map((v) => {
+    try {
+      return evaluate(v, lateScope) / 4;
+    } catch {
+      return 1; // not given
+    }
+  }));
+  const spots = others.flatMap((f) => (places(f, scope) ?? []).map((spot) => ({ ...spot, through: f.depth === 'through' })));
+  return mine.every((a) => spots.some((b) => {
+    const apart = a.mid.map((v, k) => v - b.mid[k]);
+    const along = dot(apart, a.dir);
+    const between = late.depth === 'through' || b.through ? apart.map((v, k) => v - along * a.dir[k]) : apart;
+    return Math.abs(dot(a.dir, b.dir)) > 0.999 && Math.hypot(...between) <= near;
+  }));
+}
+
+// Whether `late` has a plain number where `is` follows one of the sizes that `changed` tells of.
+function losesSize(late, is, changed) {
+  if (typeof is === 'string') return (typeof late === 'number' || (typeof late === 'string' && late.trim() !== '' && Number.isFinite(Number(late)))) && changed(is);
+  if (!is || !late || typeof is !== 'object' || typeof late !== 'object') return false;
+  return Object.keys(is).some((k) => !PLAIN_KEYS.includes(k) && Object.hasOwn(late, k) && losesSize(late[k], is[k], changed));
+}
+
+// Which of the lines held back since the part was `was` still go onto the part as it is `now`, as `wanted`: none that
+// would undo what has been changed in between, bring back a group that was removed, or put a thing there twice, and none
+// that needs one of those. `overtaken` tells whether any was dropped for more than a change of the very thing it names.
+export function sortLate(lines, was, now) {
   const step = (part, id) => part.features.find((f) => f.id === id);
   const joint = (part, id) => part.joints?.filter((j) => j.id === id).map(asWritten)[0]; // an end that only followed a size is no change
   const tie = (part, id) => part.ties?.find((t) => t.id === id);
   const motion = (part, id) => (part.motion?.id === id ? part.motion : undefined);
   const size = (part, id) => (Object.hasOwn(part.params, id) ? part.params[id] : undefined);
   const changed = (id, ...finds) => finds.some((find) => JSON.stringify(find(was, id)) !== JSON.stringify(find(now, id)));
-  return lines.filter((line) => {
+  const untouched = (line) => {
     if (typeof line.param === 'string') return !changed(line.param, size);
     if (line.feature) return !changed(line.feature.id, step);
     if (line.joint) return !changed(line.joint.id, joint);
@@ -877,7 +967,59 @@ export function stillWanted(lines, was, now) {
     if (line.motion) return JSON.stringify(was.motion) === JSON.stringify(now.motion); // there is only one, whatever its id
     if (typeof line.remove === 'string') return !changed(line.remove, step, joint, tie, motion, size);
     return typeof line.rename !== 'string' || was.name === now.name;
-  });
+  };
+  const thing = (line) => line.feature ?? line.joint ?? line.tie ?? line.motion;
+  const dropped = new Set(lines.filter((line) => !untouched(line)));
+
+  const inGroup = (part, group) => part.features.some((f) => f.group === group);
+  const removed = new Set(was.features.map((f) => f.group).filter((g) => g && !inGroup(now, g) && !was.features.some((f) => f.group === g && step(now, f.id))));
+  const theirs = now.features.filter((f) => changed(f.id, step));
+  const scope = scopeOf(now);
+  const lateScope = { ...scopeOf({ params: Object.fromEntries(lines.filter((l) => typeof l.param === 'string').map((l) => [l.param, l])) }), ...scope };
+  const sizeChanged = (expr) => [...paramsUsed([expr], { params: { ...was.params, ...now.params } })].some((name) => changed(name, size));
+  const inRemoved = (line) => Boolean(thing(line)) && groupsIn(thing(line)).some((g) => removed.has(g));
+  const outdated = (line) => {
+    const late = thing(line);
+    if (!late || line.motion) return false;
+    if (inRemoved(line)) return true;
+    const is = line.feature ? step(now, late.id) : line.joint ? joint(now, late.id) : tie(now, late.id);
+    if (is) return losesSize(late, is, sizeChanged);
+    return Boolean(line.feature) && standsThere(late, theirs, lateScope, scope);
+  };
+  const own = [...dropped].filter((line) => !inRemoved(line)).length;
+  for (const line of lines) if (!dropped.has(line) && outdated(line)) dropped.add(line);
+
+  // What a dropped line would have brought is missing, and so is what was taken out since.
+  const kept = () => lines.filter((line) => !dropped.has(line));
+  for (let before = -1; before !== dropped.size; ) {
+    before = dropped.size;
+    const [out, still] = [[...dropped], kept()];
+    const groups = new Set([...removed, ...out.map((l) => l.feature?.group).filter((g) => g && !inGroup(now, g) && !still.some((l) => l.feature?.group === g))]);
+    const joints = new Set([...(was.joints ?? []), ...out.map((l) => l.joint).filter(Boolean)].map((j) => j.id).filter((id) => !joint(now, id) && !still.some((l) => l.joint?.id === id)));
+    const names = [...Object.keys(was.params), ...out.map((l) => l.param).filter((n) => typeof n === 'string')].filter((n) => !size(now, n) && !still.some((l) => l.param === n));
+    const params = Object.fromEntries(names.map((n) => [n, true]));
+    for (const line of still) {
+      const late = thing(line);
+      if (!late) continue;
+      const moved = [late.joints ?? [], [late.moves ?? []].flat().flatMap((m) => m?.together ?? [m]).map((m) => m?.joint)].flat();
+      if (groupsIn(late).some((g) => groups.has(g)) || moved.some((id) => joints.has(id)) || paramsUsed(late, { params }).size) dropped.add(line);
+    }
+  }
+  const uses = (line, name) => Boolean(thing(line)) && paramsUsed(thing(line), { params: { [name]: true } }).has(name);
+  const needless = new Set(lines.map((l) => l.param).filter((n) => typeof n === 'string' && !size(now, n) && [...dropped].some((l) => uses(l, n)) && !kept().some((l) => uses(l, n))));
+  for (const line of kept()) {
+    const asked = typeof line.ask === 'string' && Array.isArray(line.params) && line.params.length > 0 && line.params.every((n) => needless.has(n));
+    if (needless.has(line.param) || asked) dropped.add(line);
+  }
+  return { wanted: kept(), overtaken: dropped.size > own };
+}
+
+export const stillWanted = (lines, was, now) => sortLate(lines, was, now).wanted;
+
+// The new sizes among the late lines that none of them uses so far. What needs them may still come, or be dropped.
+export function unusedSizes(lines, now) {
+  const isNew = (line) => typeof line.param === 'string' && !Object.hasOwn(now.params, line.param);
+  return lines.filter((line) => isNew(line) && !lines.some((l) => paramsUsed(l.feature ?? l.joint ?? l.tie ?? {}, { params: { [line.param]: true } }).size));
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

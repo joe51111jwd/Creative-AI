@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drive, mechanismOf } from '../src/linkage.js';
-import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
+import { answersYesNo, applyLine, applySizes, asOpenOrClose, asksForName, changedNames, clone, correctable, correctedSize, dropGuesses, emptyPart, evaluate, factorSaid, faults, fileAsked, fileName, fileNamed, fitLimits, forgetNotes, formatSize, gotWorse, guessRatio, guessesConfirmed, guessesText, hasInside, jointStop, jointsNamed, jointsOpened, keepOwn, limitFault, lineForPiece, lineReader, modelText, nameGiven, onlyFiller, openGuesses, openedPartly, outNamed, paramsUsed, placedJoints, plainWords, quickEdit, quickEdits, readSizes, removalNamed, rulerSettled, saysWrong, scaleGuesses, scaleWhole, scopeOf, slidTo, sortLate, splitSentence, stepsNamed, stepsToRedo, stepsToUndo, stillWanted, takeOut, turnedTo, typedSize, unitsAsked, unusedSizes, wholeFactor, withoutChange, withoutStart, workingJoints, wrongKind } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -2849,7 +2849,7 @@ test('nothing is taken back when something would lose what it uses', () => {
 });
 
 test('a slower answer leaves alone what has changed since it was asked for', () => {
-  const step = (id, depth) => ({ feature: { id, type: 'extrude', depth, shape: { kind: 'rect', w: 'w', h: 20 } } });
+  const step = (id, depth) => ({ feature: { id, type: 'extrude', at: [id === 'new' ? 60 : 0, 0, 0], depth, shape: { kind: 'rect', w: 'w', h: 20 } } });
   const joint = (id, max) => ({ joint: { id, group: id, axis: 'Y', at: [0, 0, 0], min: 0, max, now: 0 } });
   const was = emptyPart();
   for (const line of [{ param: 'w', value: 40 }, { param: 'h', value: 9 }, step('base', 5), step('top', 5), step('gone', 5), joint('lid', 90), joint('arm', 90)]) applyLine(was, line);
@@ -2871,6 +2871,70 @@ test('a slower answer leaves alone what has changed since it was asked for', () 
 
   now.name = 'My clamp';
   assert.deepEqual(stillWanted([{ rename: 'Clamp' }, { say: 'Done.' }], was, now), [{ say: 'Done.' }]);
+});
+
+test('a slower answer does not bring back a group that was removed since', () => {
+  const was = emptyPart();
+  const base = { feature: { id: 'base', type: 'extrude', depth: 5, shape: { kind: 'rect', w: 40, h: 20 } } };
+  const lid = { feature: { ...base.feature, id: 'lid', group: 'lid', at: [0, 0, 5] } };
+  const arm = { feature: { ...base.feature, id: 'arm', group: 'arm', at: [0, 30, 0] } };
+  for (const line of [base, lid, arm]) applyLine(was, line);
+  const now = clone(was);
+  applyLine(now, { remove: 'lid' });
+  const joint = (id, group, more) => ({ joint: { id, group, axis: 'X', at: [0, 0, 0], min: 0, max: 90, now: 0, ...more } });
+  const dropped = [
+    { param: 'knob_d', value: 8 },
+    { feature: { id: 'lid_knob', type: 'cylinder', group: 'lid', at: [0, 0, 10], d: 'knob_d', h: 'post_h' } },
+    joint('lid_hinge', 'lid'),
+    { tie: { id: 'pin', groups: ['lid', 'arm'], at: [0, 0, 0] } },
+    { tie: { id: 'gears', joints: ['lid_hinge', 'arm_hinge'], ratio: 1 } },
+    { motion: { id: 'open', moves: [{ joint: 'lid_hinge', to: 90 }] } },
+    { ask: 'How wide is the knob?', params: ['knob_d'] },
+  ];
+  const kept = [{ param: 'post_h', value: 9 }, { feature: { id: 'post', type: 'cylinder', at: [9, 0, 5], d: 4, h: 'post_h' } }, joint('arm_hinge', 'arm'), { feature: { ...arm.feature, depth: 6 } }, { say: 'Done.' }];
+  assert.deepEqual(sortLate([...kept.slice(0, 1), ...dropped, ...kept.slice(1)], was, now), { wanted: kept, overtaken: true });
+  assert.deepEqual(sortLate(kept, was, now), { wanted: kept, overtaken: false });
+  assert.equal(sortLate([lid], was, now).overtaken, true);
+
+  applyLine(now, { feature: { ...lid.feature, id: 'new_lid' } });
+  assert.deepEqual(stillWanted([joint('lid_hinge', 'lid')], was, now), [joint('lid_hinge', 'lid')], 'they have made another');
+});
+
+test('a slower answer does not add what the words have put in that place since', () => {
+  const hole = (id, at, more) => ({ feature: { id, type: 'hole', axis: '-Z', at, d: 5, depth: 'through', ...more } });
+  const was = emptyPart();
+  for (const line of [{ param: 'w', value: 40 }, hole('old', [0, 0, 5])]) applyLine(was, line);
+  const now = clone(was);
+  const boss = { id: 'boss', type: 'cylinder', at: [30, 0, 5], d: 9, h: 4 };
+  const rib = (id, u) => ({ feature: { id, type: 'extrude', axis: '+Y', depth: 3, shape: { kind: 'path', start: [u, 0], to: [[u + 9, 0], [u, 9]] } } });
+  for (const line of [hole('left', ['w/4', 0, 5]), hole('corners', [-10, 10, 5], { repeat: { mirror: 'Y' } }), { feature: boss }, rib('rib', 0)]) applyLine(now, line);
+
+  const size = { param: 'x', value: 10.3 };
+  const dropped = [hole('hole_1', ['x', 0.2, 5]), hole('hole_2', [10, 0, 0], { axis: '+Z' }), hole('hole_3', [[-10, 10, 5], [-10, -10, 5]]), { feature: { ...boss, id: 'peg', d: 8 } }, rib('gusset', 0.2)];
+  for (const line of dropped) assert.deepEqual(sortLate([size, line], was, now), { wanted: line === dropped[0] ? [] : [size], overtaken: true }, line.feature.id);
+  const kept = [
+    hole('elsewhere', [15, 0, 5]), hole('across', [10, 0, 5], { axis: '+X' }), hole('in_lid', [10, 0, 5], { group: 'lid' }), hole('one_more', [[10, 0, 5], [20, 0, 5]]),
+    hole('beside_old', [0, 0, 5]), hole('tiny', [10.8, 0, 5], { d: 1 }), { feature: { ...boss, id: 'on_top', at: [30, 0, 9] } }, { feature: { ...boss, id: 'dent', op: 'cut' } }, rib('far_rib', 20),
+  ];
+  for (const line of kept) assert.deepEqual(sortLate([line], was, now), { wanted: [line], overtaken: false }, line.feature.id);
+});
+
+test('a slower answer does not put a plain number where a size that changed since is used', () => {
+  const plate = (w, h) => ({ feature: { id: 'plate', type: 'extrude', depth: 5, shape: { kind: 'rect', w, h } } });
+  const was = emptyPart();
+  for (const line of [{ param: 'w', value: 40 }, { param: 'h', value: 20 }, plate('w', 'h-2')]) applyLine(was, line);
+  const now = clone(was);
+  now.params.w.value = 50;
+  assert.deepEqual(sortLate([plate(40, 'h-2')], was, now), { wanted: [], overtaken: true });
+  assert.deepEqual(stillWanted([plate('40', 'h-2')], was, now), []);
+  for (const line of [plate('w', 18), plate('w-1', 'h')]) assert.deepEqual(stillWanted([line], was, now), [line], 'the size that changed is still used');
+});
+
+test('a new size of a slower answer waits for the line that uses it', () => {
+  const [d, w] = [{ param: 'd', value: 3 }, { param: 'w', value: 4 }];
+  const now = { ...emptyPart(), params: { w: { label: 'W', value: 3, unit: 'mm', source: 'guess' } } };
+  assert.deepEqual(unusedSizes([d, w], now), [d]);
+  assert.deepEqual(unusedSizes([d, w, { feature: { id: 'ball', type: 'sphere', d: 'd' } }], now), []);
 });
 
 test('a sentence that asks for a name is told from one that only holds those letters', () => {

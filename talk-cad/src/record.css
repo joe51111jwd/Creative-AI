@@ -36,8 +36,8 @@
 #record .bar-rec button { white-space: nowrap } .bar-rec:has(#stop-recording:disabled, #stop-recording[data-finishing]) #mark { display: none } #record .bar-rec #stop-recording { background: #fff; color: var(--deep); font-weight: 600 } #record .bar-rec button:disabled { opacity: .6; cursor: default }
 .brief { order: 9; flex: 1 1 200px; font-size: 14px; color: var(--pale); font-variant-numeric: tabular-nums } [data-record=only] :is(.brief, .unheard, .deaf, .voice-kept, #listen-again) { display: none }
 #record .bar-rec select { order: 10; flex: 0 1 170px; min-width: 110px; text-overflow: ellipsis } /* under the buttons, beside the numbers */
-:is(.unheard, .deaf, .voice-kept):not(:empty) { order: 8; flex: 1 1 100%; padding: 6px 12px; border-radius: 8px; background: var(--guess); color: #190600; font: 600 17px var(--head) }
-.bar-rec .voice-kept:not(:empty) { background: #0b1a4580; color: #fff; font-weight: 500 } /* good to know, nothing is wrong */
+:is(.unheard, .deaf, .voice-kept, .time-left):not(:empty) { order: 8; flex: 1 1 100%; padding: 6px 12px; border-radius: 8px; background: var(--guess); color: #190600; font: 600 17px var(--head) }
+.bar-rec :is(.voice-kept, .time-left):not(:empty) { background: #0b1a4580; color: #fff; font-weight: 500; font-variant-numeric: tabular-nums } /* good to know, nothing is wrong */
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
 .sides li { position: relative; padding: 6px 0 6px 28px; color: var(--pale) }
 .sides li::before { content: ''; position: absolute; left: 0; top: 9px; width: 18px; height: 18px; border: 2px solid #ffffff80; border-radius: 50% }

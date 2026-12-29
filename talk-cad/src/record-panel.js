@@ -192,7 +192,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     noneSeen();
     // While the model builds only the bar is shown, so the choice of camera moves there.
     box.replaceChildren(
-      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), ...(building() ? [live.select] : []), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), (live.kept = el('span', { className: 'voice-kept', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
+      el('div', { className: 'bar-rec' }, el('span', { className: 'dot' }), live.clock, (live.brief = el('span', { className: 'brief' })), ...(building() ? [live.select] : []), (live.unheard = el('span', { className: 'unheard', role: 'status' })), (live.deaf = el('span', { className: 'deaf', role: 'status' })), (live.kept = el('span', { className: 'voice-kept', role: 'status' })), (live.wait = el('span', { className: 'time-left', ariaHidden: 'true' })), (live.waitAloud = el('span', { className: 'aloud-only', role: 'status' })), live.listen, el('span', { className: 'grow' }), live.again, live.mark, (live.stop = el('button', { id: 'stop-recording', onclick: onStop }, 'Stop and save'))),
       live.glance,
       el('div', { className: 'pad' }, el('h2', {}, 'Show every side'), live.list,
         el('h2', {}, 'Being recorded'), facts));
@@ -220,6 +220,15 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
     live.stop.textContent = `Finishing${building() ? ' the model' : ''}. Press to stop now`;
   }
 
+  // What is being done now, and how long it can still take. Only what is being done is read aloud again, not every second.
+  function waiting(doing, ms) {
+    const seconds = Math.max(0, Math.ceil(ms / 1000));
+    const text = `${doing}, at most ${seconds} ${seconds === 1 ? 'second' : 'seconds'} left`;
+    if (live.wait.textContent !== text) live.wait.textContent = text;
+    if (live.doing !== doing) live.waitAloud.textContent = text;
+    live.doing = doing;
+  }
+
   // The films and the model so far are on disk, while the model is still catching up.
   function safe() {
     live.stop.textContent = 'Recording saved. Finishing the model. Press to stop now';
@@ -228,6 +237,8 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
 
   // The films have ended; the last files are still being made and written.
   function saving() {
+    live.wait.remove();
+    live.waitAloud.remove();
     live.stop.textContent = 'Saving the files';
     live.stop.disabled = live.select.disabled = live.again.disabled = true;
   }
@@ -299,7 +310,7 @@ export function createRecordPanel({ recorder, building, onBuild, onDevice, onGui
   before();
 
   return {
-    started, camera, stats, finishing, safe, saving, stopped, mark,
+    started, camera, stats, finishing, waiting, safe, saving, stopped, mark,
     carryOn: (can) => (more.hidden = !can),
     offersCarryOn: () => more.isConnected && !more.hidden,
     heard(plain, cause) {

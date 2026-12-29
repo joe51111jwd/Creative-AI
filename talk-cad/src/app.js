@@ -9,6 +9,7 @@ import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxTo
 import { asksLast, createEarlierParts, earlierAsked, MOST as MOST_EARLIER } from './earlier-parts.js';
 import { createEngine } from './engine.js';
 import { filmOf } from './film.js';
+import { LONGEST_WAIT, createDurations } from './finish.js';
 import { createKeptPictures } from './kept-pictures.js';
 import { picturesFromText, picturesToText } from './project-pictures.js';
 import { hollowGuesses, hollowQuestion } from './hollow.js';
@@ -2645,10 +2646,14 @@ async function ask(task, unprompted = false, beside = false) {
   mine.report = report; // the pictures waited for the last build
   mine.given = pics;
   let ok = false;
+  const began = Date.now();
   try {
     const causes = [...said.map((t) => t.event), ...pics.map((p) => p.shot?.event)].filter(Boolean);
     await send({ task, pics, effort: task === 'check' ? 'medium' : 'low', lastAsk: s.ask.text, mine, part: mine.part, talk: mine.talk, unfinished: unfinished.map((t) => t.text), causes: said.length ? causes : [...causes, why].filter(Boolean) });
-    if (aside.includes(mine)) await land(mine);
+    if (aside.includes(mine)) {
+      await land(mine);
+      lasted.add(task, Date.now() - began);
+    }
     mine.now = null; // a repair is about the part as it is
     if (mine !== turn) return;
     beneath(() => settleStandIn(mine));
@@ -2742,6 +2747,7 @@ async function ask(task, unprompted = false, beside = false) {
     askHollow(mine);
     why = mine.event ?? why;
     keepModel(mine, s.part);
+    lasted.add(task, Date.now() - began);
   }
   turn = null;
   busy(false);
@@ -4132,8 +4138,10 @@ async function keepSafe() {
 // What they said last is still being modelled when they press Stop, so that is
 // let finish, and is in the recording. So are the last sides they showed: those
 // not studied yet get one look together. Then the model is compared with the pictures
-// once, if it has changed since the last time. Pressing again stops at once.
+// once, if it has changed since the last time. Neither begins when it is not expected
+// to end in the time that is left. Pressing again stops at once.
 let finishing = false;
+const lasted = createDurations();
 
 // After Stop the part on screen is the one the recording gets, so no other part may take its place until it is saved.
 const partHeld = () => finishing || saving;
@@ -4154,27 +4162,39 @@ function forgetKept() {
 
 const behind = () => building && (!failedTask || againTimer) && (turn || aside.length || judging || crew.length || owed || s.talk.some((t) => t.fresh));
 const unseen = () => building && claude && !failedTask && s.part.features.length > 0 && camera.views.some((v) => !v.sent);
+// What whoever pressed Stop is waiting for now.
+function lastWork() {
+  const mine = turn ?? aside[0];
+  if (!mine) return judging ? WORKING.compare : crew.length ? WORKING.details : WORKING.words;
+  const text = workingOn(mine);
+  return text === WORKING.pictures ? 'Studying the last sides' : text;
+}
 async function catchUp(lastWords) {
   if (finishing) return (finishing = false);
   finishing = true;
   if (!owed) clearTimeout(auto.timer);
   auto.over = auto.checked = true; // nothing new is started
   rec.finishing();
+  const end = Date.now() + LONGEST_WAIT;
+  const left = () => end - Date.now();
+  const showWait = () => finishing && behind() && rec.waiting(lastWork(), left());
+  showWait();
+  const shown = setInterval(showWait, 200);
   await lastWords;
   if (finishing && building) keepSafe();
-  const end = Date.now() + 90000;
   const settled = async () => {
-    while (finishing && behind() && Date.now() < end) await wait(150);
+    while (finishing && behind() && left() > 0) await wait(150);
   };
   await settled();
-  if (finishing && !behind() && unseen()) {
+  if (finishing && !behind() && unseen() && lasted.fits('look', left())) {
     ask('look', true);
     await settled();
   }
-  if (finishing && !behind() && building && claude && !failedTask && auto.changed && comparable() && Date.now() < end) {
+  if (finishing && !behind() && building && claude && !failedTask && auto.changed && comparable() && lasted.fits('check', left())) {
     ask('check', true);
     await settled();
   }
+  clearInterval(shown);
   if (!finishing) return true; // the second press is doing the rest
   return (finishing = false);
 }

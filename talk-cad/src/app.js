@@ -2682,6 +2682,11 @@ async function ask(task, unprompted = false, beside = false) {
     return;
   }
   if (building && blocked && Date.now() < nextTry && !(serverGone && task === 'talk')) return tryLater(task);
+  const ended = !beside && task === 'talk' && s.talk.some((t) => t.fresh) && aside.find((mine) => mine.free);
+  if (ended) { // it goes into the model first, or it would wait through one sentence after another. Then it asks for these words itself
+    ended.wordsNext = true;
+    return ended.free();
+  }
   if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside(task === 'look' && !owed ? aside.filter((mine) => !isCheck(mine)) : aside);
   passJudge();
@@ -2778,7 +2783,7 @@ async function ask(task, unprompted = false, beside = false) {
       lasted.add(task, Date.now() - began);
     }
     mine.now = null; // a repair is about the part as it is
-    if (mine !== turn) return;
+    if (mine !== turn) return void askNext(mine); // dropped instead of put in
     beneath(() => settleStandIn(mine));
     ok = mine.ended = true;
   } catch (e) {
@@ -2793,7 +2798,7 @@ async function ask(task, unprompted = false, beside = false) {
       // The session has moved on without it, so nothing waits for another try.
       dropAside([mine]);
       sawSomething();
-      return checkIfWanted();
+      return askNext(mine) || checkIfWanted();
     }
     if (mine === turn) notCompared(mine);
     failedTask = wanted;
@@ -2849,7 +2854,7 @@ async function ask(task, unprompted = false, beside = false) {
       why = was;
     };
     mine.settling = true;
-    sendWaiting();
+    if (!askNext(mine)) sendWaiting(); // these words overtake the rebuild
     await engine.settled();
     mine.settling = false;
     if (mine !== turn) return;
@@ -2882,7 +2887,7 @@ async function ask(task, unprompted = false, beside = false) {
   if (ok) judge(mine);
   if (ok && auto.pieces === 'due' && byPiece() && !finishing) makePieces();
   // Words that failed before this one was done keep their wait.
-  const more = (ok ? !againTimer : againTimer) && (s.talk.some((t) => t.fresh && !said.includes(t)) || (ok && shots.length));
+  const more = (ok ? !againTimer : againTimer || mine.wordsNext) && (s.talk.some((t) => t.fresh && !said.includes(t)) || (ok && shots.length));
   if (more) schedule();
   sawSomething(); // also with more to send: a side may be studied beside it
   freeAside();
@@ -3042,7 +3047,14 @@ function handOn(mine) {
 
 const replaces = (mine) => mine.task === 'fill' || Boolean(owed); // owed: the words have made a rough sketch since
 
-// Lets what was overtaken go on, now that no other request is running: at the end if
+// The words that let this answer go first are asked for as soon as it is in, or was dropped. Returns whether there were any.
+function askNext(mine) {
+  if (!mine.wordsNext || !s.talk.some((t) => t.fresh)) return false;
+  ask('talk');
+  return true;
+}
+
+// Lets what was overtaken go on, now that no other request is running (ask() does so between two requests for words): at the end if
 // it has ended, and otherwise from its first line, unless it replaces a sketch.
 // One at a time: the other goes on when this one is done.
 function freeAside() {

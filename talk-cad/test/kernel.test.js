@@ -759,6 +759,32 @@ test('a loft through three sections can be hollow, open at either end', () => {
   }
 });
 
+const swelling = (more) => {
+  const sections = [[0, 40, 20], [30, 30, 15], [60, 34, 18]].map(([h, w, d]) => ({ h, shape: { kind: 'rect', w, h: d, r: 4 } }));
+  const out = kernel.build(part([{ id: 'l', type: 'loft', sections, ...more }]));
+  clean(out);
+  assert.equal(out.pieces, 1);
+  return { ...out, faces: kernel.body().faces.length };
+};
+
+test('a loft can run smoothly through its sections', () => {
+  const straight = swelling();
+  const smooth = swelling({ ruled: false });
+  assert.ok(smooth.faces < straight.faces, `${smooth.faces} faces, ${straight.faces} when straight`);
+  boxIs(smooth, [[-20, -10, 0], [20, 10, 60]]);
+});
+
+test.slow('a smooth loft can have soft edges', () => {
+  const smooth = swelling({ ruled: false });
+  const soft = swelling({ ruled: false, round: 1 });
+  assert.ok(soft.volume < smooth.volume && soft.volume > smooth.volume * 0.98, `${soft.volume} of ${smooth.volume}`);
+});
+
+test.slow('a smooth loft can be hollow', () => {
+  const out = swelling({ ruled: false, hollow: { t: 2, open: ['-Z'] } });
+  assert.ok(out.volume > 10000 && out.volume < 12000, `${out.volume}`);
+});
+
 test('a loft between two rectangles keeps its walls, and one without room stays solid', () => {
   const two = hollowLoft([[0, 60, 40], [20, 40, 30]], '-Z');
   clean(two);

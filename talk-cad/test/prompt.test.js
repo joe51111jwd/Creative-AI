@@ -28,6 +28,14 @@ test('Claude is told to draw a gradual bend as one curve', () => {
   assert.match(path, /"smooth":true on an arc .* or a curve makes it carry on from the side before it without a kink/);
 });
 
+test('Claude is told to loft a gradual taper as one smooth surface', () => {
+  const loft = stepsText().split('\n').find((l) => l.startsWith('loft '));
+  assert.match(loft, /"ruled":false gives one smooth surface through all sections/);
+  assert.match(loft, /width or height changes gradually along its length, such as a handle, a grip or a moulded arm; three to five sections are enough/);
+  assert.match(loft, /Leave it out for straight tapers and for sharp changes/);
+  assert.match(loft, /goes with "round" and "hollow"/);
+});
+
 test('Claude is told to follow an outline with a band', () => {
   const steps = stepsText();
   assert.match(steps, /"band":\{"w":width,"inset":distance\}/);

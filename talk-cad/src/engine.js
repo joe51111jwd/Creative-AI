@@ -4,6 +4,7 @@
 // one is started and that step is left out until it or one of its sizes changes.
 // What only gives a warning is looked for once the part shows, until something newer comes.
 import { beltProblems } from './belt-check.js';
+import { boreProblems } from './bore-check.js';
 import { camProblems } from './cam-check.js';
 import { carrierProblems, linkageProblems } from './linkage.js';
 import { meshingProblems } from './meshing.js';
@@ -18,7 +19,7 @@ import { wormProblems } from './worm.js';
 const FILES_IDLE = 10000; // ms the file worker is kept after its last file: it holds a whole CAD engine in memory
 
 /** What is wrong with the joints and ties of a part, as far as it can be told without building it. */
-export const movementProblems = (part) => [linkageProblems, carrierProblems, meshingProblems, beltProblems, rackProblems, camProblems, ringProblems, screwProblems, wormProblems, shaftProblems].flatMap((find) => find(part));
+export const movementProblems = (part) => [linkageProblems, carrierProblems, meshingProblems, beltProblems, rackProblems, camProblems, ringProblems, screwProblems, wormProblems, shaftProblems, boreProblems].flatMap((find) => find(part));
 
 // The newer job's part, with what both were to show.
 const join = (old, job) => ({
@@ -300,7 +301,7 @@ export function createEngine({ onBuilt, onChecked, onPose = () => {}, onStatus, 
     async problemsOf(part) {
       const { part: known, problems } = without(part);
       const out = await makeFile({ type: 'build', part: clone(known), ghosts: [], whole: true });
-      return [...out.problems, ...problems, ...linkageProblems(part), ...carrierProblems(part), ...meshingProblems(part), ...beltProblems(part), ...rackProblems(part), ...camProblems(part), ...ringProblems(part), ...screwProblems(part), ...wormProblems(part), ...shaftProblems(part)];
+      return [...out.problems, ...problems, ...linkageProblems(part), ...carrierProblems(part), ...meshingProblems(part), ...beltProblems(part), ...rackProblems(part), ...camProblems(part), ...ringProblems(part), ...screwProblems(part), ...wormProblems(part), ...shaftProblems(part), ...boreProblems(part)];
     },
     export: (part, format) => makeFile({ type: 'export', part: clone(without(part).part), format }),
     // The same for a printer, without what is bought: { data, bought, pieces }, with a list of { part, count } and how many pieces are in it.

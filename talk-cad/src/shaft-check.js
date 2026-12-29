@@ -6,14 +6,14 @@ import { PARALLEL, THIN, dot, fromAxis, minus, mm } from './meshing.js';
 import { evaluate, isBody, isBought, scopeOf, spanOf, standsAt } from './model.js';
 
 const ROOM = 0.2; // mm that a printed hole is made wider than its shaft
-const LOOSE = 0.5; // mm that it may be wider before the gear spins on the shaft
-const HAIR = 0.01; // mm that sizes and axes may be off
+export const LOOSE = 0.5; // mm that it may be wider before the gear spins on the shaft
+export const HAIR = 0.01; // mm that sizes and axes may be off
 const cuts = (f) => f.type === 'hole' || f.op === 'cut';
 const sameGroup = (a, b) => (a.group ?? '') === (b.group ?? '');
-const shared = (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
-const isLong = ([from, to]) => to - from >= THIN;
+export const shared = (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+export const isLong = ([from, to]) => to - from >= THIN;
 
-const partOf = (f, scope) => boughtPart(f.part, f.len === undefined ? undefined : evaluate(f.len, scope));
+export const partOf = (f, scope) => boughtPart(f.part, f.len === undefined ? undefined : evaluate(f.len, scope));
 
 // The round solids of a bought part about its own axis, each as { across, from, to } along it.
 const roundsOf = ({ solids }) => solids.filter(({ d, af, at }) => (d ?? af) && !at.some(Boolean)).map(({ d, af, from, to }) => ({ across: d ?? af, from, to }));
@@ -32,13 +32,14 @@ function widthsOf(f, scope) {
 }
 
 // Where a step lies around the axis of a shaft, as { across, span }, with `span` from where to where it runs along that axis.
-function around(f, shaft, scope) {
+// `widths` gives what to look at in it: its solids, or for another check its holes.
+export function around(f, shaft, scope, widths = widthsOf) {
   try {
     const places = (standsAt(f.type === 'cylinder' ? { ...f, h: f.h ?? f.depth } : f, scope) ?? [])
       .filter(({ mid, dir }) => Math.abs(dot(dir, shaft.dir)) >= PARALLEL && fromAxis(mid, shaft) <= HAIR);
     return places.flatMap(({ mid, dir }) => {
       const [middle, way] = [dot(minus(mid, shaft.at), shaft.dir), Math.sign(dot(dir, shaft.dir))];
-      return widthsOf(f, scope).map(({ across, from, to }) => ({ across, span: [middle + from * way, middle + to * way].sort((a, b) => a - b) }));
+      return widths(f, scope).map(({ across, from, to }) => ({ across, span: [middle + from * way, middle + to * way].sort((a, b) => a - b) }));
     });
   } catch {
     return []; // a size cannot be worked out: the build report tells
@@ -46,12 +47,14 @@ function around(f, shaft, scope) {
 }
 
 // The shafts of a motor, each as { id, d, at, dir, spans }. None for a servo, whose shaft carries a horn.
-function shaftsOf(f, scope) {
+// `thick` gives the diameter of the shaft in a bought part, and nothing when it has none.
+export function shaftsOf(f, scope, thick = (part) => part.shaft) {
   try {
     const part = partOf(f, scope);
-    if (!part.shaft || f.part.startsWith('servo')) return [];
-    const spans = roundsOf(part).filter(({ across }) => across === part.shaft).map(({ from, to }) => [from, to]);
-    return (standsAt(f, scope) ?? []).map(({ mid, dir }) => ({ id: f.id, d: part.shaft, at: mid, dir, spans }));
+    const d = thick(part);
+    if (!d || f.part.startsWith('servo')) return [];
+    const spans = roundsOf(part).filter(({ across }) => across === d).map(({ from, to }) => [from, to]);
+    return (standsAt(f, scope) ?? []).map(({ mid, dir }) => ({ id: f.id, d, at: mid, dir, spans }));
   } catch {
     return [];
   }

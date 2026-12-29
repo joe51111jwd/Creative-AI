@@ -3638,11 +3638,11 @@ export function splitBefore(text, fits) {
   return null;
 }
 
-const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|that|this)|(undo|revert|take back) ((the|that|this|my) )?((last|previous) )?(change|one|step|thing)|undo what you just did|go back( one( step)?)?|(go back|revert) to the (previous|last) version|revert|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/;
+const UNDO_ONE = /^(undo( once)?|(undo|revert) (it|that|this)|(undo|revert|take back) ((the|that|this|my) )?((last|previous) )?(change|one|step|thing)|undo what you just did|reverse that|step back|go back( one( step)?| a step)?|(go back|revert) to the (previous|last) version|revert|scratch that|take (that|it) back|never ?mind that|cancel (that|it))$/;
 const UNDO_ALL = /^((undo|revert) (everything|it all|all(( of)? (it|that|this))?|all( of)?( the| my| your)? changes)|take (everything|it all) back)$/;
 const UNDO_MANY = /^((undo|revert|take back) ((the )?(last|previous) )?#( (changes?|things?|steps?|edits?))?( you( just)? (made|did))?|(undo|revert)( it| that)? # times?|go back # ?(steps?|changes?|versions?|times?)?)$/;
 
-const REJECTS = /^(i (didn't|did not) mean that|(that's|that is|that was) not what i meant|that wasn't what i meant|(it|that) was better before|i liked (it|that) better before|put it back (to )?(the way|how) it was( before)?)$/;
+const REJECTS = /^(i (didn't|did not) mean that|(that's|that is|that was) not what i meant|that wasn't what i meant|(it|that) (was|looked) better before|i liked (it|that) better before|i liked the old (one|version) better|the old (one|version) was better|that made it worse|(that's|that is) worse|change (it|that) back|(put it back (to )?|go back to )(the way|how) it was( before)?)$/;
 
 // Whether a whole sentence in plain words rejects the last change without saying undo. What follows it in a longer one says what they do want.
 export const rejectsLast = (plain) => REJECTS.test(plain);

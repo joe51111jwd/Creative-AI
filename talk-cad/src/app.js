@@ -1560,8 +1560,8 @@ const NEW_PROJECT = [/^(?:new|(?:start|start on|begin|make|do) a new) (project|m
 const WHOLE_COMMANDS = [
   [/^put it back (to )?(the way|how) it was( before)?$/, () => putPiecesBack(), () => viewer.out.length > 0], // like "put it back"
   [{ exec: (words) => (/^bring (?:it|that|them) back$/.test(words) ? lastReturn() : null) }, onScreen((bringBack) => bringBack())],
-  // "I didn't mean that" may also answer Claude's question.
-  [{ exec: (words) => rejectsLast(words) && words }, onScreen(() => undo()), (words) => canCancel() || !claudeAsks() || !words.includes(' mean')],
+  // "I didn't mean that", "the old one was better" and "that's worse" may also answer Claude's question.
+  [{ exec: (words) => rejectsLast(words) && words }, onScreen(() => undo()), (words) => canCancel() || !claudeAsks() || !/ mean|^the old |^that(?:'s| is) worse$/.test(words)],
   [{ exec: (words) => rulerSettled(words, s.part) }, settleRuler],
   [{ exec: (words) => turnedRound(words, s.part) }, turnRound], // what follows in a longer sentence may say which way, so that goes to Claude
   [{ exec: (words) => pieceSizeAsked(words, s.part) }, viewOnly(sayPieceSize)], // before the one size that a piece may have, such as its thickness

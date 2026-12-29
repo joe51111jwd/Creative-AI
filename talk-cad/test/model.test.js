@@ -4085,19 +4085,22 @@ test('how many steps a sentence asks to undo is read from the whole of it', () =
     'Go back two steps': 2, 'Go back 4': 4, 'Undo the last two': 2, 'Take back the last two changes': 2, 'Undo the last twenty-one steps': 21, 'Undo the last two things you did': 2,
     'Undo everything': Infinity, 'Undo all changes': Infinity, 'Undo all of that': Infinity,
     'Undo that last change': 1, 'Undo my last change.': 1, 'Undo the change': 1, 'Undo that one': 1, 'Undo this step': 1, 'Revert the previous change': 1, 'Take back the last change': 1, 'Can you take back that change?': 1,
+    'Reverse that': 1, 'Can you reverse that?': 1, 'Step back': 1, 'Go back a step.': 1,
     'Take back the last three changes': 3, 'Undo all': Infinity, 'Revert all, please.': Infinity,
   };
   for (const [said, steps] of Object.entries(cases)) assert.equal(stepsToUndo(plainWords(said)), steps, said);
-  for (const said of ['Undo the hole', 'Undo that last hole', 'Take back the lid', 'Undo the change to the lid', 'Undo that one on the left', 'Undo all the holes', 'Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes']) assert.equal(stepsToUndo(plainWords(said)), null, said);
+  for (const said of ['Undo the hole', 'Undo that last hole', 'Take back the lid', 'Undo the change to the lid', 'Undo that one on the left', 'Undo all the holes', 'Undo the two holes on the left', 'Undo the last two holes', 'Undo the two steps on the left', 'Undo step 2', 'Undo the last two changes and make it wider', 'Undo everything on the left', 'Undo the last zero changes', 'Undo one and a half steps', 'Go back 5 mm', 'Go back to the front', 'Go back to the two holes', 'Two changes', 'Step back the wall 2 mm', 'Step back 2 mm', 'Reverse the lid', 'Reverse that hole', 'Go back a step on the left']) assert.equal(stepsToUndo(plainWords(said)), null, said);
 });
 
 test('a whole sentence that rejects the last change asks to undo it, and a longer one does not', () => {
-  const rejecting = ["I didn't mean that", 'I did not mean that.', "That's not what I meant!", "That wasn't what I meant", 'It was better before', 'That was better before.', 'I liked it better before', 'Put it back the way it was', 'Please put it back how it was'];
+  const rejecting = ["I didn't mean that", 'I did not mean that.', "That's not what I meant!", "That wasn't what I meant", 'It was better before', 'That was better before.', 'I liked it better before', 'Put it back the way it was', 'Please put it back how it was',
+    'Change it back', 'Change that back, please', 'Go back to how it was', 'Go back to the way it was before', 'I liked the old one better', 'I liked the old version better.', 'The old one was better', 'The old version was better', 'That made it worse!', "That's worse", 'That is worse', 'It looked better before'];
   for (const said of rejecting) {
     assert.ok(rejectsLast(plainWords(said)), said);
     assert.equal(stepsToUndo(plainWords(said)), 1, said);
   }
-  for (const said of ["I didn't mean that, I meant the other hole", "I didn't mean that hole", 'The lid was better before', 'It was better before the hole', 'Put the lid back the way it was', 'That is what I meant', 'It is better than before']) {
+  for (const said of ["I didn't mean that, I meant the other hole", "I didn't mean that hole", 'The lid was better before', 'It was better before the hole', 'Put the lid back the way it was', 'That is what I meant', 'It is better than before',
+    'Change it back to 40', 'Change it back to how the lid was', 'Change the lid back', 'Go back to how it was with the lid', 'I liked the old lid better', 'The old one was better for the lid', 'That made the lid worse', "That's worse than the hole", 'The lid looked better before']) {
     assert.ok(!rejectsLast(plainWords(said)), said);
     assert.equal(stepsToUndo(plainWords(said)), null, said);
   }

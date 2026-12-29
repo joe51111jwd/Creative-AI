@@ -1032,3 +1032,40 @@ Scores are out of 100, runs 1, 2, 3 in order, for the model that was left after 
 - Evidence: with the rule and its test, outside the repo, test/prompt.test.js passed, 79 of 79. The scores are above
 - Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
 - Next step: do not try these words again as they are. A new try needs a practice thing whose score hangs on its outline, seen first straight and then slanted, and whose runs differ little
+
+### Entry 034
+- Date: 2026-12-29 03:23 PST
+- Agent: Claude Code
+- Goal: score the bottle (`shape-bottle`) three times with pictures cut to the part and three times with whole ones, now that a piece held apart stays in the cut picture, T-041b (card #1095, part of #1037)
+- What changed: nothing in the app, the prompt, the tests or the test things. This entry only
+- Commands, run in talk-cad, both at commit 5d415ad7 (5d415ad781a4a8b651d81990de6653d5d97016c6), which contains 8138f2fa. Sonnet at low effort, no `--check`:
+  - `npm run eval -- shape-bottle --runs 3 --at-once 1 --out /tmp/t041b1.D5zO/cut`, 02:40 to 02:50
+  - `npm run eval -- shape-bottle --runs 3 --at-once 1 --whole --out /tmp/t041b1.D5zO/whole`, 03:16 to 03:23
+- Result, 6 of 6 runs finished. The body is "fixed" in the rows of `eval.mjs`. The true bottle is 88 mm high and 44 mm wide, twice as high as wide
+
+  | pictures | run | shape | body | cap | height (mm) | width (mm) | height / width | failed |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | cut | 1 | 79.7 | 84.1 | 44.5 | 122 | 60 | 2.03 | - |
+  | cut | 2 | 77.2 | 81.3 | 48.6 | 119.2 | 60 | 1.99 | - |
+  | cut | 3 | 65.0 | 70.2 | 31.8 | 125 | 60 | 2.08 | - |
+  | whole | 1 | 80.6 | 87.2 | 40.7 | 120 | 60 | 2.00 | - |
+  | whole | 2 | 81.1 | 86.0 | 48.4 | 120 | 60 | 2.00 | - |
+  | whole | 3 | 67.3 | 72.2 | 39.7 | 120 | 60 | 2.00 | - |
+
+  | mean (spread, highest minus lowest) | cut | whole | cut loses | larger spread |
+  | --- | --- | --- | --- | --- |
+  | shape | 74.0 (14.7) | 76.3 (13.8) | 2.4 | 14.7 |
+  | body | 78.5 (13.9) | 81.8 (15.0) | 3.3 | 15.0 |
+  | cap | 41.6 (16.8) | 42.9 (8.7) | 1.3 | 16.8 |
+
+- What it shows:
+  - **no, cut pictures do not lose more on average than the runs differ**: not in the shape, nor in the body or the cap. Three runs each cannot tell a loss this small from chance, so this does not show that there is none
+  - before 8138f2fa it was whole 82.7 (12.0) and cut 67.2 (18.8), a loss of 15.5. Of the 13.1 points by which the gap is smaller, 6.8 are cut pictures scoring higher and 6.4 are whole ones scoring lower. Whole pictures are not touched by 8138f2fa, so a shift of about 6 points comes from something else, such as chance or the other changes since. How much of the gain is due to 8138f2fa cannot be said from this
+- Decisions (and why):
+  - the cut round was made by an agent before this one, which was stopped while waiting to start the whole round. All three of its runs had finished, at the same commit, so they were kept and not made again. No run was started twice or thrown away
+- Problems:
+  - **the cut round was not alone the whole time**: another agent's `shape-egg-case` started at about 02:43, during run 1, and ran beside it until it was finished. No run came near its time limit. Nothing else was seen beside the whole round, checked every 20 s
+  - the load of the Mac was 71 to 108 at the start and end of the cut round and 20 to 28 at those of the whole one, so their seconds cannot be compared
+- Evidence: pictures, answers, models, rows, logs and the scripts `go.sh` and `table.mjs` are in `/tmp/t041b1.D5zO`, which macOS clears after a while
+- Brief conflicts or change requests: none
+- Next step: the pebble case the same way, then the verdict in talk-cad/TRIED.md, both later parts of #1037

@@ -66,15 +66,65 @@ const DRAWN = {
   '*': [7.1, ['2.65,2.8 4.45,2.8 4.45,4.8 6.2,3.8 7.1,5.4 5.35,6.4 7.1,7.4 6.2,9 4.45,8 4.45,10 2.65,10 2.65,8 0.9,9 0,7.4 1.75,6.4 0,5.4 0.9,3.8 2.65,4.8']],
   _: [7, ['0,0 7,0 7,2 0,2']],
   '°': [5, ['1.5,5 3.5,5 5,6.5 5,8.5 3.5,10 1.5,10 0,8.5 0,6.5'], ['2.2,6.6 2.8,6.6 3.4,7.2 3.4,7.8 2.8,8.4 2.2,8.4 1.6,7.8 1.6,7.2']],
+  // Letters that Unicode does not split into a capital and a mark.
+  Æ: [12, ['0,0 2,0 2,3 5,3 5,0 12,0 12,2 7,2 7,4 11,4 11,6 7,6 7,8 12,8 12,10 2,10 0,8'], ['2,5 5,5 5,8 3,8 2,7']],
+  Œ: [12, ['2,0 12,0 12,2 7,2 7,4 11,4 11,6 7,6 7,8 12,8 12,10 2,10 0,8 0,2'], ['3,2 5,2 5,8 3,8 2,7 2,3']],
+  Ø: [10, ['3,0 7,0 9.5,2.5 9.5,7.5 8.8,8.2 10,9.7 8.6,11 7.45,9.55 7,10 3,10 0.5,7.5 0.5,2.5 1.2,1.8 0,0.3 1.4,-1 2.55,0.45'], ['2.5,3.4 6.2,8 3.8,8 2.5,6.7', '7.5,6.6 3.8,2 6.2,2 7.5,3.3']],
+  Ł: [8.5, ['1.5,0 8.5,0 8.5,2 3.5,2 3.5,4.4 5.5,5.6 5.5,7.6 3.5,6.4 3.5,10 1.5,10 1.5,5.2 0,4.3 0,2.3 1.5,3.2']],
+  Đ: [9.5, ['1.5,0 7,0 9.5,2.5 9.5,7.5 7,10 1.5,10 1.5,6 0,6 0,4 1.5,4'], ['3.5,2 6,2 7.5,3.5 7.5,6.5 6,8 3.5,8 3.5,6 5,6 5,4 3.5,4']],
+  Þ: [8, ['0,0 2,0 2,2 6,2 8,4 8,6 6,8 2,8 2,10 0,10'], ['2,4 5.2,4 6,4.8 6,5.2 5.2,6 2,6']],
+};
+DRAWN.Ð = DRAWN.Đ;
+
+// The marks of accented letters, drawn the same way: those above a letter stand on 0, and those below hang from it.
+const ABOVE = {
+  '\u0300': [4, ['1.8,0 4,0 2.6,2.8 0,2.8']], // grave
+  '\u0301': [4, ['0,0 2.2,0 4,2.8 1.4,2.8']], // acute
+  '\u0302': [6, ['0,0 2.4,0 3,0.8 3.6,0 6,0 4,3 2,3']], // circumflex
+  '\u0303': [7, ['0,0 2,1.1 5,0 7,1.1 7,3.1 5,2 2,3.1 0,2']], // tilde
+  '\u0304': [5, ['0,0 5,0 5,1.8 0,1.8']], // macron
+  '\u0306': [6, ['1.6,0 4.4,0 6,1.6 6,3 4.2,3 4.2,2.3 3.7,1.8 2.3,1.8 1.8,2.3 1.8,3 0,3 0,1.6']], // breve
+  '\u0307': [2, ['0,0 2,0 2,2 0,2']], // dot
+  '\u0308': [5.5, ['0,0 2,0 2,2 0,2', '3.5,0 5.5,0 5.5,2 3.5,2']], // diaeresis
+  '\u030A': [5, ['1.4,0 3.6,0 5,1.4 5,3.6 3.6,5 1.4,5 0,3.6 0,1.4'], ['2.1,1.6 2.9,1.6 3.4,2.1 3.4,2.9 2.9,3.4 2.1,3.4 1.6,2.9 1.6,2.1']], // ring
+  '\u030B': [8.2, ['0,0 2.2,0 4,2.8 1.4,2.8', '4.2,0 6.4,0 8.2,2.8 5.6,2.8']], // double acute
+  '\u030C': [6, ['2,0 4,0 6,3 3.6,3 3,2.2 2.4,3 0,3']], // caron
+};
+const BELOW = {
+  '\u0323': [2, ['0,-2 2,-2 2,0 0,0']], // dot
+  '\u0326': [2, ['0,-3 1.4,-3 2,-1.6 2,0 0,0']], // comma
+  '\u0327': [4, ['0,-3.6 3,-3.6 4,-2.6 4,0 2,0 2,-1.8 0,-1.8']], // cedilla
+  '\u0328': [4, ['1,-3.6 4,-3.6 4,-1.8 2,-1.8 2,0 0,0 0,-2.6']], // ogonek
 };
 
 const parsed = (loops = []) => loops.map((loop) => loop.split(' ').map((p) => p.split(',').map(Number)));
-const LETTERS = new Map(Object.entries(DRAWN).map(([char, [width, outer, inner]]) => [char, { width, outer: parsed(outer), inner: parsed(inner) }]));
+const read = (drawn) => new Map(Object.entries(drawn).map(([char, [width, outer, inner]]) => [char, { width, outer: parsed(outer), inner: parsed(inner) }]));
+const [LETTERS, OVER, UNDER] = [DRAWN, ABOVE, BELOW].map(read);
 
 // What dictation and typing on a Mac give for the plain signs.
 const plainSigns = (text) => text.replace(/[‘’‚‛ʼ′]/g, "'").replace(/[“”„‟″]/g, '"').replace(/[‐‑‒–—―−]/g, '-');
 
-const charsOf = (text) => [...plainSigns(String(text)).trim().replace(/\s+/g, ' ').toUpperCase()];
+// Each with the marks that belong to it, in whichever way it was typed.
+const charsOf = (text) => plainSigns(String(text).toUpperCase()).trim().replace(/\s+/g, ' ').replaceAll('ẞ', 'SS').normalize('NFC').match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+
+const moved = (loops, x, y) => loops.map((loop) => loop.map(([u, v]) => [u + x, v + y]));
+
+// A letter with its marks in the middle above and below it, each clear of the one before, or undefined when one of them is not drawn.
+function drawn(char) {
+  const [base, ...marks] = char.normalize('NFD');
+  const letter = LETTERS.get(base);
+  if (!letter || !marks.length) return letter;
+  const found = marks.map((mark) => OVER.get(mark) ?? UNDER.get(mark));
+  if (found.includes(undefined)) return undefined;
+  const width = Math.max(letter.width, ...found.map((mark) => mark.width));
+  const placed = ({ outer, inner, width: own }, y) => ({ outer: moved(outer, (width - own) / 2, y), inner: moved(inner, (width - own) / 2, y) });
+  const parts = [placed(letter, 0)];
+  marks.forEach((mark, i) => {
+    const ys = parts.flatMap(({ outer }) => outer.flat().map(([, y]) => y));
+    parts.push(placed(found[i], OVER.has(mark) ? Math.max(HIGH, ...ys) + GAP : Math.min(0, ...ys) - GAP));
+  });
+  return { width, outer: parts.flatMap(({ outer }) => outer), inner: parts.flatMap(({ inner }) => inner) };
+}
 
 /** Whether the point [x, y] lies inside a loop. */
 export const isWithin = ([x, y], loop) => loop.reduce((odd, [ax, ay], i) => {
@@ -83,15 +133,18 @@ export const isWithin = ([x, y], loop) => loop.reduce((odd, [ax, ay], i) => {
 }, false);
 
 /** The characters of a text that are not drawn, each once. */
-export const unknownChars = (text) => [...new Set(charsOf(text).filter((char) => !LETTERS.has(char)))];
+export const unknownChars = (text) => [...new Set(charsOf(text).filter((char) => !drawn(char)))];
 
 /**
  * A text in capitals `h` high, centred on [0, 0]: { width, letters }, with each letter and its loops as
- * { char, outer, inner }. Letters never overlap. What is not drawn is left out.
+ * { char, outer, inner }. Marks reach out above and below the capitals. Letters never overlap. What is not drawn is left out.
  */
 export function layOut(text, h) {
   const k = h / HIGH;
-  const known = charsOf(text).flatMap((char) => (LETTERS.has(char) ? { char, ...LETTERS.get(char) } : []));
+  const known = charsOf(text).flatMap((char) => {
+    const letter = drawn(char);
+    return letter ? { char, ...letter } : [];
+  });
   const width = known.reduce((sum, letter) => sum + letter.width + GAP, -GAP);
   let x = -width / 2;
   const letters = known.map((letter) => {

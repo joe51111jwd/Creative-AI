@@ -39,6 +39,39 @@ test('every character is drawn with its holes open', () => {
   assert.deepEqual(unknownChars(`${EVERY} ${EVERY.toLowerCase()}`), []);
 });
 
+// The least distance between two loops that do not cross: from a corner of one to a side of the other.
+const apart = (a, b) => Math.min(...[[a, b], [b, a]].flatMap(([from, to]) => from.flatMap(([x, y]) => to.map(([x1, y1], i) => {
+  const [x2, y2] = to[(i + 1) % to.length];
+  const t = Math.max(0, Math.min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / ((x2 - x1) ** 2 + (y2 - y1) ** 2)));
+  return Math.hypot(x - x1 - t * (x2 - x1), y - y1 - t * (y2 - y1));
+}))));
+
+test('names with accents are raised and cut in with every mark', () => {
+  // The number of separate bodies: each letter, and each piece of a mark.
+  const names = { JOSÉ: 5, MÜLLER: 8, ZOË: 5, FRANÇOIS: 9, ØRSTED: 6, 'Åsa Nuñez': 10, 'Łukasz Dvořák': 14, 'Bjørn Þór': 9, 'Đặng Nguyễn': 14, 'Żółć Ąę': 11, 'Őrsi Ğül İnci Țară': 23 };
+  for (const [name, count] of Object.entries(names)) {
+    assert.deepEqual(unknownChars(name), []);
+    const loops = layOut(name, 10).letters.flatMap(({ outer }) => outer);
+    assert.equal(loops.length, count, name);
+    loops.forEach((loop, i) => loops.slice(i + 1).forEach((other) => assert.ok(apart(loop, other) > 1.3, `${name}: ${apart(loop, other)}`)));
+  }
+  const board = { ...plate, shape: { kind: 'rect', w: 200, h: 40 } };
+  for (const name of ['JOSÉ', 'MÜLLER', 'ZOË', 'FRANÇOIS', 'ØRSTED', 'ÅỄĐ']) {
+    near(build(board, words(name)).volume, 200 * 40 * 5 + inkOf(name));
+    near(build(board, words(name, { op: 'cut', axis: '-Z' })).volume, 200 * 40 * 5 - inkOf(name));
+  }
+});
+
+test('a mark is drawn however it was typed, and leaves the letters where they are', () => {
+  assert.deepEqual(layOut('Jose\u0301', 10), layOut('JOSÉ', 10));
+  assert.deepEqual(layOut('Weiß', 10), layOut('WEISS', 10));
+  assert.deepEqual(layOut('ẞ', 10), layOut('SS', 10));
+  const [plain, marked] = ['MULLER, JOSE', 'MÜLLER, JOSÉ'].map((text) => layOut(text, 10));
+  assert.equal(marked.width, plain.width);
+  assert.deepEqual(marked.letters.map(({ outer }) => outer[0]), plain.letters.map(({ outer }) => outer[0]));
+  assert.deepEqual(unknownChars('É\u20DD e\u20DD 한'), ['É\u20DD', 'E\u20DD', '한']);
+});
+
 test('names and notes with signs are raised and engraved without a warning', () => {
   for (const text of ["DAD'S", '50%', 'HI!', 'WHY?']) {
     near(build(plate, words(text)).volume, 80 * 30 * 5 + inkOf(text));
@@ -159,6 +192,11 @@ test.slow('a name with "wrap" stands on the wall of a cup with all its letters',
     const top = volume - all(body, words, inner).volume;
     assert.ok(Math.abs(top / (inkOf('JAMES 24', 12) * 0.1) - 1) < 0.05, `${top}`);
   }
+});
+
+test('a name with accents goes around the wall of a cup', () => {
+  const added = all(cup(), name({}, 'ZOË Å')).volume - all(cup()).volume;
+  assert.ok(Math.abs(added / (inkOf('ZOË Å', 12) * 2) - 1) < 0.05, `${added}`);
 });
 
 test.slow('a name with "wrap" is cut into a round body on each axis', () => {

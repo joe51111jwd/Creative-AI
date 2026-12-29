@@ -3650,7 +3650,7 @@ const START = new RegExp(`^(?:(?:${POLITE_START})[\\s,.!]+)+`, 'i');
 const GOING_ON = 'alright|all right|well|then|great|cool|nice|perfect';
 const YES = 'yeah|yes|yep|yup';
 const COMMAND_VERB = "undo|redo|revert|scratch|take|cancel|never ?mind|forget|ignore|put|hide|show|unhide|bring|zoom|explode|disassemble|(?:re)?assemble|close|shut|open|go|make|let|let['’]s|animate|start|save|export|download|load|try|retry|use|switch|change|new|next|begin|do|clear|delete|remove|erase|lose|get|throw|name|call|rename|check|compare|freeze|measure|read|limit|raise|lower|move|shift|nudge|look|help|mark|finish|rotate"
-  + '|(?:slide|pull|push|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
+  + '|(?:slide|pull|push|scoot|swing|lift|fold|flip|tilt|turn|spin|stop|pause|play|hold|scrap|ditch) (?:the|it|that|this|those|them|both|everything|on|off|listening|reading)|(?:stop|pause)$'
   + '|the|its?|that|this|i|we|in|from|what|how|where|which|is|are|does|can|could';
 const startWith = (reactions) => {
   const before = `(?:${POLITE_START}|${reactions})[\\s,.!]+`;
@@ -4130,9 +4130,9 @@ export function putBackIn(part, was, { steps, groups }) {
   return next;
 }
 
-const WAY = '(?:to the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to the (?:front|back)';
+const WAY = '(?:to(?:wards?)? the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to(?:wards?)? the (?:front|back)';
 // The "over" of "move the hole over 5 mm to the left" adds nothing. In "by over 5 mm" it is more than that, so there it doesn't fit.
-const moveBy = (way) => new RegExp(`^(?:move|shift|slide|nudge) the (?<name>.+?) (?:(?:over )?(?:by )?# (?<after>${way})|(?<before>${way}) (?:over )?(?:by )?#)$`);
+const moveBy = (way) => new RegExp(`^(?:move|shift|slide|nudge|push|pull|bring|scoot) the (?<name>.+?) (?:(?:over )?(?:by )?# (?<after>${way})|(?<before>${way}) (?:over )?(?:by )?#)$`);
 const MOVE = moveBy(WAY);
 const MOVE_HIGHER = moveBy('higher|lower');
 const RAISE = /^(?<verb>raise|lift|lower) the (?<name>.+?) (?:by )?#$/;
@@ -4141,6 +4141,10 @@ const BY_A_BIT = new RegExp(`(?<= )${A_BIT}(?= |$)`);
 // "The hole needs to go 5 mm to the left" and "put the hole 5 mm higher" as a "move the hole ...". In "should be over 5 mm to the left" it is more than that.
 const WISHED = /^(?:put the (?<put>.+?)|the (?<name>.+?) (?:should|must|(?:needs?|has|have|ought) to) (?:be moved|move|(?<loose>go|be(?! over))))(?= )/;
 const FURTHER_ON = new RegExp(` (?:further|farther)(?= (?:${WAY})(?: (?:by )?#)?$)`); // "5 mm further left", "further to the left by 5 mm"
+// "The slot is 5 mm too high" or "too far left by 5 mm": it is to go the opposite way.
+const MISPLACED = new RegExp(`^the (?<name>.+?)(?: is| are|'s) (?:# )?too (?<wrong>high|low|far (?:${WAY}))(?: by #)?$`);
+const OPPOSITE = { high: 'lower', low: 'higher', up: 'down', down: 'up', left: 'to the right', right: 'to the left', forward: 'back', front: 'back', back: 'forward' };
+const sideOf = (way) => way.split(' ').at(-1).replace(/(?<=back)wards?$|s$/, '');
 const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], higher: [2, 1], down: [2, -1], lower: [2, -1] }; // the axis, and which way along it
 
 // Whether all copies of a step go the same way when its "at" moves along axis `k`. Those turned about a fixed point or mirrored along that axis do not.
@@ -4168,15 +4172,33 @@ function littleWay(longest, unit) {
   return Math.max(0.5 / MM[unit], nearest);
 }
 
+// The move in a sentence that says where a thing should be or what is wrong with its place, with # for the distance, or null.
+function moveWished(sentence, asks) {
+  const { name, wrong } = MISPLACED.exec(sentence)?.groups ?? {};
+  if (name) return asks ? null : { name, after: OPPOSITE[sideOf(wrong)], loose: !wrong.startsWith('far ') };
+  const wish = WISHED.exec(sentence)?.groups;
+  if (!wish || (wish.name && asks)) return null; // "the hole should be 5 mm higher?"
+  const far = sentence.includes('#');
+  const move = sentence.replace(WISHED, `move the ${wish.put ?? wish.name}`).replace(FURTHER_ON, far ? '' : ' #');
+  const wished = MOVE.exec(move) ?? MOVE_HIGHER.exec(move);
+  return wished && { ...wished.groups, loose: Boolean(wish.loose) };
+}
+
 // The move that a sentence asks for, or null: { value, unit, name, and the way as `before` or `after` the distance, `before` when there is none }.
 // `loose` is whether it only says where the thing should go or be, which up or down may be about its height or depth.
 // `mayResize` has the words, without "about" and the like, when they can also be about a size, and `numbered` is the name with a bare number that may belong to it, as in "raise the rib 2".
 function moveAsked(spoken, fallbackUnit, longest, question) {
   const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken), question));
+  const asks = /\?\s*$/.test(spoken);
   if (!sizes.length) {
-    const sentence = w.join(' ');
-    const asked = MOVE.exec(sentence.replace(BY_A_BIT, '#')) ?? NUDGE.exec(sentence);
-    return asked && longest > 0 ? { ...asked.groups, value: littleWay(longest, fallbackUnit), unit: fallbackUnit } : null;
+    if (!(longest > 0)) return null;
+    const little = { value: littleWay(longest, fallbackUnit), unit: fallbackUnit };
+    const sentence = w.join(' ').replace(BY_A_BIT, '#');
+    const asked = MOVE.exec(sentence) ?? NUDGE.exec(w.join(' '));
+    if (asked) return { ...asked.groups, ...little };
+    const wished = moveWished(sentence, asks);
+    // Any small number shows whether "the slot is too high" can be about a size.
+    return wished && { ...wished, ...little, mayResize: (sentence.includes('#') ? sentence : `${sentence} by #`).replace('#', '0.1 mm') };
   }
   if (sizes.length > 1) return null;
   const [{ value, unit: given, from, to }] = sizes;
@@ -4185,13 +4207,8 @@ function moveAsked(spoken, fallbackUnit, longest, question) {
   if (!(value > 0) || !Object.hasOwn(MM, unit) || (!given && (workshopFraction(said) || (saysHundreds(said, 0) && !HUNDREDS_IN.has(unit))))) return null;
   const sentence = [...w.slice(0, from), '#', ...w.slice(to)].join(' ').replace(ROUGH_WAY, '');
   const mayResize = sentence.replace('#', said.join(' '));
-  const wish = WISHED.exec(sentence)?.groups;
-  if (wish) {
-    if (wish.name && /\?\s*$/.test(spoken)) return null; // "the hole should be 5 mm higher?"
-    const move = sentence.replace(WISHED, `move the ${wish.put ?? wish.name}`).replace(FURTHER_ON, '');
-    const wished = MOVE.exec(move) ?? MOVE_HIGHER.exec(move);
-    return wished && { ...wished.groups, value, unit, mayResize, loose: Boolean(wish.loose) };
-  }
+  const wished = moveWished(sentence, asks);
+  if (wished) return { ...wished, value, unit, mayResize };
   const asked = MOVE.exec(sentence);
   if (asked) return { ...asked.groups, value, unit };
   const higher = MOVE_HIGHER.exec(sentence);
@@ -4202,7 +4219,8 @@ function moveAsked(spoken, fallbackUnit, longest, question) {
 
 // What "move the holes 5 mm to the left", "shift the ribs up by 3 mm" or "raise the lid 2 mm" does: { name, steps: as they are after it, value, unit, way }.
 // So do wishes with a number: "the hole needs to go 5 mm to the left", "the hole should be 5 mm higher", "put the hole 5 mm higher".
-// Without a number, as in "move the holes a bit to the left" or "nudge the ribs up", it goes by `longest`, the longest side of the model in mm.
+// So does what is wrong with a place: "the slot is 5 mm too high", "the rib is too far left".
+// Without a number, as in "move the holes a bit to the left", "nudge the ribs up" or "the rib should be further left", it goes by `longest`, the longest side of the model in mm.
 // Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
 // After a yes or no `question` a "yeah" is its answer, see withoutStart().
 export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, question = '') {
@@ -4214,10 +4232,10 @@ export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0, quest
   if (!steps || leavesRest(steps, part)) return null;
   if (mayResize && quickEdits(mayResize, part, fallbackUnit)) return null; // "lower the height by 5 mm"
 
-  const [side] = (before ?? after).split(' ').slice(-1);
-  const [k, sign] = WAYS[side.replace(/(?<=back)wards?$|s$/, '')];
-  // "The rib should be 5 mm higher" may mean a taller rib, and "the hole needs to go 5 mm down" a deeper hole.
-  if (loose && k === 2 && (side === 'down' || steps.some((f) => f.type !== 'hole'))) return null;
+  const side = sideOf(before ?? after);
+  const [k, sign] = WAYS[side];
+  // "The rib should be 5 mm higher" or "is 5 mm too low" may mean a taller rib, and "the hole needs to go 5 mm down" a deeper hole.
+  if (loose && k === 2 && (side === 'down' || !steps.every(cutsAway))) return null;
   const groups = new Set(steps.map((f) => f.group).filter(Boolean));
   const needs = [...part.features.flatMap((f) => groupsIn(f).filter((group) => group !== f.group)), ...[...(part.joints ?? []), ...(part.ties ?? [])].flatMap(groupsIn)];
   if (needs.some((group) => groups.has(group))) return null;

@@ -4951,6 +4951,47 @@ test('a move said as a wish, as in "the hole needs to go 5 mm to the left" or "p
   assert.equal(moved('put the seat back 5 mm', { ...box, features: [...box.features, step('pad', 'seat_back')] }), null, 'the piece may be the seat back');
 });
 
+test('what is wrong with a place, as in "the slot is 5 mm too high", moves the step the opposite way', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'said' });
+  const step = (id, more) => ({ id, type: 'extrude', at: [1, 2, 30], ...more });
+  const box = { ...emptyPart(), params: { h: size('Height', 40) }, features: [step('box'), step('slot', { op: 'cut' }), step('rib'), step('drain', { type: 'hole', label: 'Drain hole' }), step('seat', { group: 'seat' })] };
+  const moved = (said, more = {}, longest = 100) => stepsMoved(said, { ...box, ...more }, 'mm', longest);
+  const at = (...args) => moved(...args)?.steps[0].at ?? null;
+
+  for (const [said, spot] of Object.entries({
+    'The slot is 5 mm too high.': [1, 2, 25], 'the slot is about 5 mm too low': [1, 2, 35], 'the slot is too high by 5 mm': [1, 2, 25], 'the drain hole is 5 mm too high': [1, 2, 25],
+    'the rib is 5 mm too far left': [6, 2, 30], 'the rib is 5 mm too far to the right': [-4, 2, 30], 'the rib is too far left by 5 mm': [6, 2, 30],
+    'the rib is 5 mm too far forward': [1, 7, 30], 'the rib is 5 mm too far back': [1, -3, 30], 'the rib is 5 mm too far backwards': [1, -3, 30], 'the rib is 5 mm too far up': [1, 2, 25], 'the slot is 5 mm too far down': [1, 2, 35],
+    'the rib should be 5 mm further left': [-4, 2, 30], 'the rib should be 5 mm further back': [1, 7, 30], 'the slot should be 5 mm higher': [1, 2, 35], 'the slot should be 5 mm lower': [1, 2, 25],
+    'push the rib back 5 mm': [1, 7, 30], 'bring the rib forward 5 mm': [1, -3, 30], 'pull the rib 5 mm to the right': [6, 2, 30], 'scoot the rib over 5 mm to the left': [-4, 2, 30], 'right, scoot the rib left 5 mm': [-4, 2, 30],
+    'shift the rib 5 mm toward the front': [1, -3, 30], 'move the rib towards the back by 5 mm': [1, 7, 30], 'push the rib 5 mm towards the left': [-4, 2, 30], 'the rib should be 5 mm toward the right': [6, 2, 30],
+    'the slot is too high': [1, 2, 28], 'the slot is a bit too low': [1, 2, 32], 'the rib is too far left': [3, 2, 30], 'the rib is slightly too far back': [1, 0, 30],
+    'the rib should be further left': [-1, 2, 30], 'the rib should be a bit further to the right': [3, 2, 30], 'the rib needs to go further back': [1, 4, 30], 'push the rib back a bit': [1, 4, 30],
+  })) assert.deepEqual(at(said), spot, said);
+  assert.equal(moved('the slot is 5 mm too high').way, 'lower');
+  assert.equal(moved('the rib is 5 mm too far left').way, 'to the right');
+
+  for (const said of ['the box is 5 mm too high', 'the box is too high', 'the box is 5 mm too far left', 'the rib is 5 mm too high', 'the rib is too low', 'the height is 5 mm too high', 'the height is too high', 'the slot is 5 mm too wide',
+    'the slot is 5 mm too high?', 'the rib should be further left?', 'is the slot 5 mm too high?', 'the slot is not too high', "the slot isn't 5 mm too high", 'the slot is 5 mm too far from the left', 'the slot is over 5 mm too high',
+    'the slot is 5 degrees too high', 'the handle is 5 mm too far left', 'it is 5 mm too high', 'push the rib back', 'push the rib 5 mm', 'push the rib 5 mm toward the slot', 'the slot should be higher']) assert.equal(moved(said), null, said);
+  for (const said of ['the slot is too high', 'the rib should be further left']) assert.equal(moved(said, {}, 0), null, 'no model to go by');
+
+  const sized = { params: { slot_h: size('Slot height', 12) } };
+  for (const said of ['the slot is 5 mm too high', 'the slot is too high', 'the slot is a bit too low', 'the slot should be 5 mm higher']) assert.equal(moved(said, sized), null, `${said}, which may be about its height`);
+  assert.deepEqual(at('the slot is 5 mm too far left', sized), [6, 2, 30]);
+  const height = { features: [...box.features, step('height', { op: 'cut' })] };
+  for (const said of ['the height is 5 mm too high', 'the height is too high']) assert.equal(moved(said, height), null, `${said}, with a step of that name`);
+
+  const said = ['the seat is 5 mm too far left', 'the seat is too far back', 'push the seat 5 mm to the left', 'the seat should be further left'];
+  const joints = [{ id: 'hinge', group: 'seat', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 }];
+  for (const words of said) {
+    assert.ok(moved(words), words);
+    assert.equal(moved(words, { joints }), null, `${words}, on a hinge`);
+    assert.equal(moved(words, { features: [...box.features, step('more', { label: 'Seat' })] }), null, `${words}, with two of that name`);
+  }
+  assert.equal(moved('push the seat back 5 mm', { features: [...box.features, step('pad', { group: 'seat_back' })] }), null, 'the piece may be the seat back');
+});
+
 test('a move that is not clear, or takes more than the step itself, is left to Claude', () => {
   const step = (id, group, more) => ({ id, type: 'extrude', at: [0, 0, 0], ...(group && { group }), ...more });
   const features = [step('body'), step('holes', '', { type: 'hole' }), step('cover', 'lid'), step('knob', 'lid'), step('seat', 'seat'), step('pad', 'seat_back')];

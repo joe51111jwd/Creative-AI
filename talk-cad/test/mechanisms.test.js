@@ -13,7 +13,36 @@ test('a mechanism is found by the name of the part or by what was said', () => {
   assert.equal(find('Untitled part', "we're gonna make a hole punch"), 'Hole punch');
   assert.equal(find('Red C-Clamp'), 'C-clamp');
   assert.equal(find('', 'these are two door hinges.'), 'Hinge');
-  for (const m of MECHANISMS) for (const w of m.words) assert.equal(find(w), m.name, w);
+  for (const m of MECHANISMS) for (const w of m.words) for (const said of [w, `${w}s`]) assert.equal(find(said), m.name, said);
+});
+
+test('things with linked pieces are found by the names people say', () => {
+  const said = {
+    'Desk lamp with parallel arms': ['desk lamp', "an architect's lamp", 'this is the lamp arm'],
+    'Bench vise': ['vise', 'Green bench vise', 'a bench vice'],
+    'Winged corkscrew': ['corkscrew', 'a wing corkscrew', 'two wine openers'],
+    'Toggle clamp': ['toggle clamp', 'a hold-down clamp'],
+    'Scissor jack': ['scissor jack', 'a scissors jack', 'the car jack'],
+    'Hand crank with gears': ['hand crank', 'a crank and gears'],
+  };
+  for (const [name, all] of Object.entries(said)) for (const text of all) assert.equal(find('', text), name, text);
+});
+
+test('an everyday word that is only part of a name sets nothing off', () => {
+  for (const text of [
+    'the light from the lamp is bad', 'a headphone jack', 'put it in high gear', 'crank it up', 'vice versa',
+    'toggle that off', 'clamp it to the bench', 'my arm is in the way', 'a cork and a screw',
+  ]) assert.equal(find('', text), undefined, text);
+});
+
+test('a longer name is not also a mention of the shorter one inside it', () => {
+  assert.equal(find('Scissors jack'), 'Scissor jack');
+  assert.equal(find('Vise grips'), 'Scissors or pliers');
+  assert.equal(find('', 'a scissors jack\nand these scissors, my scissors'), 'Scissors or pliers');
+});
+
+test('every entry says what moves', () => {
+  for (const m of MECHANISMS) for (const line of [/^Bodies: /, /\nMoves: /]) assert.match(m.about, line, m.name);
 });
 
 test('only whole words count', () => {

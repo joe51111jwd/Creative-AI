@@ -1,4 +1,4 @@
-// How common hand-held mechanisms are usually built, so the inside of one can be
+// How common mechanisms are usually built, so the inside of one can be
 // worked out from what it is. Fractions are of the longest outside length.
 
 import { emptyPart } from './model.js';
@@ -22,7 +22,7 @@ Moves: the levers rock in opposite directions about the axis of the coil; squeez
   },
   {
     name: 'Scissors or pliers',
-    words: ['scissors', 'pliers'],
+    words: ['scissors', 'pliers', 'vise grip', 'vice grip'],
     about: `Bodies: two long levers that cross, one pivot screw or rivet, and often two handle covers.
 Levers: near mirror images, lapped over each other at the pivot, where each is cut to half thickness in pliers or simply lies flat against the other in scissors.
 Scissors: blades 0.4 to 0.6 long, 0.02 thick, tapering to a point; handles end in closed finger loops, 0.2 to 0.3 long, open through the middle, often one larger than the other.
@@ -87,21 +87,84 @@ Lever: a wide hollow cover, open underneath, 0.8 to 1 long, hinged at the back b
 Punch pins: solid, 0.05 to 0.06 across, upright in guides above the paper slot, evenly spaced about the middle and roughly 0.6 to 0.7 apart, each with a short coil spring around it.
 Moves: the lever swings down about the pivot, which runs along the length at the back; the pins slide straight down and the springs lift them again. A single-hole punch is built like pliers, with one pin at the jaw and a spring between the handles.`,
   },
+  {
+    name: 'Desk lamp with parallel arms',
+    words: ['desk lamp', 'lamp arm', 'balanced arm lamp', 'swing arm lamp', 'architect lamp', 'architect s lamp', 'architects lamp', 'drafting lamp', 'anglepoise'],
+    about: `Bodies: a heavy base or table clamp, a base bracket on an upright post, a lower and an upper pair of parallel bars, an elbow plate between the pairs, a head bracket, a shade with its bulb holder, and two to four springs.
+Base: a solid disc 0.2 to 0.3 across and 0.02 to 0.04 thick. The bracket's post, 0.01 to 0.02 across, stands in a hole in it.
+Bars: thin square tubes or flat strips, 0.01 to 0.02 wide and 0.35 to 0.45 long. The two bars of a pair are equally long from pin to pin and lie 0.03 to 0.06 apart.
+Pins: one at each end of each bar, all running across the width. The lower pair joins the base bracket to the elbow plate, the upper pair joins the elbow plate to the head bracket. The two pins of a pair sit as far apart, and at the same slant, at both of its ends, so that the bars stay parallel.
+Springs: long thin coils beside the bars, from the bracket to a point partway up a bar, holding the weight of the arm.
+Shade: a hollow cone or cup, open at the front, 0.15 to 0.25 across, on one pin at the head bracket.
+Moves: a lower bar turns about its pin on the base bracket; its twin turns by the same angle and the elbow plate is carried along an arc without tilting, with everything beyond it. The upper pair does the same about the elbow plate and carries the head bracket. The shade tilts about its own pin, and the whole arm turns about the upright post. A lamp with single bars or a bendy neck has no such pairs.`,
+  },
+  {
+    name: 'Bench vise',
+    words: ['bench vise', 'bench vice', 'table vice', 'woodworking vice', 'vise'],
+    about: `Bodies: a fixed body with the back jaw, a sliding front jaw with its beam, a long screw, a nut, a handle bar, two jaw plates and often a swivel base.
+Body: a heavy casting, 0.4 to 0.6 long, with a rectangular channel right through it below the jaw and ears with bolt holes at the foot.
+Sliding jaw: one piece with a beam 0.1 to 0.15 wide and 0.4 to 0.6 long that fits the channel closely. The beam is hollow, open underneath, and covers the screw.
+Jaw plates: hard flat strips with a fine pattern, 0.25 to 0.4 wide and 0.05 to 0.1 high, one screwed to each jaw, face to face.
+Screw: a threaded rod 0.04 to 0.07 across and 0.5 to 0.7 long, inside the beam and parallel to it. A collar holds it in the front jaw, where it can turn but not slide. Its thread runs through the nut, a block fixed to the body inside the channel.
+Handle: a thin bar 0.3 to 0.4 long through a cross hole in the screw's head at the very front, with a stop at each end.
+Moves: the screw turns about its own axis, the handle bar with it. The nut stands still, so each turn slides the screw, the sliding jaw and the bar together along the screw's axis by one thread step, 0.01 to 0.02. The bar also slides in its hole, and a swivel base lets the whole vise turn about an upright axis.`,
+  },
+  {
+    name: 'Winged corkscrew',
+    words: ['winged corkscrew', 'wing corkscrew', 'corkscrew', 'cork screw', 'wine opener'],
+    about: `Bodies: a frame, a toothed shaft with a handle on top and a spiral worm below, two wings, and two pins.
+Frame: an open cage, 0.5 to 0.7 high, with a round collar at the bottom, 0.15 to 0.2 across, that sits on the bottle's neck. At the top a short sleeve guides the shaft, with a pair of ears on each side for a wing.
+Shaft: a round rod 0.05 to 0.07 across on the middle line. The teeth are rings all the way round it, so they still mesh when it turns. The handle, a flat loop or cross bar 0.2 to 0.3 wide, is fixed to its top.
+Worm: a pointed spiral of wire, 0.3 to 0.35 long and 0.04 to 0.06 across, fixed in the lower end of the shaft and hidden in the cage.
+Wings: mirrored levers 0.5 to 0.6 long, hanging beside the frame. The inner end of each is a part of a gear, with 3 to 6 teeth at 0.06 to 0.08 from its pin, meshing with the shaft from its own side.
+Pins: one for each wing, through the ears, square to the shaft and level with each other.
+Moves: the shaft slides along its own axis, and both wings turn about their pins by equal angles in opposite directions. Shaft down lifts the wings; pressing the wings down, 120 to 140 degrees, draws the shaft, worm and handle up by 0.13 to 0.2. The handle also turns the shaft and worm about their axis, which does not move the wings by itself. A waiter's corkscrew is a different thing: a folding handle with one hinged lever, and no teeth.`,
+  },
+  {
+    name: 'Toggle clamp',
+    words: ['toggle clamp', 'hold down clamp', 'holddown clamp'],
+    about: `Bodies: a base bracket, a clamping arm, a handle, a pair of short links that work as one, four pins or rivets, and a spindle with a rubber tip.
+Base: bent sheet metal, 0.25 to 0.4 long, with a flat foot with four screw holes and two upright cheeks.
+Arm: a U-shaped or doubled flat bar, 0.4 to 0.6 long, with a slot at its free end. The spindle, a threaded rod 0.03 to 0.05 across, stands in the slot between two nuts and points down.
+Handle: a flat lever 0.5 to 0.7 long with a soft grip, holding two of the pins close together at its lower end.
+Pins: all parallel, across the width, 0.02 to 0.04 across. The arm turns on one in the base and the links on another in the base. The handle is pinned to the arm at one point and to the free end of the links at another, and to nothing else.
+Moves: the arm turns about its pin in the base, by about 90 degrees. Pulling the handle takes the arm and the links along together, so none of the three moves alone. It locks when the links' two pins and the handle's pin on the arm come into one line, or just past it, where a stop holds it: then pushing up on the arm cannot open it.`,
+  },
+  {
+    name: 'Scissor jack',
+    words: ['scissor jack', 'scissors jack', 'car jack'],
+    about: `Bodies: a base plate, a top saddle, two lower and two upper arms, two side blocks, a long screw, and pins.
+Base: a flat or shallow U-shaped plate, 0.3 to 0.4 long and 0.15 to 0.2 wide. The saddle is smaller, 0.1 to 0.2 long, often with a groove or raised edges.
+Arms: four U-shaped channels, open on one side so that they nest when folded, all 0.35 to 0.45 long from pin to pin. Seen from the side they form a diamond.
+Pins: two side by side in the base for the lower arms, two in the saddle for the upper arms, and one at each side corner, where a lower and an upper arm meet on a side block. All run across the width. The two arms that meet at the base, and the two at the saddle, have gear teeth on their ends that mesh.
+Screw: a threaded rod 0.02 to 0.04 across, lying level from corner to corner, the full length. It is threaded through one side block and only turns in the other, against a collar. An eye or hex for the crank is on its outer end.
+Moves: turning the screw about its own axis draws the side blocks together. All four arms turn by the same angle, the two of each pair in opposite directions, and the saddle goes straight up without tilting, from 0.15 to 0.25 high when folded to 0.7 to 0.8. The screw rises with the side blocks, half as far as the saddle.`,
+  },
+  {
+    name: 'Hand crank with gears',
+    words: ['hand crank', 'geared crank', 'gear crank', 'crank gear', 'crank and gear', 'crank with gear', 'hand cranked gear'],
+    about: `Bodies: a frame or housing, a crank arm with a knob, a drive shaft, a large gear, a small gear and a driven shaft.
+Frame: one or two flat plates 0.03 to 0.06 thick, or a closed box, with a round hole or a fixed post for each shaft.
+Crank: a flat arm 0.3 to 0.5 long, fixed to the outer end of the drive shaft. The knob, 0.08 to 0.12 across and 0.15 to 0.25 long, stands on a pin at the arm's far end, parallel to the shaft and pointing away from the frame.
+Gears: discs 0.04 to 0.08 thick with teeth of one size, the large one 0.4 to 0.5 across and the small one 0.1 to 0.25, each fixed to its own shaft. They lie in one plane.
+Shafts: parallel, 0.04 to 0.08 across. Their distance is half the sum of the two gears' widths, measured halfway up the teeth, so that the teeth mesh without cutting into each other.
+Moves: the crank arm, drive shaft and large gear turn as one about the drive shaft's axis. The small gear and driven shaft turn the other way about their own axis, faster by the large gear's tooth count divided by the small one's. The knob is carried round and spins freely on its pin. When the shafts are square to each other the gears are cones whose axes meet in a point.`,
+  },
 ];
 
 const plain = (text) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 
-// Where each whole-word mention starts, singular or plural. Longer names go
-// first, so that "ballpoint pen" is one mention and not two.
-function mentions(text, words) {
-  const longest = words.toSorted((a, b) => b.length - a.length).join('|');
-  return [...text.matchAll(new RegExp(` (?:${longest})s?(?= )`, 'g'))].map((m) => m.index);
-}
+const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((word) => [word, mechanism])));
 
+// Whole words, singular or plural. Longer names go first, so that "ballpoint pen"
+// is one mention and not two, and "scissors jack" is no mention of scissors.
+const MENTION = new RegExp(` (${[...byWord.keys()].sort((a, b) => b.length - a.length).join('|')})s?(?= )`, 'g');
+
+// A Map keeps the order of first mention, and so does the sort when counts are equal.
 function mostNamed(text) {
-  const found = MECHANISMS.map((mechanism) => ({ mechanism, at: mentions(text, mechanism.words) })).filter((f) => f.at.length);
-  found.sort((a, b) => b.at.length - a.at.length || a.at[0] - b.at[0]);
-  return found[0]?.mechanism ?? null;
+  const counts = new Map();
+  for (const [, word] of text.matchAll(MENTION)) counts.set(byWord.get(word), (counts.get(byWord.get(word)) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 // Once the part has a name, only the name decides: someone showing a drill may

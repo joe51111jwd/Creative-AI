@@ -5952,6 +5952,57 @@ test('a pocket for a piece with a closed space inside leaves nothing standing in
   assert.equal(out.pieces, 2);
 });
 
+// A block with a pocket for the group "g", which is shaped like a tray, cup or cap.
+const caseFor = (g, ...more) => part([block(100, 80, 40), { id: 'g', group: 'g', ...g }, pocketFor('g', { gap: 0.4 }), ...more]);
+const trayStep = { type: 'extrude', at: [0, 0, 10], depth: 40, shape: { kind: 'rect', w: 50, h: 40 }, hollow: { t: 2, open: ['+Z'] } };
+const cupStep = { type: 'cylinder', at: [0, 0, 10], d: 40, h: 40, hollow: { t: 2, open: ['+Z'] } };
+// The solids of the case, without the piece in it, which is the only one that reaches above `top`.
+const caseSolids = (top = 40) => kernel.body().solids.filter((s) => s.boundingBox.bounds[1][2] < top + 0.01);
+
+test('a pocket for a tray or cup that is open on top leaves no block standing in it', () => {
+  for (const step of [trayStep, cupStep, { ...trayStep, rot: { axis: 'Z', deg: 30 } }]) {
+    clean(kernel.build(caseFor({ ...step, hollow: undefined })));
+    const [full, ...none] = caseSolids();
+    assert.equal(none.length, 0);
+    const want = measureVolume(full);
+    clean(kernel.build(caseFor(step)));
+    const left = caseSolids();
+    assert.equal(left.length, 1);
+    near(measureVolume(left[0]), want);
+  }
+});
+
+test('a pocket for a tray leaves no block when more is cut after it', () => {
+  const hole = { id: 'h', type: 'hole', axis: '-Z', at: [40, 30, 40], d: 6, depth: 'through' };
+  clean(kernel.build(caseFor(trayStep)));
+  const want = measureVolume(caseSolids()[0]) - PI * 9 * 40;
+  clean(kernel.build(caseFor(trayStep, hole)));
+  assert.equal(caseSolids().length, 1);
+  near(measureVolume(caseSolids()[0]), want);
+});
+
+test('a pocket for a cap leaves the neck that reaches up into it', () => {
+  const cap = { type: 'cylinder', at: [0, 0, 20], d: 40, h: 25, hollow: { t: 2, open: ['-Z'] } };
+  clean(kernel.build(caseFor(cap)));
+  const left = caseSolids();
+  assert.equal(left.length, 1);
+  assert.ok(measureDistanceBetween(makeVertex([0, 0, 35]), left[0]) < 1e-6, 'the neck is gone');
+});
+
+test('a pocket keeps pieces that were loose before it, and those it cuts apart outside the piece', () => {
+  const ball = { id: 'ball', type: 'sphere', at: [0, 0, 25], d: 10 };
+  const low = block(100, 80, 11);
+  kernel.build(part([low, ball, { id: 'g', group: 'g', ...trayStep }, pocketFor('g', { gap: 0.4 })]));
+  assert.equal(caseSolids().length, 2);
+  const wall = { type: 'extrude', at: [0, 0, -5], depth: 50, shape: { kind: 'rect', w: 4, h: 100 } };
+  kernel.build(caseFor(wall));
+  assert.equal(caseSolids().length, 2);
+  // An insert that sits wholly in the cup, and is cut in two by the wall across it.
+  const split = { id: 'split', type: 'extrude', group: 'g', at: [0, 0, 10], depth: 38, shape: { kind: 'rect', w: 2, h: 39 } };
+  kernel.build(part([block(20, 20, 20, { at: [0, 0, 15] }), { id: 'g', group: 'g', ...cupStep }, split, pocketFor('g', { gap: 0.4 })]));
+  assert.equal(caseSolids().length, 2);
+});
+
 // A case with room for a second piece that stands 20 mm deep in it, and the volume of that piece grown by the gap up to the top of the case.
 const HOST = { id: 'base', type: 'extrude', axis: '+Z', depth: 40, shape: { kind: 'rect', w: 100, h: 80, r: 12 } };
 const HOLLOW = { t: 2, open: '+Z' };

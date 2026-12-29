@@ -34,6 +34,12 @@ const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const RING = 8; // from so many copies all the way round, a cut in a round body is made in one sector and repeated
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
+// Directions spread evenly all round, about 10 degrees apart.
+const ALL_ROUND = Array.from({ length: 400 }, (_, i) => {
+  const z = 1 - (2 * i + 1) / 400;
+  const turn = i * Math.PI * (3 - Math.sqrt(5));
+  return [Math.sqrt(1 - z * z) * Math.cos(turn), Math.sqrt(1 - z * z) * Math.sin(turn), z];
+});
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
 const PAST = 6; // so many sections a closed sweep runs on past its start, to be smooth there
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
@@ -1968,7 +1974,7 @@ export function createKernel(r) {
 
   // The body after a step is held as { body, row }. While it waits to be made, `body` is null
   // and `row` is { from, how, parts }: the last held body that was made, and what each step since then
-  // adds or cuts, as { list, probes, sure }. `probes` gives the solids that must reach into the
+  // adds or cuts, as { list, probes, sure, pocket }. `probes` gives the solids that must reach into the
   // body for the cut to count, and `sure` whether each of them is known to, once looked at.
   const held = (body, row = null) => ({ body, row });
   const madeOf = (place, springs) => ({ held: place, springs, get body() { return place.body; } });
@@ -1977,7 +1983,10 @@ export function createKernel(r) {
   function bodyOf(place) {
     if (!place.body) {
       const { from, how, parts } = place.row;
-      place.body = rowBody(place.row) ?? parts.reduce((body, { list }) => combine(body, list, how), from.body);
+      place.body = rowBody(place.row) ?? parts.reduce((body, { list, pocket }) => {
+        const out = combine(body, list, how);
+        return pocket ? withoutCores(body, out, list) : out;
+      }, from.body);
       place.row = null;
     }
     return place.body;
@@ -1997,6 +2006,8 @@ export function createKernel(r) {
       const change = how === 'cut' ? before - volume : volume - before;
       if (!(volume > 1e-6 && change > -least && change < most) || !sound(out)) return null;
       if (how === 'cut' && !staysWithin(from.body, out)) return null;
+      // Only right after a pocket is cut can one tell what that has set loose.
+      if (parts.some((part) => part.pocket) && out.solids.length > 1) return null;
       return how === 'fuse' || allReach(from.body, parts, left, least) ? out : null;
     } catch {
       return null;
@@ -4480,10 +4491,12 @@ export function createKernel(r) {
   };
 
   // The steps of a body without what makes it hollow. A cut that opens into the space inside goes
-  // too, or a pin would stand in the pocket where it was. Null when nothing is hollow.
+  // too, or a pin would stand in the pocket where it was. Gives { steps, spaces, opened }, with `opened` for
+  // whether there was such a cut, or null when nothing is hollow.
   function filledChain(chain) {
     const spaces = [];
     const out = [];
+    let opened = false;
     chain.forEach((entry, i) => {
       const { f, tools: list, solid: made } = entry;
       if (f.type === 'shell') {
@@ -4494,8 +4507,9 @@ export function createKernel(r) {
         spaces.push(...bodies.map(({ space }) => space()));
         out.push({ ...entry, tools: bodies.map(({ outer }) => outer) });
       } else if (made?.op !== 'cut' || !spaces.some((space) => list.some((tool) => opensInto(space, tool)))) out.push(entry);
+      else opened = true;
     });
-    return spaces.length ? out : null;
+    return spaces.length ? { steps: out, spaces, opened } : null;
   }
 
   // The body that these steps make. Without `edges` its later fillets and chamfers are left out.
@@ -4517,19 +4531,33 @@ export function createKernel(r) {
     }, null);
   }
 
-  // A body with its hollow spaces filled up, as { body, chain }. One that is solid stays as it is.
-  function filled(body, chain, num) {
+  // The shapes of a piece to make its pocket for, best first, as { body, chain }. A hollow piece keeps its hollow, so that
+  // what reaches in through its open side can stay, but not the holes in its walls, or a pin would hold the block inside it.
+  // Next comes the piece filled up, for a hollow that cannot be grown.
+  function* pocketShapes(body, chain, num) {
+    let full = null;
+    let hollow = null;
     try {
-      const steps = filledChain(chain);
-      for (const edges of steps ? [true, false] : []) {
-        const out = madeAgain(steps, edges, num);
+      hollow = filledChain(chain);
+      for (const edges of hollow ? [true, false] : []) {
+        const out = madeAgain(hollow.steps, edges, num);
         // On the solid body a fillet may find another edge, and take away what the piece still has.
-        if (sound(out) && volumeOf(body.cut(out)) < volumeOf(body) * 1e-5) return { body: out, chain: steps };
+        if (!sound(out) || volumeOf(body.cut(out)) >= volumeOf(body) * 1e-5) continue;
+        full = { body: out, chain: hollow.steps };
+        break;
       }
     } catch {
       // the pocket is made for the piece as it is
     }
-    return { body, chain };
+    if (full && hollow.opened) {
+      try {
+        const walls = combine(full.body, hollow.spaces, 'cut').fuse(body);
+        if (sound(walls)) yield { body: walls, chain: null };
+      } catch {
+        // filled up, then
+      }
+    } else yield { body, chain };
+    if (full) yield full;
   }
 
   // The solids of a finished body, larger all round by the gap. Only the outside of each is
@@ -4539,17 +4567,46 @@ export function createKernel(r) {
     if (!source.made.body?.solids.length) throw new Error(`"${f.for}" has no solid body to make a pocket for`);
     const gap = num(f.gap);
     if (!(gap > 0)) throw new Error('gap must be more than 0');
-    const { body, chain } = filled(source.made.body, source.chain, num);
-    const whole = [];
-    for (const solid of body.solids) {
-      const out = offsetSolid(solid, gap);
-      // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
-      if (!out || !keepsClear(outerShell(out), solid, gap)) break;
-      whole.push(out);
+    for (const { body, chain } of pocketShapes(source.made.body, source.chain, num)) {
+      const whole = [];
+      for (const solid of body.solids) {
+        const out = offsetSolid(solid, gap);
+        // Where a soft joint curves tighter than the gap, the offset turns inside out and comes too near.
+        if (!out || !keepsClear(outerShell(out), solid, gap)) break;
+        whole.push(out);
+      }
+      const out = whole.length === body.solids.length ? whole : chain && grownSteps(body, chain, gap, num);
+      if (out) return out;
     }
-    const out = whole.length === body.solids.length ? whole : grownSteps(body, chain, gap, num);
-    if (!out) throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
-    return out;
+    throw new Error(`"${f.for}" could not be made ${+gap.toFixed(2)} mm larger all round: try another gap, or simplify the edges of that piece`);
+  }
+
+  // Whether a solid lies within what a tight wrap around another one would hold: it reaches no further than that one,
+  // whichever way one looks. The flat faces are looked at squarely, as the opening of a hollow piece lies along one.
+  function inHollow(solid, around) {
+    const [mine, others] = [solid, around].map((s) => trianglesOf(s, 0.1).flat());
+    const flat = around.faces.filter((face) => face.geomType === 'PLANE').map((face) => unit(face.normalAt().toTuple()));
+    const reach = (pts, way) => pts.reduce((most, p) => Math.max(most, dot(p, way)), -Infinity);
+    return [...flat, ...ALL_ROUND].every((way) => reach(mine, way) < reach(others, way) + 0.1);
+  }
+
+  // What a pocket leaves of a body, without the blocks that it cut loose in the hollow of the piece it is for.
+  // Of each solid that the body had at least one stays, or a body that sits wholly in that hollow would go.
+  function withoutCores(body, out, list) {
+    const now = out.solids;
+    if (now.length < 2) return out;
+    const was = body.solids;
+    const from = Map.groupBy(now, (piece) => {
+      const spots = piece.edges.slice(0, LOOKS).map((edge) => r.makeVertex(edge.pointAt(0.5).toTuple()));
+      return was.length < 2 ? was[0] : was.find((solid) => spots.every((spot) => r.measureDistanceBetween(spot, solid) < TOL));
+    });
+    const loose = new Set();
+    for (const [solid, pieces] of from) {
+      if (!solid || pieces.length < 2) continue;
+      const cores = pieces.filter((piece) => list.some((tool) => inHollow(piece, tool)));
+      if (cores.length < pieces.length) cores.forEach((core) => loose.add(core));
+    }
+    return loose.size ? together(now.filter((piece) => !loose.has(piece))) : out;
   }
 
   // ---------- copies of a group ----------
@@ -4875,7 +4932,8 @@ export function createKernel(r) {
       warn('it pointed away from the part, so it was turned round');
     }
     if (volumeOf(out) < 1e-6) throw new Error('it removes the whole part');
-    if (f.type !== 'pocket') keepCopies(body, box, list);
+    if (f.type === 'pocket') return withoutCores(body, out, list);
+    keepCopies(body, box, list);
     return out;
   }
 
@@ -6073,7 +6131,7 @@ export function createKernel(r) {
       let { springs } = last;
       let next = last.held;
       const wait = how && ((list, probes = () => list) => {
-        const mine = { list, probes, sure: null };
+        const mine = { list, probes, sure: null, pocket: f.type === 'pocket' };
         next = held(null, { from, how, parts: [...(row?.parts ?? []), mine] });
         if (how === 'cut' && f.type !== 'pocket' && list.length > 1) {
           const before = once(() => bodyOf(last.held));

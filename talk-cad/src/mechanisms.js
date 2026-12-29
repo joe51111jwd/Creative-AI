@@ -394,6 +394,27 @@ Sign: crank and wheel turn in opposite directions. The tables are for axes that 
 Moves: the crank goes round evenly. Once in each turn the pin enters a slot along its middle line, takes the wheel on by one slot, slowly at first, fastest halfway and slowly at the end, and leaves; then the disc holds the wheel until the pin comes round again.`,
   },
   {
+    name: 'Clockwork with a pendulum',
+    words: ['escapement', 'anchor escapement', 'pendulum escapement', 'escape wheel', 'pendulum clock', 'clockwork', 'clock movement', 'clock mechanism', 'clock gear', 'clock hand'],
+    // The pallets, the tooth and the table are tried against each other in test/mechanisms.test.js.
+    about: `Bodies: a front and a back plate with 4 pillars between them, a wheel train, an escape wheel with pointed teeth, an anchor with two pallets, a pendulum, a drum with a cord and weight or a spring barrel, and the hands with their own small gears. Asked for less, make only that: an escapement is plates, escape wheel, anchor and pendulum; a pair of hands is a plate, the center shaft and the hand gears.
+Axes: seen from the front, at -Y, with +Z up, every hinge has the axis "+Y", so that a positive turn is clockwise. Every shaft is held in both plates.
+Time: T, the seconds for one swing there and back, is 2 * sqrt(L / 994), with L in mm from the anchor's pivot to the middle of the bob: 994 mm gives 2 s, 559 mm 1.5 s, 248.5 mm 1 s. The escape wheel moves on by one tooth in T, half a tooth for each swing, so with N teeth it turns once in N * T seconds.
+Train: the escape wheel turns 3600 / (N * T) times while the minute hand turns once. That is the product of wheel teeth / pinion teeth over all meshes. With N = 30: 60 for 2 s = 64/8 * 60/8, and the escape wheel can carry a second hand; 80 for 1.5 s = 80/8 * 64/8; 120 for 1 s = 96/8 * 80/8. For another length choose L so that whole teeth give just this product. Two meshes, center wheel to third pinion and third wheel to escape pinion, let the escape wheel turn clockwise like the hands. Wheels and pinions are "gear" steps, a pinion fixed on the shaft of the next wheel.
+Hands, 12 to 1: the center shaft carries the minute hand and a pinion of 10 in front of the front plate. That drives a wheel of 30 on a stud beside it, on which a pinion of 8 is fixed, which drives a wheel of 32 on a pipe that turns loosely round the center shaft and carries the hour hand, behind the minute hand. 30/10 * 32/8 = 12, and with one module M both pairs lie 20 * M apart. Both hands turn the same way.
+Power: a large wheel on the drum drives a pinion on the center shaft, such as 96 to 8 for one turn of the drum in 12 hours. The drum turns the other way. So the weight hangs at the drum's left, seen from the front, where it sinks as the clock runs.
+Escape wheel: N pointed teeth, 30 as a rule, never a "gear" step. R is its radius to the tips. One tooth with its tip straight up, as [x, z] / R from the wheel's axis for 30 teeth: [0, 1], [-0.012, 1], [-0.1, 0.84], [-0.022, 0.84], on a disc of radius 0.85 * R, repeated N times. The steep side leads, clockwise. For another N multiply -0.012 and -0.1 by 30 / N.
+Anchor: it spans a whole number of teeth and a half, about a quarter of the wheel: 7.5 of 30. Half of that is h = 7.5 * 180 / 30 = 45 degrees. Its pivot is straight above the wheel's axis, R / cos(h) from it, 1.414 * R.
+Pallets for 30 teeth, 7.5 spanned, as [x, z] / R from the wheel's axis. Left: [-0.769, 0.710], [-0.660, 0.720], [-0.854, 0.914], [-0.914, 0.854]. Right: [0.710, 0.769], [0.720, 0.660], [0.914, 0.854], [0.854, 0.914]. The first two corners of each are its working end. An arch above them, nowhere nearer than 1.1 * R to the wheel's axis, joins both to a hub on the pivot. Keep 30 teeth and 7.5 unless they ask for others.
+Model it with the pendulum hanging straight down and the wheel turned so that one tooth tip is 45 degrees left of the top, at the left pallet: give the first tooth "angle" or corners for that. No pallet then runs into a tooth.
+Pendulum: a thin rod with a heavy flat bob, one group with the anchor and its shaft, with one hinge at the anchor's pivot. The rod hangs from that shaft behind the back plate, clear of all shafts and pillars.
+Joints: a hinge for each shaft with all that is fixed on it. The escape wheel is the one that is moved, from 0 to 3600; for a pair of hands alone it is the minute hand, from 0 to 4320. All others get wide limits, the anchor -20 to 20. None is "on" another.
+Ties, train: one for each mesh, starting at the escape wheel, ratio -teeth of the first / teeth of the second. For the 2 s train: escape to third -8/60, third to center -8/64, center to drum -8/96, center to the wheel on the stud -10/30, stud to hour hand -8/32. The weight is a slide along "-Z" tied to the drum with ratio -pi * drum diameter / 360.
+Ties, escapement: from the escape wheel to the anchor with "follows", one tooth long, which then repeats, p being 360 / N: [[0,0],["0.2*p",2],["0.25*p",3],["0.3*p",2],["0.7*p",-2],["0.75*p",-3],["0.8*p",-2],["p",0]]. Write 360/N out in place of p, for 30 teeth 12: [[0,0],[2.4,2],[3,3],[3.6,2],[8.4,-2],[9,-3],[9.6,-2],[12,0]]. The wheel all but rests while the anchor swings from 2 out to 3 degrees and back. Never tie from the anchor to the wheel: the wheel would run backwards with each swing back.
+Motion: one move of the escape wheel by 5 teeth, "to" 1800 / N, in "s" 5 * T, shows it at about its true speed. Both are plain numbers, and "s" is 10 at most.
+Moves: the wheel pushes one pallet aside, drops half a tooth on to the other and is held there until the pendulum comes back. The hands creep on with it.`,
+  },
+  {
     name: 'Scissor lift',
     words: ['scissor lift', 'scissors lift', 'scissor lift table', 'scissor table', 'lift table', 'lifting table'],
     about: `Bodies: a base, a table, two crossed bars on each side, a sliding foot, and pins. A screw or a cylinder often pushes the foot.
@@ -739,6 +760,7 @@ const byWord = new Map(MECHANISMS.flatMap((mechanism) => mechanism.words.map((wo
 // Car steering is not a car steering wheel, and a Land Rover is only the name of a car.
 // A robot with differential drive has a motor for each wheel and no such gears.
 // A toy car that steers is a car that steers.
+// A clockwork toy is wound up and has no pendulum, and a quartz movement is bought whole.
 // A holder for a pump is no pump.
 // A head for a tripod is no tripod, nor is a tripod mount. A telescopic sight is an optic.
 const STEERS = '(?! (?:with steering|that steers|steering|suspension)(?! wheel))';
@@ -753,6 +775,7 @@ const ONLY = {
   'toy car': `toy car${STEERS}`,
   'model car': `model car${STEERS}`,
   differential: 'differential(?! (?:drives?|equations?|pressures?) )',
+  clockwork: '(?<! like )clockwork(?! (?:toy|car|train|mouse|robot|motor)s? )', 'clock movement': '(?<! (?:quartz|battery) )clock movement',
   tripod: TRIPOD, telescopic: 'telescopic(?! (?:sight|lens))',
 };
 const pattern = (word) => ONLY[word] ?? word.replace(/steering$/, '$&(?! wheel)').replace(/ pump$/, '$&(?! (?:holder|mount|bracket|stand|hanger)s? )');

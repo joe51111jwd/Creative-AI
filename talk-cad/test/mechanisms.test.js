@@ -52,6 +52,7 @@ test('things with linked pieces are found by the names people say', () => {
     'Universal joint': ['a universal joint', 'a U-joint', 'two u joints', 'a cardan joint', 'the cardan shaft'],
     Ratchet: ['a ratchet', 'the pawl', 'a ratchet wheel', 'a ratchet and pawl', 'a pawl and a ratchet wheel'],
     'Geneva drive': ['make a geneva drive with six slots', 'a Geneva wheel', 'the Geneva mechanism', 'a Maltese cross', 'two Maltese crosses', 'an indexing table', 'an indexing wheel', 'an intermittent drive'],
+    'Clockwork with a pendulum': ['escapement', 'an anchor escapement', 'a pendulum clock', 'two pendulum clocks', 'clockwork', 'clockwork with a pendulum', 'a clock movement', 'a clock mechanism', 'the clock gears', 'an escape wheel with 30 teeth', 'a pair of clock hands at 12 to 1'],
     'Scissors or pliers': ['scissors'],
     'Robot arm': ['can we make a robotic arm', 'a robot manipulator', 'a 5-axis arm', 'a six axis robot', 'a pick-and-place arm', 'a robot arm with a gripper'],
     'SCARA robot': ['make me a SCARA robot', 'a scara', 'two SCARA arms', 'a selective-compliance arm', 'a Selective Compliance Assembly Robot Arm', 'a 4-axis SCARA robot', 'a SCARA pick and place robot'],
@@ -100,6 +101,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
     'a robot vacuum', 'a vacuum robot', 'a robot lawn mower', 'a wheel for my robot vacuum', 'a robot dog', 'a better grip', 'crane your neck', 'an origami crane', 'hoist it up',
     'a wrist joint', 'a joint', 'a universal remote', 'a yoke', 'a cross', 'a slotted screw', 'return it quickly',
+    'a clock', 'a clock stand', 'a wall clock case', 'a stand for an alarm clock', 'turn it clockwise', 'my hands', 'it runs like clockwork', 'a clockwork toy', 'a case for a quartz clock movement',
     'a trip to Geneva', 'a Maltese dog', 'my index finger', 'hold it in your hand', 'a notch for your finger', 'bend it with your fingers', 'on the other hand',
     'a box', 'a lid', 'a box with a lid', 'a jar with a screw lid', 'a pencil', 'cover the slide',
     'a drawer slide', 'a playground slide', 'a slide for the kids', 'slide it to the left', 'the stage is set', 'a table', 'along the x and y axis', 'a lead weight', 'a belt buckle', 'pick it up and place it there',
@@ -468,6 +470,78 @@ test('the pin of a Geneva drive stays in its slot by the stated tables', () => {
       for (let to = enters; to <= leaves; to += 1) assert.ok(off(to) < 0.003 * C, `${n} slots at ${to}: ${off(to)}`);
       for (const [to, steps] of [[enters - 1, 0], [360, 1], [360 + enters - 1, 1], [360 * n, n]]) near(Math.abs(at(to).wheel), (steps * 360) / n);
     }
+  }
+});
+
+test('clockwork tells the time by the stated ratios', () => {
+  const name = 'Clockwork with a pendulum';
+  const { about } = MECHANISMS.find((m) => m.name === name);
+  says(name, '2 * sqrt(L / 994)', '3600 / (N * T)', '994 mm gives 2 s, 559 mm 1.5 s, 248.5 mm 1 s', '30/10 * 32/8 = 12', 'both pairs lie 20 * M apart', 'one group with the anchor');
+  for (const [long, seconds] of [[994, 2], [559, 1.5], [248.5, 1]]) {
+    near(2 * Math.PI * Math.sqrt(long / 9810), seconds, 0.002);
+    near(2 * Math.sqrt(long / 994), seconds, 0.002);
+    const [, product, a, b, c, d] = about.match(new RegExp(`(\\d+) for ${seconds} s = (\\d+)/(\\d+) \\* (\\d+)/(\\d+)`)).map(Number);
+    near(product, 3600 / (30 * seconds));
+    near((a / b) * (c / d), product);
+  }
+  const line = about.match(/\nTies, train: (.*)/)[1];
+  const ratio = (from) => {
+    const [, first, second] = line.match(new RegExp(`${from} -(\\d+)/(\\d+)`));
+    return -first / second;
+  };
+  const shafts = ['escape', 'third', 'center', 'stud', 'hour'];
+  const joints = shafts.map((group) => turns(group, [0, 1, 0], [0, 0, 0], { min: -36000, max: 36000 }));
+  const ties = [['escape', 'third', 'escape to third'], ['third', 'center', 'third to center'], ['center', 'stud', 'center to the wheel on the stud'], ['stud', 'hour', 'stud to hour hand']]
+    .map(([a, b, words]) => ({ id: b, joints: [a, b], ratio: ratio(words) }));
+  const values = ride(joints, ties, 'escape', 3600);
+  near(values.center, 60);
+  // The drum goes the other way, so its left side sinks, and with it the weight on a slide along -Z.
+  says(name, "hangs at the drum's left", 'slide along "-Z" tied to the drum with ratio -pi * drum diameter / 360');
+  const drum = values.center * ratio('center to drum');
+  near(pointAt([turns('drum', [0, 1, 0], [0, 0, 0])], { drum: drum / 100 }, 'drum', [-10, 0, 0])[2], (-Math.PI * 20 * -drum) / 100 / 360);
+  near(values.hour, 5);
+});
+
+// How deep two convex outlines lie in each other, below 0 for the gap between them.
+function overlapOf(a, b) {
+  const past = ([p, q], other) => {
+    const [x, z] = [q[1] - p[1], p[0] - q[0]];
+    const out = (v) => ((v[0] - p[0]) * x + (v[1] - p[1]) * z) / Math.hypot(x, z);
+    return Math.min(...other.map(out));
+  };
+  const sides = (shape) => {
+    const area = shape.reduce((sum, p, i) => sum + p[0] * shape[(i + 1) % shape.length][1] - p[1] * shape[(i + 1) % shape.length][0], 0);
+    const round = area > 0 ? shape : shape.toReversed();
+    return round.map((p, i) => [p, round[(i + 1) % round.length]]);
+  };
+  return -Math.max(...sides(a).map((side) => past(side, b)), ...sides(b).map((side) => past(side, a)));
+}
+
+test('the stated anchor lets the escape wheel pass tooth by tooth and holds it in between', () => {
+  const name = 'Clockwork with a pendulum';
+  const { about } = MECHANISMS.find((m) => m.name === name);
+  const corners = (from) => [...about.slice(about.indexOf(from)).matchAll(/\[(-?[\d.]+), (-?[\d.]+)\]/g)].slice(0, 4).map(([, x, z]) => [+x, 0, +z]);
+  const [tooth, ...pallets] = ['One tooth with its tip', 'Left: ', 'Right: '].map(corners);
+  const tables = [...about.matchAll(/\[\[0,0\].*?\]\]/g)].map(([text]) => JSON.parse(text));
+  const [any, follows] = [tableOf(tables[0], { p: 12 }), tableOf(tables[1], {})];
+  any.forEach((pair, i) => pair.forEach((v, k) => near(v, follows[i][k])));
+
+  const joints = [turns('wheel', [0, 1, 0], [0, 0, 0]), turns('anchor', [0, 1, 0], [0, 0, 1 / Math.cos(Math.PI / 4)])];
+  const ties = [{ id: 'beat', joints: ['wheel', 'anchor'], follows }];
+  const flat = ([x, , z]) => [x, z];
+  // The gap at each pallet with the wheel at `wheel` and the anchor at `anchor`, for a wheel with a tip of 1 mm radius.
+  const gapsAt = (values) => pallets.map((pallet) => {
+    const stands = pallet.map((p) => flat(pointAt(joints, values, 'anchor', p)));
+    return Math.min(...Array.from({ length: 30 }, (_, k) => -overlapOf(stands, tooth.map((p) => flat(pointAt(joints, { ...values, wheel: values.wheel - 45 + 12 * k }, 'wheel', p))))));
+  });
+  for (let to = 0; to <= 24; to += 0.1) {
+    const gap = Math.min(...gapsAt(ride(joints, ties, 'wheel', to)));
+    assert.ok(gap > 0 && gap < 0.03, `gap ${gap} at ${to}`);
+  }
+  // At the end of each swing the wheel cannot go on by more than a small part of a tooth, unless the anchor swings back.
+  for (const to of [3, 9]) {
+    const values = ride(joints, ties, 'wheel', to);
+    assert.ok(Math.min(...gapsAt({ ...values, wheel: to + 1.2 })) < 0, `held at ${to}`);
   }
 });
 

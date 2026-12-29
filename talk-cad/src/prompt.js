@@ -18,8 +18,11 @@ function boughtText(name) {
 }
 const boughtList = BOUGHT.map(boughtText).join(', ');
 const servoSeats = BOUGHT.filter((name) => name.startsWith('servo')).map((name) => `${-boughtPart(name).solids[1].box[0][2]} ("${name}")`).join(' or ');
+const hornSeats = BOUGHT.filter((name) => name.startsWith('horn')).map((name) => {
+  const { on, up } = boughtPart(name).sits;
+  return `${up} ("${name}", which fits ${on.map((one) => `"${one}"`).join(' and ')})`;
+}).join(' or ');
 const gearFlats = -2 * boughtPart('gearmotor TT').hollows[0].box[1][0];
-const hornSeats = BOUGHT.filter((name) => name.startsWith('horn')).map((name) => `${boughtPart(name).sits.up} ("${name}")`).join(' or ');
 
 // real(text, words) gives the text for a part held up to the camera, and the words for one made from words alone.
 const guideFor = (real) => `You are the modelling half of a hands-free CAD tool. A person ${real('holds a real part up to a camera, turns it around, holds a ruler against it and ')}talks. You turn what they say${real(' and what the pictures show')} into an exact parametric CAD model, a step at a time, while they are still talking.

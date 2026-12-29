@@ -43,10 +43,10 @@ const INTO_PIECE = 10;
 
 // The horn on the shaft of a servo, with its "axis" the way the shaft points. "at" is on the line of the shaft, in the face that
 // lies against the driven piece: the plate and the hub lie behind it, and the head of the middle screw stands out of it.
-//   sits: { on: the servo, up: from the "at" of that servo to this one }    plate: solids `t` thick, without their from and to
+//   sits: { on: the servos it fits, up: from the "at" of such a servo to this one }    plate: solids `t` thick, without their from and to
 //   hub: { d, deep: from the face to its end }    head: { d, h }    screws: { d, clear, at }
 function horn({ sits, plate, t, hub, head, screws }) {
-  const { d, to } = PARTS[sits.on].solids.at(-1);
+  const { d, to } = PARTS[sits.on[0]].solids.at(-1);
   return {
     sits,
     solids: [
@@ -274,6 +274,17 @@ const PARTS = {
     screws: { d: 4.4, apart: 49.5, across: 10 }, boss: { d: 17, h: 1.7 }, shaft: { d: 5.9, h: 4.6 },
     weight: 55, stall: 9.4,
   }),
+  // DSServo DS3218, of the 20 kg class. https://www.dsservo.com/d_file/DS3218%20datasheet.pdf gives the body as 40 x 20 and 40.4 high
+  // (40.5 in the table), 54.5 over the ears, 27.7 to their underside, and the screw holes 49.5 and 10 apart.
+  // Read off the drawing to scale: the middle of the shaft 10 from the end, the ears 3.2 thick, the holes 4.5 wide and the boss.
+  // The holes are open at the ends of the ears there, and here a thin wall is left. The horn hides the shaft: it has the usual 25 teeth,
+  // and its size here is that of the MG996R, so measure yours.
+  // It gives 60 g, and a stall torque of 18 kgf cm at 5 V, the lowest it lists, and 21.5 at 6.8 V.
+  'servo strong': servo({
+    body: [40, 20, 40.4], end: 10, ears: { len: 54.5, under: 27.7, t: 3.2 },
+    screws: { d: 4.5, apart: 49.5, across: 10 }, boss: { d: 14, h: 1.2 }, shaft: { d: 5.9, h: 5.1 },
+    weight: 60, stall: 18,
+  }),
   // Stepper motors as Pololu sells them. NEMA sets the front only, and the same front comes with longer and shorter bodies.
   // The corners are square here and the flat side of the shaft is left out.
   // The weights are those on https://www.pololu.com/product/1209, 2267 and 1476.
@@ -448,8 +459,9 @@ const PARTS = {
 // gives for the height with the horn would put the face 11 above the body, where the hub hardly reaches the shaft.
 // The screw holes are not drawn: a circle of 14 with holes of 1.6 is usual, close to the 13.8 and 1.6 of the Hitec R-O25, page 48 of
 // https://shop.multiplex-rc.de/userdata/files/HITEC%20ALL%20SERVO%20HORN_Rev%20D_230428.pdf. Measure the width, the circle and the height.
+// The DS3218 has 25 teeth too, and the face of the horn in its drawing is 7.8 above the body.
 PARTS['horn standard'] = horn({
-  sits: { on: 'servo standard', up: 8 }, plate: [{ d: 21, at: [0, 0] }], t: 2, hub: { d: 8, deep: 6 }, head: { d: 8, h: 0.8 },
+  sits: { on: ['servo standard', 'servo strong'], up: 8 }, plate: [{ d: 21, at: [0, 0] }], t: 2, hub: { d: 8, deep: 6 }, head: { d: 8, h: 0.8 },
   screws: { d: 1.6, clear: CLEAR[2], at: [[7, 0], [0, 7], [-7, 0], [0, -7]] },
 });
 // The straight horn of the SG90, along X. https://www.auselectronicsdirect.com.au/assets/brochures/TA0132.pdf, page 5, horn 1, gives
@@ -457,7 +469,7 @@ PARTS['horn standard'] = horn({
 // in an opening they would run into each other. The arms get narrower in steps here, at widths read off that drawing. The face is
 // 31 above the bottom of the servo in the SG90 data sheet above. The head of the screw is only usual: measure it and the height.
 PARTS['horn micro'] = horn({
-  sits: { on: 'servo micro', up: 8.5 }, t: 1.5, hub: { d: 6.9, deep: 4 }, head: { d: 5, h: 0.5 },
+  sits: { on: ['servo micro'], up: 8.5 }, t: 1.5, hub: { d: 6.9, deep: 4 }, head: { d: 5, h: 0.5 },
   plate: [{ d: 6.9, at: [0, 0] }, { x: 9, y: 2.6 }, { x: 14, y: 2.35 }, { d: 4, at: [-14, 0] }, { d: 4, at: [14, 0] }],
   screws: { d: 1, clear: 2, at: [-14, -10, -6, 6, 10, 14].map((x) => [x, 0]) },
 });
@@ -484,7 +496,7 @@ const MAGNET = /^magnet ([\d.]+)x([\d.]+)$/;
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
- * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long".
+ * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long".
  * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
  */
 export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
@@ -495,7 +507,7 @@ export const toBuy = (list) => list.map(({ part, len, wide, count }) => {
   const [, across, thick] = part.match(MAGNET) ?? [];
   if (across) return `${count} magnet${plural} ${across} mm wide, ${thick} mm thick`;
   const [, kind, size] = part.match(/^(.+) (.+)$/);
-  if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${size} servo`;
+  if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${boughtPart(part).sits.on.map((name) => name.replace('servo ', '')).join(' or ')} servo`;
   const said = size.replace('nema', 'NEMA ').replace(/mm$/, ' mm').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');

@@ -34,6 +34,11 @@ test('a long heavy link on a micro servo gives the torque, what the servo has an
   needs(arm({ long: 800, motor: { part: 'servo standard' } }), 15.9, /stronger servo than any in the list/);
 });
 
+test('an arm too heavy for a standard servo is told of the strong one, which holds it', () => {
+  needs(arm({ long: 500, motor: { part: 'servo standard' } }), 6.2, /"servo standard" stalls at 9\.4 kg cm .* such as "servo strong"/);
+  quiet(arm({ long: 500, motor: { part: 'servo strong' } }));
+});
+
 test('an upright hinge, a short light link, a strong servo and a hinge without a servo give nothing', () => {
   quiet(arm({ turn: { axis: '+Z' }, motor: { axis: '+Z', at: [0, 0, -20] } }));
   quiet(arm({ long: 60 }));

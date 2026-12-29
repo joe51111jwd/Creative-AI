@@ -32,6 +32,7 @@ const hex = (af, h) => [(2 * af) / Math.sqrt(3), af, h];
 const outside = { // from the data sheets and the standards; the screws, rods, profiles and rails are 12 long
   'servo micro': [32.2, 11.8, 29],
   'servo standard': [53.6, 20, 42.9],
+  'servo strong': [54.5, 20, 46.7],
   'stepper nema14': [35.2, 35.2, 57],
   'stepper nema17': [42.3, 42.3, 62],
   'stepper nema23': [56.4, 56.4, 61.6],
@@ -554,20 +555,33 @@ for (const part of BOUGHT.filter((name) => name.startsWith('servo'))) {
   });
 }
 
+test('a strong servo has the size, screw holes, weight and torque of its data sheet', () => {
+  const { solids: [{ box: [low, high] }, { box: [seat] }], screws, weight, stall } = boughtPart('servo strong');
+  [40, 20, 40.4].forEach((v, k) => near(high[k] - low[k], v));
+  near(seat[2] - low[2], 27.7);
+  const across = (k) => Math.max(...screws.at.map((p) => p[k])) - Math.min(...screws.at.map((p) => p[k]));
+  assert.equal(screws.at.length, 4);
+  near(across(0), 49.5);
+  near(across(1), 10);
+  assert.deepEqual([weight, stall], [60, 18]);
+});
+
 for (const [part, holes] of [['horn standard', 4], ['horn micro', 6]]) {
   const { sits, screws } = boughtPart(part);
 
-  test(`a ${part} sits on the shaft of its servo and clears the body`, () => {
-    const body = made(servo(sits.on));
-    const onShaft = made(servo(part, { at: [0, 0, sits.up] }));
-    assert.ok(measureVolume(body.intersect(onShaft)) < 1e-6);
-    const { d, to } = boughtPart(sits.on).solids.at(-1);
-    const shaft = made({ id: 'shaft', type: 'cylinder', at: [0, 0, 0], d: d + 0.2, h: to });
-    assert.ok(measureVolume(shaft.intersect(onShaft)) > 0.1, 'the hub is around the shaft');
-    near(measureVolume(body.clone().fuse(onShaft)), measureVolume(body) + measureVolume(onShaft));
-    const boss = boughtPart(sits.on).solids.at(-2);
-    assert.ok(onShaft.boundingBox.bounds[0][2] > boss.to + 0.2, 'it turns free of the body');
-  });
+  for (const on of sits.on) {
+    test(`a ${part} sits on the shaft of a ${on} and clears the body`, () => {
+      const body = made(servo(on));
+      const onShaft = made(servo(part, { at: [0, 0, sits.up] }));
+      assert.ok(measureVolume(body.intersect(onShaft)) < 1e-6);
+      const { d, to } = boughtPart(on).solids.at(-1);
+      const shaft = made({ id: 'shaft', type: 'cylinder', at: [0, 0, 0], d: d + 0.2, h: to });
+      assert.ok(measureVolume(shaft.intersect(onShaft)) > 0.1, 'the hub is around the shaft');
+      near(measureVolume(body.clone().fuse(onShaft)), measureVolume(body) + measureVolume(onShaft));
+      const boss = boughtPart(on).solids.at(-2);
+      assert.ok(onShaft.boundingBox.bounds[0][2] > boss.to + 0.2, 'it turns free of the body');
+    });
+  }
 
   test(`the opening for a ${part} has its recess, all its screw holes and a way to its middle screw`, () => {
     assert.equal(screws.at.length, holes);
@@ -730,7 +744,7 @@ test('what to buy names every kind of part, and screws by their length', () => {
   const bought = kernel.buildToPrint(partOf(bracket, screws('short', 12, [[0, 0, 0], [20, 0, 0]]), screws('long', 20, [40, 0, 0])));
   assert.equal(toBuy(bought), '2 M3 screws 12 long, 1 M3 screw 20 long');
   assert.equal(toBuy([{ part: 'stepper nema17', count: 1 }, { part: 'bearing 608', count: 2 }]), '1 NEMA 17 stepper, 2 608 bearings');
-  assert.equal(toBuy([{ part: 'horn standard', count: 4 }, { part: 'horn micro', count: 1 }]), '4 round horns for a standard servo, 1 two-armed horn for a micro servo');
+  assert.equal(toBuy([{ part: 'horn standard', count: 4 }, { part: 'horn micro', count: 1 }]), '4 round horns for a standard or strong servo, 1 two-armed horn for a micro servo');
   assert.equal(buySaid([{ part: 'servo micro', count: 1 }, { part: 'horn micro', count: 1 }], buyAsked('what horns do i need')), 'To buy: 1 two-armed horn for a micro servo.');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 1 }, { part: 'gearmotor TT', count: 1 }]), '1 N20 gearmotor, 1 TT gearmotor');
   assert.equal(toBuy([{ part: 'gearmotor N20', count: 2 }, { part: 'gearmotor TT', count: 2 }]), '2 N20 gearmotors, 2 TT gearmotors');

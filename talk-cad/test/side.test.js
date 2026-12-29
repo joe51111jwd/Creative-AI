@@ -284,7 +284,8 @@ test('a sentence that shows a movement is known', () => {
   for (const sentence of [
     'it goes like this', 'It opens like this.', 'watch how it moves', 'this slides out', 'see, it opens up', 'it moves like that',
     'Okay, so the lid opens up like this', 'you turn it like this', 'and this is how you open it', "that's how it goes", 'see how the drawer slides', 'watch the lid close',
-    'this little door swings open', 'It doesn’t come off, it slides like this', 'they fold this way', 'it slides out 30 mm', "now we're gonna open it up like this", 'you can pull it out like that', 'it opens',
+    'this little door swings open', 'It doesn’t come off, it slides like this', 'they fold this way', 'it slides out 30 mm',
+    'this cap unscrews', 'the cap screws on like this', 'this is how you wind it', 'you pump it like that', 'you have to pinch it like this', 'see how the band stretches', 'this twists off', 'that lid snaps shut', "now we're gonna open it up like this", 'you can pull it out like that', 'it opens',
   ]) assert.equal(movementShown(sentence), true, sentence);
 });
 
@@ -292,7 +293,8 @@ test('a sentence about looks, sizes, wishes or faults shows no movement', () => 
   for (const sentence of [
     'it looks like this', 'make it move 3 mm', 'move the hole up', 'open it', 'the front looks like this', 'when I open it it looks like this', 'when it opens it looks like this',
     'show me how it opens', 'I want to see how it opens', "I can't see how it moves", "let's see how it goes", 'it should not open like that', "it doesn't move like that", 'why does it move like that',
-    'it opens up too far', 'it opens the wrong way', 'make sure it opens up', 'this turns out too big', 'the hole goes all the way through', 'this goes here', 'there are two slides', 'it is 3.5 mm thick',
+    'it opens up too far', 'it opens the wrong way', 'make sure it opens up', 'this turns out too big', 'the hole goes all the way through', 'this goes here', 'there are two slides',
+    'it has two screws like this', 'see how the lower bend looks', 'the screws are like this', 'it extends down here', 'it extends 30 mm', 'it pops up too far', 'when it twists', 'show me how it twists', 'it is 3.5 mm thick',
   ]) assert.equal(movementShown(sentence), false, sentence);
 });
 

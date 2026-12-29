@@ -1,6 +1,7 @@
 // "It goes like this" takes the movement the camera has just seen along to Claude.
 import assert from 'node:assert/strict';
 import { bench, idle, openPage, speak, steadyCamera, test, until, wait } from './page.js';
+import { movementShown } from '../src/sides.js';
 
 openPage(steadyCamera);
 
@@ -26,6 +27,15 @@ const sizeOf = (data) => bench.page.evaluate(async (jpeg) => {
   await image.decode();
   return [image.width, image.height];
 }, data);
+
+test('squeezing, twisting and popping up are movements, a shape or a fault is not', () => {
+  for (const sentence of [
+    'you squeeze it like this', 'watch it twist', 'see how it extends', 'this bit twists', 'it extends', 'this part spins', 'it clicks open', 'when I press this it pops up',
+  ]) assert.equal(movementShown(sentence), true, sentence);
+  for (const sentence of [
+    'it bends here', 'it twists too far', 'I want to see how it moves', 'it does not extend',
+  ]) assert.equal(movementShown(sentence), false, sentence);
+});
 
 test('a movement shown with the first words waits for the request after the rough sketch', async () => {
   bench.answers = [block];

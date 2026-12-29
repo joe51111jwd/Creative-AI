@@ -148,18 +148,24 @@ export function sidesMentioned(sentence) {
 // so those words count only when they are shown: "it folds like this".
 const MOVING = 'open|close|shut|slide|swing|rotate|spin|flip|pivot|swivel|unfold|retract|move';
 const SHOWN_MOVING = `${MOVING}|go|turn|fold|tilt|lift|pop|pull|push|press|roll|drop|come|snap|click|lock|crank|hinge`;
+// What hands do to a thing. Many of these are also names of things or shapes: "two screws like this", "the lower bend".
+const HANDLED = 'squeeze|twist|unscrew|screw|wind|pump|bend|stretch|extend|pinch';
 const does = (verbs) => `(?:${verbs})e?s`;
+const HANDLES = `(?<!\\b(?:the|these|those|some|any|more|both|two|three|four|five|six|eight|\\d+|has|have|with|are|of|and|no) )${does(HANDLED)}`;
 const IT = "(?:it|this|that|they|these|those|you|we|i|(?:the|this|that|these|those|my|your|its)(?: [\\w']+){1,3}?)";
 const WAY = '(?:out|in|up|down|open|shut|closed|back|forwards?|backwards?|around|round|over|off|apart|away|sideways|along|all the way)';
+const ITSELF = "(?<!\\b(?:how|where|when|if|once|until|unless|whether|sure|before|after) )\\b(?:it|(?:this|that)(?: [\\w']+){0,2}?)";
 const MOVEMENT_SHOWN = [
   // "It goes like this", "you open it like that". In "when I open it it looks like this" the look is shown.
-  `(?:\\b${does(SHOWN_MOVING)}|\\b(?:it|they|these|those|you|we|i|can|will|would|should|to|gonna) (?:${SHOWN_MOVING}))(?: (?!(?:looks?|is|are|was|were|seems?|feels?)\\b)[\\w']+){0,3} (?:like (?:this|that)|this way|that way)\\b`,
+  `(?:\\b(?:${does(SHOWN_MOVING)}|${HANDLES})|\\b(?:it|they|these|those|you|we|i|can|will|would|should|to|gonna) (?:${SHOWN_MOVING}|${HANDLED}))(?: (?!(?:looks?|is|are|was|were|seems?|feels?)\\b)[\\w']+){0,3} (?:like (?:this|that)|this way|that way)\\b`,
   // "Watch how it moves", but not "I want to see how it moves", which asks for it.
-  `(?:\\b(?:watch|notice|look(?: at)?)|(?<!\\b(?:to|me|i) )\\bsee|\\b(?:this|that|here)(?: is|'s)) how ${IT} (?:${does(MOVING)}|${MOVING}|turns?|folds?|tilts?|lifts?|comes? (?:off|out|apart))\\b`,
+  `(?:\\b(?:watch|notice|look(?: at)?)|(?<!\\b(?:to|me|i) )\\bsee|\\b(?:this|that|here)(?: is|'s)) how ${IT} (?:${does(MOVING)}|${MOVING}|turns?|folds?|tilts?|lifts?|comes? (?:off|out|apart)|${HANDLES}|(?<=\\b(?:you|we|i|they|these|those) )(?:${HANDLED}))\\b`,
   `\\b(?:this|that)(?: is|'s) how ${IT} goes?$`,
-  `\\bwatch ${IT} (?:${SHOWN_MOVING})\\b`,
+  `\\bwatch ${IT} (?:${SHOWN_MOVING}|${HANDLED})\\b`,
   // "This slides out", "it opens up here". With other words after it, it may say what is wrong: "it opens up too far".
-  `(?<!\\b(?:how|where|when|if|once|until|unless|whether|sure|before|after) )\\b(?:it|(?:this|that)(?: [\\w']+){0,2}?) ${does(MOVING)}(?: ${WAY}){0,2}(?= (?:and|here|there|now|too$|of|from|about|by|\\d)|$)`,
+  `${ITSELF} ${does(MOVING)}(?: ${WAY}){0,2}(?= (?:and|here|there|now|too$|of|from|about|by|\\d)|$)`,
+  // "This bit twists", "it clicks open". A place or a size after these tells a shape: "it extends down here".
+  `${ITSELF} (?:${does('twist|unscrew|extend')}(?: (?:out|in|off|open|shut|closed))?|${does('click|snap|pop')} (?:open|shut|closed|up|down|out|in|back)(?: (?:open|shut|closed|up|down|out|in))?)(?= (?:and|now|too$)|$)`,
 ].map((words) => new RegExp(words));
 const DENIED = /\b(?:why|not|never|cannot|stop|\w+n't)\b/;
 

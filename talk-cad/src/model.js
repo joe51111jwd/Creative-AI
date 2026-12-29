@@ -4406,6 +4406,9 @@ const askedFor = (names, { asks = true, makes = false } = {}) => {
 const GIVE_ME = Object.entries(FILE_KINDS).map(([format, names]) => [format, new RegExp(
   `^${askedFor(names, { asks: format !== 'step', makes: format === 'stl' || format === 'glb' })}$`,
 )]);
+// "Save a film of it moving". "Record a video" alone may be about the session, and "of this" about what the camera sees, so those take more words.
+const FILM_SHOWS = `of (?:it|${THE_MODEL} (?:moving|working|in motion|in action)|how ${THE_MODEL} (?:moves|works)|(?:the|its) (?:movement|motion))`;
+const FILM_OF = new RegExp(`^(?:${SAVE_IT} ${asKind(FILE_KINDS.film)}|(?:save|export|download|record|${MAKE}|${ASK_FOR})(?: (?:an?|the|my|this))? (?:${FILE_KINDS.film})(?:[ -]file)?) ${FILM_SHOWS}$`);
 // Where a file goes says nothing about its kind: "save it to my desktop as an STL" is "save it as an STL".
 const ON_COMPUTER = '(?:to|on) (?:my|the|this) (?:computer|laptop|desktop|mac|pc)';
 const SAVED_WHERE = new RegExp(`^((?:save|export|download) .+?) ${ON_COMPUTER}(?=$| (?:as|to|in|for) )`);
@@ -4435,7 +4438,7 @@ const PRINT_PIECES = new RegExp(`^(?:${WANT_TO} )?${THREE_D}print (?:${EVERY_PIE
 // Not "print the name on the lid", which is about the part, or "can I print this", which is a question.
 export const printAsked = (plain) => PRINT_IT.test(plain) || PRINT_PIECES.test(plain);
 
-// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", 'step' for "export it for Fusion" or "get the STEP file", 'json' for "save the project" or "save my work", 'pieces' for "save the pieces side by side" or "print each piece", 'film' for "save the animation".
+// The kind of file a whole sentence in plain words asks for: 'stl' for "save it as an STL" or "print it", 'step' for "export it for Fusion" or "get the STEP file", 'json' for "save the project" or "save my work", 'pieces' for "save the pieces side by side" or "print each piece", 'film' for "save the animation" or "record a video of it moving".
 // Null for anything else. "Save the step" may be about a step of the part, so there it takes "file", and "save the work" is about the step or piece of `part` with that very name.
 export function fileAsked(said, part = null) {
   const plain = withoutPlace(said);
@@ -4444,7 +4447,7 @@ export function fileAsked(said, part = null) {
   if (printAsked(plain)) return 'stl';
   const [, work] = MY_WORK.exec(plain) ?? [];
   if (work) return part && hasNamed(work, part) ? null : 'json';
-  return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
+  return [...SAVE_AS, ...GIVE_ME, ...SAVE_FOR, ['film', FILM_OF]].find(([, pattern]) => pattern.test(plain))?.[0] ?? null;
 }
 
 const LETTERS_KIND = ['step', 'stl', 'glb'].map((format) => FILE_KINDS[format]).join('|');

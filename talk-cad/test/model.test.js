@@ -4637,6 +4637,22 @@ test('the kind of file a sentence asks for is read from the whole of it', () => 
   for (const said of ['Save some room for the screw', 'The step is 3 mm high', 'Save it', 'Save the step', 'Save this step', 'Save the step on the left', 'Save it as an STL and make it wider', 'Stop and save', "Don't save the project", 'Step', 'The project', 'Save the pieces', 'Keep the pieces apart', 'The pieces are side by side', 'Save the pieces apart from the lid', 'Save the pieces side by side and make them wider', 'Save the pieces as a STEP', 'Save it as a GLB and make it wider', 'Save the piece on the left', 'Save the animation and make it wider', 'Save the film on the glass', 'Put a film on the lid', 'Play the animation', 'Stop the animation', 'The video camera sits here', "Don't save the animation", 'Animation']) assert.equal(fileAsked(plainWords(said)), null, said);
 });
 
+test('a film can be asked for with what it shows', () => {
+  const plain = (said) => withoutStart(plainWords(said));
+  const shows = ['it moving', 'it', 'how it works', 'how it moves', 'the movement', 'the model moving', 'this part moving', 'how the model works', 'its motion', 'it in action'];
+  for (const start of ['Save a film', 'Save the video', 'Export an animation', 'Record a video', 'Record a movie', 'Make a film', 'Can you make an animation', 'Create a video', 'Give me a video', 'Save it as a film', 'Download an MP4']) {
+    for (const shown of shows) assert.equal(fileAsked(plain(`${start} of ${shown}.`)), 'film', `${start} of ${shown}`);
+  }
+  assert.equal(fileAsked(plain('Okay, can you record a video of it moving, please?')), 'film');
+  assert.equal(fileAsked(plain('Save a film of it moving to my desktop')), 'film');
+  assert.deepEqual(filesAsked(plain('Save the STL and a film of it moving')), ['stl', 'film']);
+  for (const said of [
+    'Record a video', 'Record a film', 'Make a film', 'Make a video', 'Record it', 'Record it moving', 'Record a video of this', 'Record a video of me', 'Record a video of the session',
+    'Save a film of the lid opening', 'Record a video of the lid moving', 'Save a film of how the lid works', 'Save a film of it moving and make it wider', 'Save a film of it moving the lid', 'Make a film of oil on the lid',
+    "Don't save a film of it moving", 'A film of it moving', 'Save an STL of it moving', 'Save a project of it', 'Make a GLB of how it works', 'Record a project of it',
+  ]) assert.equal(fileAsked(plain(said)), null, said);
+});
+
 test('"save my work" asks for the project file, unless a step or piece has that very name', () => {
   const plain = (said) => withoutStart(plainWords(said));
   const box = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, { id: 'top', type: 'extrude', group: 'work_top' }] };

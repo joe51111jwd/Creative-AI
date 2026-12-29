@@ -2360,6 +2360,34 @@ test('sizes given together are all kept, and the longest scales the other guesse
   }
 });
 
+test('a size is also changed at once after a start such as "sorry" or "no wait"', () => {
+  const size = (label, value) => ({ label, value, unit: 'mm', source: 'guess' });
+  const p = withParams({ l: size('Overall length', 150), t: size('Wall thickness', 3), d: size('Hole diameter', 6) });
+  const edit = (said, asked = []) => quickEdits(said, p, 'mm', asked)?.map((l) => [l.param, l.value, l.unit]) ?? null;
+  const starts = ['sorry', 'wait', 'no wait', 'no, wait', 'oh wait', 'I mean', 'no I mean', 'No, I mean', 'okay wait', 'wait, wait', 'oh wait, no, sorry, I mean'];
+  const sentences = [
+    ['the overall length is 170 mm', [['l', 170, 'mm']]],
+    ['the wall is 4 mm', [['t', 4, 'mm']]],
+    ['make the wall 4 mm', [['t', 4, 'mm']]],
+    ['make the hole 8 mm', [['d', 8, 'mm']]],
+    ['the wall is 4 mm and the hole is 8 mm', [['t', 4, 'mm'], ['d', 8, 'mm']]],
+  ];
+  for (const start of starts) {
+    for (const gap of [' ', ', ', '... ']) {
+      for (const [said, lines] of sentences) assert.deepEqual(edit(`${start}${gap}${said}`), lines, `${start}${gap}${said}`);
+    }
+  }
+  assert.deepEqual(edit('Wait, no, the wall is 4 mm'), [['t', 4, 'mm']], 'what is left starts with "no", as before');
+  assert.deepEqual(edit('I mean .25 inches', ['d']), [['d', 0.25, 'in']], 'the point is part of the number');
+
+  const toClaude = [
+    'wait, is the wall 4 mm?', 'wait is the wall 4 mm', 'I mean the wall on the left is 4 mm', 'no holes on this side', 'wait, no holes on this side',
+    'the wall is 3, sorry, 4 mm', 'the wall is 3 mm, no wait, 4 mm', 'sorry, the wall is 3, I mean 4 mm',
+    'sorry', 'no wait', 'I mean the wall', 'wait, add a slot', 'waiting, the wall is 4 mm',
+  ];
+  for (const said of toClaude) assert.equal(edit(said), null, said);
+});
+
 test('several sizes in one sentence are all changed at once, or none is', () => {
   const size = (label, value, unit = 'mm', source = 'guess') => ({ label, value, unit, source });
   const p = withParams({ l: size('Overall length', 150), w: size('Overall width', 50), h: size('Overall height', 25), t: size('Wall thickness', 4), d: size('Hole diameter', 6), a: size('Tilt angle', 30, 'deg'), bw: size('Base width', 70), bl: size('Base length', 90) });

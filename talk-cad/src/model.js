@@ -1479,7 +1479,12 @@ const BY_AMOUNT = [
 // The polite and the corrective ways to say it: "can you make the wall 3 mm", "no, the wall needs to be 3 mm".
 // "Can you" and "no" count only before a sentence that gives a size, as "no wall" denies one.
 const VERB = `(?:round(?= the )|make|set|change|bring|add|take|remove|scale|enlarge|shrink|double|triple|halve|${[...Object.keys(INCREASE), ...Object.keys(REDUCE)].join('|')}) `;
-const LEAD = /^(?:(?:okay|ok|so|um|uh|and|now|actually|just|please) )+/;
+const POLITE = 'okay|ok|so|um|uh|and|now|actually|just|please';
+const LEAD = new RegExp(`^(?:(?:${POLITE}) )+`);
+// "Sorry", "no wait", "oh wait, I mean" ahead of a sentence. "No" counts only before one of these, as in "no holes" it matters.
+// The point in "I mean .5 inch" is part of the number.
+const GAP = '(?:[\\s,!]|\\.(?!\\d))+';
+const CORRECTING_START = new RegExp(`^\\s*(?:(?:(?:${POLITE}|no|oh)${GAP})*(?:sorry|wait|i mean)${GAP})+`, 'i');
 const REQUEST = new RegExp(`^(?:(?:(?:can|could|would) you|(?:can|could) we) (?:(?:just|please|now) )*(?=${VERB}|space )|i(?: want|'d like| would like| need) (?:(?:you )?to (?:(?:just|please|now) )*(?=${VERB}|space )|(?!to |you )))`);
 const STATEMENT = new RegExp(`^(?:${VERB}|space the |it's |(?:the|its?|this|that) (?:.+ )?(?:is|are|should be) )`);
 const SHOULD_BE = /(?<=^| )(?:(?:(?:needs?|has|have) )?to|must) be(?= |$)/g;
@@ -2323,8 +2328,10 @@ function sameForEach(text, part, fallbackUnit, asked) {
 // "Make the width half the length" is read by sizeByOther().
 // "The width and height are both 50" is read by sameForEach().
 // Words such as "roughly" and "I think" are read by withoutDoubt().
+// A start such as "sorry" or "no wait" is left out.
 // It is all or nothing: when any piece is not clear, or two name the same size, this is null and Claude gets the sentence.
-export function quickEdits(spoken, part, fallbackUnit = 'mm', asked = []) {
+export function quickEdits(heard, part, fallbackUnit = 'mm', asked = []) {
+  const spoken = heard.replace(CORRECTING_START, '');
   const text = withoutDoubt(equalsAsWord(uncounted(spoken)));
   if (changesInstead(text)) return null;
   const one = quickEdit(text, part, fallbackUnit, asked);

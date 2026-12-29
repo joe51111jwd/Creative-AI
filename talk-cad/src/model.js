@@ -3318,7 +3318,9 @@ export function putBackIn(part, was, { steps, groups }) {
 }
 
 const WAY = '(?:to the )?(?:left|right)|up|down|forwards?|back(?:wards?)?|to the (?:front|back)';
-const MOVE = new RegExp(`^(?:move|shift|slide) the (?<name>.+?) (?:(?:by )?# (?<after>${WAY})|(?<before>${WAY}) (?:by )?#)$`);
+const MOVE = new RegExp(`^(?:move|shift|slide|nudge) the (?<name>.+?) (?:(?:by )?# (?<after>${WAY})|(?<before>${WAY}) (?:by )?#)$`);
+const NUDGE = new RegExp(`^nudge the (?<name>.+?) (?<before>${WAY})$`);
+const BY_A_BIT = new RegExp(`(?<= )${A_BIT}(?= |$)`);
 const WAYS = { left: [0, -1], right: [0, 1], forward: [1, -1], front: [1, -1], back: [1, 1], up: [2, 1], down: [2, -1] }; // the axis, and which way along it
 
 // Whether all copies of a step go the same way when its "at" moves along axis `k`. Those turned about a fixed point or mirrored along that axis do not.
@@ -3337,16 +3339,37 @@ function movedAt(at, k, by) {
   return at.map((v, i) => (i === k ? sum(v) : v));
 }
 
-// What "move the holes 5 mm to the left" or "shift the ribs up by 3 mm" does: { name, steps: as they are after it, value, unit, way }.
-// Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
-export function stepsMoved(spoken, part, fallbackUnit = 'mm') {
+// How far "a bit" is, in `unit`: about 2 percent of the longest side in mm, as 1, 2 or 5 times a power of ten, or in inches as on a ruler.
+function littleWay(longest, unit) {
+  const share = (0.02 * longest) / MM[unit];
+  if (unit === 'in') return Math.max(1 / 32, 2 ** Math.round(Math.log2(share)));
+  const ten = 10 ** Math.floor(Math.log10(share));
+  const [nearest] = [1, 2, 5, 10].map((n) => +(n * ten).toFixed(6)).sort((a, b) => Math.abs(a - share) - Math.abs(b - share));
+  return Math.max(0.5 / MM[unit], nearest);
+}
+
+// The move that a sentence asks for, or null: { value, unit, name, and the way as `before` or `after` the distance, `before` when there is none }.
+function moveAsked(spoken, fallbackUnit, longest) {
   const { words: w, sizes } = readSizes(withoutStart(plainWords(spoken)));
-  if (sizes.length !== 1) return null;
+  if (!sizes.length) {
+    const sentence = w.join(' ');
+    const asked = MOVE.exec(sentence.replace(BY_A_BIT, '#')) ?? NUDGE.exec(sentence);
+    return asked && longest > 0 ? { ...asked.groups, value: littleWay(longest, fallbackUnit), unit: fallbackUnit } : null;
+  }
+  if (sizes.length > 1) return null;
   const [{ value, unit: given, from, to }] = sizes;
   const said = w.slice(from, to);
   const unit = given ?? fallbackUnit;
   if (!(value > 0) || !Object.hasOwn(MM, unit) || (!given && (workshopFraction(said) || (saysHundreds(said, 0) && !HUNDREDS_IN.has(unit))))) return null;
-  const { name, before, after } = MOVE.exec([...w.slice(0, from), '#', ...w.slice(to)].join(' '))?.groups ?? {};
+  const asked = MOVE.exec([...w.slice(0, from), '#', ...w.slice(to)].join(' '));
+  return asked && { ...asked.groups, value, unit };
+}
+
+// What "move the holes 5 mm to the left" or "shift the ribs up by 3 mm" does: { name, steps: as they are after it, value, unit, way }.
+// Without a number, as in "move the holes a bit to the left" or "nudge the ribs up", it goes by `longest`, the longest side of the model in mm.
+// Null for anything else, and when the name is not clear, the piece is on a joint, or more would have to change than where the steps are.
+export function stepsMoved(spoken, part, fallbackUnit = 'mm', longest = 0) {
+  const { name, before, after, value, unit } = moveAsked(spoken, fallbackUnit, longest) ?? {};
   // In "slide the seat back 5 mm" the piece may be called "seat back", and then no direction is given.
   if (!name || (before && stepsNamed(`${name} ${before}`, part).length)) return null;
   const steps = stepsMeant(name, part);

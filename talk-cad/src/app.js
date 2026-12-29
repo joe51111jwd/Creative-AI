@@ -1474,7 +1474,7 @@ function keepsExample(text) {
 // Not while it plays, or once a camera, photo or talk session has begun: words are about their own part then.
 function resizesExample(text) {
   if (!s.example || shelved || mode !== 'idle' || splitCommand(text).command) return false;
-  return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit()) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params) || sizeBefore(text, s.part, past));
+  return Boolean(wholeFactor(text, s.part) || stepsMoved(text, s.part, bareUnit(), longestSide(report)) || correction(text, resized) || quickEdits(text, s.part, bareUnit(), s.ask.params) || sizeBefore(text, s.part, past));
 }
 
 // The line for "no, 4 mm" right after `last` was changed, or null, also when anything else has changed the model since.
@@ -1589,7 +1589,7 @@ function changeNow(text, last, clicked) {
     save();
     return true;
   }
-  const move = stepsMoved(text, s.part, bareUnit());
+  const move = stepsMoved(text, s.part, bareUnit(), longestSide(report));
   if (move) {
     moveSteps(text, move);
     return true;

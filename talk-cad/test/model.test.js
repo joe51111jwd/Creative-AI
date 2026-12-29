@@ -3860,6 +3860,37 @@ test('"move the holes 5 mm to the left" changes where the step is, and nothing e
   assert.equal(at('move the holes 5 mm to the left', partOf([body, holes, { id: 'soft', type: 'fillet', edges: { x: 10 } }])), null, 'the edges are found by their place');
 });
 
+test('"move the holes a bit to the left" and "nudge the ribs up" go a small share of the longest side', () => {
+  const holes = { id: 'holes', type: 'hole', at: [10, 0, 30] };
+  const part = { ...emptyPart(), features: [{ id: 'body', type: 'extrude' }, holes, { id: 'rib', type: 'extrude', group: 'ribs', at: [0, 0, 0] }] };
+  const moved = (said, unit = 'mm', longest = 100, of = part) => stepsMoved(said, of, unit, longest);
+  assert.deepEqual(moved('Move the holes a bit to the left.'), { ...moved('move the holes 2 mm to the left'), value: 2, unit: 'mm', way: 'to the left' });
+  for (const [said, spot] of Object.entries({
+    'move the holes left a bit': [8, 0, 30],
+    'okay, slide the holes slightly to the right, please': [12, 0, 30],
+    'shift the holes up by a little bit': [10, 0, 32],
+    'nudge the holes a little down': [10, 0, 28],
+    'nudge the holes forward': [10, -2, 30],
+    'nudge the holes back': [10, 2, 30],
+    'nudge the holes 5 mm to the left': [5, 0, 30],
+  })) assert.deepEqual(moved(said)?.steps.map((f) => f.at), [spot], said);
+  assert.deepEqual(moved('nudge the ribs up').steps[0].at, [0, 0, 2]);
+
+  for (const [longest, unit, value] of [[3, 'mm', 0.5], [60, 'mm', 1], [240, 'mm', 5], [1000, 'mm', 20], [20, 'in', 1 / 32], [100, 'in', 1 / 16], [254, 'in', 1 / 4], [1300, 'in', 1]]) {
+    const { steps, ...rest } = moved('nudge the holes right', unit, longest);
+    assert.deepEqual(rest, { name: 'holes', value, unit, way: 'right' }, `${longest} mm in ${unit}`);
+    assert.ok(Math.abs(steps[0].at[0] - 10 - value * (unit === 'in' ? 25.4 : 1)) < 1e-5);
+  }
+
+  for (const said of ['move the holes to the left', 'move the holes left', 'move the holes a bit', 'nudge the holes', 'nudge it up', 'nudge the handle up', 'move the holes a bit closer to the left', 'move the holes a bit to the left of the slot']) assert.equal(moved(said), null, said);
+  for (const said of ['move the holes a bit to the left', 'nudge the ribs up']) assert.equal(moved(said, 'mm', 0), null, 'no model to go by');
+  const hinged = { ...part, joints: [{ id: 'hinge', group: 'ribs', axis: '+X', at: [0, 0, 0], min: 0, max: 90, now: 0 }] };
+  for (const said of ['move the ribs a bit up', 'nudge the ribs up']) assert.equal(moved(said, 'mm', 100, hinged), null, 'on a hinge');
+  const seats = { ...part, features: [...part.features, { id: 'seat', type: 'extrude', group: 'seat' }, { id: 'pad', type: 'extrude', group: 'seat_back' }] };
+  for (const said of ['nudge the seat back', 'slide the seat back a bit']) assert.equal(moved(said, 'mm', 100, seats), null, 'the piece may be the seat back');
+  for (const said of ['move the seat 5 mm back', 'move the seat a bit back']) assert.ok(moved(said, 'mm', 100, seats), said);
+});
+
 test('a move that is not clear, or takes more than the step itself, is left to Claude', () => {
   const step = (id, group, more) => ({ id, type: 'extrude', at: [0, 0, 0], ...(group && { group }), ...more });
   const features = [step('body'), step('holes', '', { type: 'hole' }), step('cover', 'lid'), step('knob', 'lid'), step('seat', 'seat'), step('pad', 'seat_back')];

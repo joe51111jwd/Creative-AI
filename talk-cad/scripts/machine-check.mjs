@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { finish } from '../src/kernel.js';
 import { chainOf, drive, linkageProblems, mechanismOf, SLACK } from '../src/linkage.js';
+import { meshingProblems } from '../src/meshing.js';
 import { workingJoints } from '../src/model.js';
 import { driversIn, restOf } from '../src/motion.js';
 import { loadKernel } from '../test/load-kernel.js';
@@ -180,7 +181,9 @@ export async function machineCheck(project, wants = []) {
   const lines = [
     allOf('every step is built', empty && !broken.length ? [{ text: 'there is nothing to see of it' }] : broken, `${steps.length} steps`),
     allOf('every group is in one piece', problems.filter((p) => p.kind === 'loose'), 'nothing is loose'),
+    allOf('nothing floats in the air', problems.filter((p) => p.kind === 'floating'), 'everything is held'),
     allOf('no groups run through each other', problems.filter((p) => p.kind === 'overlap' || p.through), 'as modelled'),
+    ...(part.ties?.some((t) => t.joints) ? [allOf('gears that are tied fit each other', meshingProblems(part), 'no gears that miss each other or turn at a wrong ratio')] : []),
     ...(joints.length ? [] : [line('it moves', false, 'it has no joints')]),
     ...joints.flatMap((j) => {
       const wrong = errors.find((p) => ofJoint(p) && p.id === j.id)?.text ?? fault;

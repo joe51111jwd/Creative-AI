@@ -115,6 +115,7 @@ test.slow('machine_engine_goes_twice_its_throw_with_no_fixed_ratio', async () =>
   const result = await machineCheck(said('engine'), [{ stroke: 28 }, { ratio: 1 }]);
   assert.deepEqual(failed(result), ['wanted: ratio 1']); // the rod goes around with the crank, but not evenly
   assert.match(describe(result), /^Model engine\npassed {2}every step is built/);
+  assert.ok(!result.lines.some((l) => l.check === 'gears that are tied fit each other')); // its only tie is a pin between two groups
 });
 
 test('machine_that_hits_something_or_runs_through_it_fails', async () => {
@@ -148,6 +149,34 @@ test('machine_without_joints_or_with_a_step_that_fails_does_not_pass', async () 
   assert.equal((await machineCheck(part)).passed, true);
   part.features[2].depth = 'no_such_size';
   assert.deepEqual(failed(await machineCheck(part)), ['every step is built']);
+});
+
+test('machine_with_an_arm_in_the_air_fails_until_a_post_holds_it', async () => {
+  const plate = { ...block('base', '', [0, 0, 0], 100), depth: 5 };
+  const arm = block('beam', 'arm', [0, 0, 40], 60);
+  const joints = [{ id: 'swing', group: 'arm', axis: '+Z', at: [0, 0, 0], min: -90, max: 90 }];
+  const hanging = await machineCheck(made({ features: [plate, arm], joints }));
+  assert.deepEqual(failed(hanging), ['nothing floats in the air']);
+  assert.match(hanging.lines.find((l) => !l.passed).reason, /"arm" floats 35 mm away from the fixed body/);
+  const post = { ...block('post', '', [0, 0, 5]), depth: 34.5 };
+  assert.deepEqual(failed(await machineCheck(made({ features: [plate, post, arm], joints }))), []);
+});
+
+test('machine_with_tied_gears_fails_when_their_ratio_is_not_that_of_their_teeth', async () => {
+  const check = 'gears that are tied fit each other';
+  const wheel = (group, teeth, x) => ({ id: `${group}_gear`, type: 'gear', group, at: [x, 0, 5.5], teeth, module: 2, h: 8 });
+  const turn = (group, x) => ({ id: `${group}_turn`, group, axis: '+Z', at: [x, 0, 0], min: -360, max: 360 });
+  const geared = (ratio) => made({
+    features: [{ ...block('base', '', [0, 0, 0], 100), depth: 5 }, wheel('small', 12, 0), wheel('big', 24, 36)],
+    joints: [turn('small', 0), turn('big', 36)],
+    ties: ratio ? [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio }] : [],
+  });
+  const line = async (ratio) => (await machineCheck(geared(ratio))).lines.find((l) => l.check === check);
+  const wrong = await line(-1);
+  assert.equal(wrong.passed, false);
+  assert.match(wrong.reason, /ratio of -1 but 12 and 24 teeth turn at -0\.5/);
+  assert.equal((await line(-0.5)).passed, true);
+  assert.equal(await line(), undefined); // nothing is tied
 });
 
 test('machine_wants_with_a_mistake_are_refused', async () => {

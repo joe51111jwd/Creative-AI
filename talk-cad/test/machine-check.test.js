@@ -113,14 +113,14 @@ test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () =
   const [lift, d, roller, axle] = [12, 30, 10, 40];
   const box = (id, y, z, deep, depth) => ({ id, type: 'extrude', at: [0, y, z], depth, shape: { kind: 'rect', w: 30, h: deep } });
   const round = (id, group, axis, at, across, h) => ({ id, type: 'cylinder', group, axis, at, d: across, h });
-  const camMachine = (middle) => made({
+  const camMachine = (middle, y = -5) => made({
     features: [
       box('base', 0, 0, 52, 8), box('front', -23, 0, 6, 94), box('back', 23, 0, 6, 94), box('guide', 0, 80, 52, 14),
       { id: 'bearings', type: 'hole', axis: '+Y', at: [0, -26, axle], d: 8.4, depth: 'through' },
       { id: 'guide_hole', type: 'hole', axis: '-Z', at: [0, 0, 94], d: 6.4, depth: 14 },
       round('shaft', 'cam', '+Y', [0, -30, axle], 8, 60),
       { id: 'disc', type: 'cam', tie: 'lift', group: 'cam', axis: '+Y', at: [0, -4, axle], d, h: 8, roller },
-      round('roller', 'follower', '+Y', [0, -5, middle], roller, 10),
+      round('roller', 'follower', '+Y', [0, y, middle], roller, 10),
       round('stem', 'follower', '+Z', [0, 0, middle], 6, 50),
     ],
     joints: [
@@ -134,6 +134,11 @@ test('machine_cam_built_as_told_lifts_its_follower_and_hits_nothing', async () =
   assert.deepEqual(failed(result), [], describe(result));
   assert.match(result.lines.at(-1).reason, /follower_slide goes 12 mm with cam_turn/);
   assert.notDeepEqual(failed(await machineCheck(camMachine(lowest - 2))), [], 'a follower that starts too low runs into the cam');
+  const rests = ({ lines }) => lines.find((l) => l.check === 'followers rest on their cams');
+  assert.equal(rests(result).passed, true);
+  const beside = rests(await machineCheck(camMachine(lowest, 5)));
+  assert.equal(beside.passed, false);
+  assert.match(beside.reason, /^disc: the roller of "follower" lies beside the cam, 10 mm along its axis/);
 });
 
 // A bird on a box, with the crank pin R off the shaft, as the entry 'Automaton or moving figure' tells it. The shaft runs along Y.
@@ -860,6 +865,25 @@ test('machine_anchor_swings_as_far_when_a_crank_turns_its_wheel_through_gears', 
   const swing = swingWith(result, 'crank_turn');
   assert.ok(Math.abs(swing - 6) < 0.1, `swings ${swing}`);
   assert.deepEqual(wanted(result), [true, true], describe(result));
+});
+
+test('machine_gear_has_to_fit_the_shaft_of_its_motor', async () => {
+  const motor = { id: 'motor', type: 'bought', group: 'motor', part: 'stepper nema17', axis: '+Z', at: [0, 0, 0] };
+  const pinion = (bore) => ({ id: 'pinion', type: 'gear', group: 'pinion', at: [0, 0, 8], teeth: 20, module: 1, h: 8, ...(bore && { bore }) });
+  const fits = async (...features) => (await machineCheck(made({ features }))).lines.find((l) => l.check === 'gears fit the shaft of their motor');
+  const loose = await fits(motor, pinion(6));
+  assert.equal(loose.passed, false);
+  assert.match(loose.reason, /^pinion: gear "pinion" has a bore of 6 mm but sits on the shaft of "motor", which is 5 mm across, so it spins loose/);
+  assert.equal((await fits(motor, pinion(5.2))).passed, true);
+  assert.equal(await fits(motor, pinion()), undefined, 'a gear without a bore');
+  assert.equal(await fits(pinion(6)), undefined, 'no motor');
+  assert.equal(await fits({ ...motor, part: 'bearing 608' }, pinion(6)), undefined, 'a bought part that is no motor');
+  assert.equal(await fits({ ...motor, id: 'rod', group: 'rod', part: 'rod 8mm', len: 60 }, pinion(8.2)), undefined, 'a rod is no motor');
+});
+
+test('machine_without_a_cam_or_a_motor_has_no_lines_about_them', async () => {
+  const { lines } = await machineCheck(made({ features: [block('base', '', [0, 0, 0]), block('push', 'slider', [0, 0, 10.5])], joints: [slider] }));
+  assert.deepEqual(lines.filter((l) => /cams|motor/.test(l.check)), []);
 });
 
 test('machine_wants_with_a_mistake_are_refused', async () => {

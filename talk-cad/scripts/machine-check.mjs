@@ -12,14 +12,16 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { beltProblems } from '../src/belt-check.js';
+import { camProblems } from '../src/cam-check.js';
 import { finish } from '../src/kernel.js';
 import { carrierProblems, chainOf, drive, linkageProblems, mechanismOf, SLACK } from '../src/linkage.js';
-import { isFixed, leadersOf, movedBy, workingJoints } from '../src/model.js';
+import { isBody, isBought, isFixed, leadersOf, movedBy, scopeOf, workingJoints } from '../src/model.js';
 import { meshingProblems } from '../src/meshing.js';
 import { driversIn, restOf } from '../src/motion.js';
 import { rackProblems } from '../src/rack-check.js';
 import { ringProblems } from '../src/ring-check.js';
 import { screwProblems } from '../src/screw-check.js';
+import { shaftProblems, shaftsOf } from '../src/shaft-check.js';
 import { wormProblems } from '../src/worm.js';
 import { loadKernel } from '../test/load-kernel.js';
 import { readPart } from './build-time.mjs';
@@ -268,6 +270,7 @@ export async function machineCheck(project, wants = []) {
   const errors = problems.filter((p) => p.level === 'error');
   const ofJoint = (p) => joints.some((j) => j.id === p.id) && !steps.some((f) => f.id === p.id);
   const broken = errors.filter((p) => !ofJoint(p));
+  const hasMotor = () => steps.some((f) => isBought(f) && shaftsOf(f, scopeOf(part)).some((s) => !s.rod));
   const lines = [
     allOf('every step is built', empty && !broken.length ? [{ text: 'there is nothing to see of it' }] : broken, `${steps.length} steps`),
     allOf('every group is in one piece', problems.filter((p) => p.kind === 'loose'), 'nothing is loose'),
@@ -280,6 +283,10 @@ export async function machineCheck(project, wants = []) {
       allOf('racks fit their gears', rackProblems(part), 'no racks that miss their gear or move at a wrong ratio'),
       allOf('ring gears fit the gears inside', ringProblems(part), 'no gears that miss the teeth of their ring or turn at a wrong ratio'),
       allOf('screws move as their thread does', screwProblems(part), 'no screws that move at another pitch than their thread'),
+    ] : []),
+    ...(steps.some((f) => f.type === 'cam') ? [allOf('followers rest on their cams', camProblems(part), 'no followers that miss their cam')] : []),
+    ...(steps.some((f) => f.type === 'gear' && isBody(f) && f.bore) && hasMotor() ? [
+      allOf('gears fit the shaft of their motor', shaftProblems(part), 'no gears that spin loose on a shaft or do not go on'),
     ] : []),
     ...(joints.length ? [allOf('every joint is carried by a piece that exists', carrierProblems(part), 'no joint is on a piece that is missing')] : []),
     ...(joints.some((j) => !isFixed(j)) ? [] : [line('it moves', false, 'it has no joints that move')]),

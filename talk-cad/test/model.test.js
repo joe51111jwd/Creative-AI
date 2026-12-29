@@ -8800,6 +8800,29 @@ test('increase, reduce, decrease and extend change the one size of a piece at on
   assert.equal(editsOf(shelf)('increase the shelf by 20 mm'), null, 'it may be about how wide it is');
 });
 
+test('a bare number sets the length of a long piece at once, for one piece and for several', () => {
+  const link = (group, z, len) => block(`${group}_link`, [0, 0, z], len, 30, 'plate_t', { group });
+  const arm = {
+    ...emptyPart(),
+    name: 'Robot arm',
+    params: { upper_len: guess('Shoulder to elbow', 120), fore_len: guess('Elbow to wrist', 100), plate_t: guess('Arm plate thickness', 4), h: guess('Floor to top', 50), d: guess('Across', 100) },
+    features: [link('upper', 100, 'upper_len+30'), link('fore', 150, 'fore_len'), { id: 'base', type: 'cylinder', at: [0, 0, 0], d: 'd', h: 'h' }],
+  };
+  const edit = editsOf(arm);
+  for (const said of ['make the upper arm 150 mm', 'make the upper arm 150', 'set the upper arm to 150 mm', 'Okay, change the upper arm to 150 please.', 'the upper arm should be 150 mm', 'make the upper arm about 150 mm']) assert.deepEqual(edit(said), [['upper_len', 150]], said);
+  for (const said of ['set the upper arm to 150 and the forearm to 120', 'make the upper arm 150 mm and the forearm 120 mm', 'make the upper arm 150 and the forearm 120', 'make the upper arm 150 mm long and the forearm 120']) assert.deepEqual(edit(said), [['upper_len', 150], ['fore_len', 120]], said);
+  assert.deepEqual(edit('make the upper arm and the forearm 150'), [['upper_len', 150], ['fore_len', 150]]);
+  assert.deepEqual(quickEdits('make the upper arm 15 cm', arm), [{ param: 'upper_len', value: 15, unit: 'cm', source: 'said', label: 'Shoulder to elbow' }]);
+  assert.deepEqual(quickEdits('make the upper arm 6', arm, 'in').map((l) => [l.value, l.unit]), [[6, 'in']]);
+  assert.deepEqual(edit('make the upper arm 40'), [['upper_len', 40]]);
+  assert.deepEqual(edit('make the upper arm 10 mm long'), [['upper_len', 10]], 'the word for its kind makes it clear');
+
+  for (const said of ['make the upper arm 5 mm', 'make the upper arm 39', 'make the upper arm 361', 'make the upper arm 150 and the forearm 5', 'make the upper arm and the forearm 5', 'make the upper arm 150 and the base 120']) assert.equal(edit(said), null, said);
+  for (const said of ['make the base 60', 'set the base to 120 mm', 'make the arm 150', 'make the upper arm 150 degrees', 'make the upper arm half', 'should the upper arm be 150?', "don't make the upper arm 150", 'make the upper arm 150 mm from the base', 'make the upper arm bracket 150', 'make a forearm 150 mm']) assert.equal(edit(said), null, said);
+  const wide = { ...arm, params: { ...arm.params, w: guess('Side to side', 30) }, features: arm.features.map((f) => (f.group === 'upper' ? { ...f, shape: { ...f.shape, h: 'w' } } : f)) };
+  assert.equal(editsOf(wide)('make the upper arm 60'), null, 'its length or its width');
+});
+
 test('a piece gets a size of another piece at once when their labels say something else', () => {
   const rack = {
     ...emptyPart(),

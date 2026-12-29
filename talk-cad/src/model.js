@@ -3080,6 +3080,7 @@ function holeSizeNamed(named, part) {
 // "Yeah make the wall 3 mm" is read without its "yeah", see reactingStart().
 // "The wall's 3 mm" is read as "the wall is 3 mm", see withFullIs().
 // "Make the upper arm longer" is about its "Shoulder to elbow", see editByOtherName(), and so is "increase the upper arm by 20 mm".
+// "Make the upper arm 150 mm" gives that length too, see givenBareSize().
 export function quickEdit(said, part, fallbackUnit = 'mm', asked = []) {
   const spoken = withFullIs(said.slice(reactingStart(said).length));
   const plain = uncounted(spoken).replace(EVERY, 'the ');
@@ -3100,6 +3101,7 @@ function editInWords(spoken, part, fallbackUnit, asked) {
 function editByOtherName(spoken, part, fallbackUnit, asked) {
   const renamed = withPieceSize(spoken, part);
   const line = renamed && editInWords(spoken, renamed, fallbackUnit, asked);
+  if (line && givenBareSize(spoken) && !mayBeLength(timesPresent(line, part.params[line.param]))) return null;
   return line && { ...line, label: withoutScrew(part.params[line.param].label) };
 }
 
@@ -3130,7 +3132,8 @@ function withPieceSize(spoken, part) {
   if (found.size !== 1) return null;
   const [{ name, steps, rest }] = found.values();
   const kinds = kindsIn(rest);
-  return kinds.length || !changesByLength(spoken, rest, steps, part) ? withDrawnSize(name, steps, kinds, part) : withOnlySize(name, steps, part);
+  const byLength = changesByLength(spoken, rest, steps, part) || givenBareSize(spoken) === name.join(' ');
+  return kinds.length || !byLength ? withDrawnSize(name, steps, kinds, part) : withOnlySize(name, steps, part);
 }
 
 // Whether a sentence changes a piece by or to a length with a word that names no kind of size: "increase the forearm by 20 mm".
@@ -3142,6 +3145,20 @@ function changesByLength(spoken, rest, steps, part) {
   if (!verb || sizes.length !== 1 || !Object.hasOwn(MM, sizes[0].unit ?? '')) return false;
   return verb !== 'extend' || !(part.joints ?? []).some((j) => j.type === 'slide' && steps.some((f) => f.group === j.group));
 }
+
+// The piece that gets a size without a word for its kind, when nothing else is said: "upper arm" in "make the upper arm 150 mm",
+// "set the upper arm to 150" and "the upper arm is 150". Null for anything else, also for "make the upper arm half".
+const BARE_SIZE = /^(?:(?:make|set|change) )?the (?<piece>.+?)(?: (?:to(?: be)?|is|are|should be))?(?: (?:now|about|exactly|just))* #$/;
+function givenBareSize(spoken) {
+  const { words: w, sizes } = readSizes(asStatement(spoken));
+  if (sizes.length !== 1 || kindsIn(w).length) return null;
+  const [{ unit, from, to }] = sizes;
+  if (unit ? !Object.hasOwn(MM, unit) : onlyFraction(w.slice(from, to))) return null;
+  return BARE_SIZE.exec(bareSentence([...w.slice(0, from), '#', ...w.slice(to)]))?.groups.piece ?? null;
+}
+
+// Whether such a size, so many times the present length, is a length too: a much smaller one may be a thickness.
+const mayBeLength = (ratio) => ratio > 1 / 3 - 1e-9 && ratio < 3 + 1e-9;
 
 // The part with the size that gives these steps their length called just the `name` of the piece, or null when another size may be
 // meant as well: one with that name in its label, or one that makes only this piece larger another way.
@@ -3796,7 +3813,9 @@ function sameForEach(text, part, fallbackUnit, asked) {
   const saysKind = (name, i) => name.some((t) => SIZE_KINDS.has(t)) || labelOf(i).every((t) => isOverall(t) || has(name, t));
   const [first, ...others] = said.map((name, i) => [name, labelOf(i)].map((list) => list.find((t) => SIZE_KINDS.has(t))).find(Boolean));
   const oneKind = first && others.every((other) => other === first);
-  if (!oneKind && !said.every(saysKind)) return null;
+  // "The upper arm and the forearm are 150" gives two lengths, also when their labels do not say so.
+  const areLengths = () => names.every((name, i) => quickEdit(`${name} is ${number} long`, part, fallbackUnit, asked)?.param === lines[i].param);
+  if (!oneKind && !said.every(saysKind) && (kind || !areLengths())) return null;
   // "The base width and height" may mean the height of the base.
   const rest = labels.filter(([param]) => !lines.some((l) => l.param === param));
   const unclear = said.some((name) => {

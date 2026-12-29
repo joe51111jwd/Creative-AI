@@ -29,6 +29,7 @@ export const bench = {
   answers: [], // what "Claude" says next to words, a check or a repair
   looks: [], // what it says to pictures on their own
   begun: [], // the quick first request made when a part is shown without a word
+  down: null, // the error every request fails with, while there is one
   state: 'ready', // whether this computer can reach it
   errors: [],
 };
@@ -41,6 +42,7 @@ export function openPage(setUp, { build = true } = {}) {
     const answer = async ({ prompt, images, onText, signal }) => {
       const silent = /They have just begun/.test(prompt) && !/NEW words:\n/.test(prompt);
       (silent ? bench.begun : bench.asked).push({ prompt, images: images.length, pictures: images });
+      if (bench.down) throw bench.down;
       const next = (silent ? [] : /No new words: they/.test(prompt) ? bench.looks : bench.answers).shift() ?? [{ say: 'Nothing new.' }];
       if (next instanceof Error) throw next;
       let text = '';

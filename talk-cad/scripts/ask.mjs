@@ -86,6 +86,15 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
     signal?.addEventListener('abort', stop, { once: true });
     let text = '';
     let buf = '';
+    let over = false;
+    const refuse = (why) => {
+      if (over) return;
+      over = true;
+      const code = reason(why);
+      // Those started ahead still hold the old sign-in.
+      if (code === 'signed_out') drop([...ahead]);
+      reject(fail(code, why));
+    };
     child.stdout.on('data', (d) => {
       buf += d;
       const lines = buf.split('\n');
@@ -102,19 +111,22 @@ export function ask({ prompt, images = [], effort = 'low', model = 'sonnet', onT
         // up for itself, which would only hold back the next change.
         const ended = msg.type === 'stream_event' && msg.event?.delta?.stop_reason;
         if (text && (ended === 'end_turn' || ended === 'max_tokens')) {
+          over = true;
           resolve(text);
           child.kill();
         }
         if (msg.type === 'result') {
-          if (msg.is_error || !text) reject(fail(reason(String(msg.result)), String(msg.result || 'no answer')));
-          else resolve(text);
+          if (msg.is_error || !text) refuse(String(msg.result || 'no answer'));
+          else {
+            over = true;
+            resolve(text);
+          }
         }
       }
     });
     child.on('close', (code) => {
       signal?.removeEventListener('abort', stop);
-      const why = child.log.trim() || `claude ended with ${code}`;
-      reject(fail(reason(why), why)); // does nothing once answered
+      refuse(child.log.trim() || `claude ended with ${code}`); // does nothing once answered
     });
     const content = images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
     content.push({ type: 'text', text: guided ? prompt.slice(GUIDE.length).trimStart() : prompt });

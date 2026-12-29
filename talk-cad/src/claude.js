@@ -51,8 +51,8 @@ export async function connectClaude() {
 }
 
 const COPY = {
-  missing: 'The model cannot build yet: Claude Code is not installed on this computer. In Terminal, run “curl -fsSL https://claude.ai/install.sh | bash”, then “claude” to sign in, then reload this page.',
-  signed_out: 'The model cannot build yet: Claude Code is signed out on this computer. In Terminal, run “claude” and sign in, then reload this page.',
+  missing: 'The model cannot build yet: Claude Code is not installed on this computer. In Terminal, run “curl -fsSL https://claude.ai/install.sh | bash”, then “claude” to sign in, then press Try again.',
+  signed_out: 'The model cannot build yet: Claude Code is signed out on this computer. In Terminal, run “claude” and sign in, then press Try again.',
   usage_limit: 'You have reached your Claude usage limit for now. The recording carries on.',
   not_granted: 'Claude was not allowed for this page. Allow it from the page’s permissions to keep modelling.',
   sampling_disabled: 'Claude is not available on this account.',
@@ -62,4 +62,6 @@ const COPY = {
   image_rejected: 'That picture could not be read. Try another.',
   images_unavailable: 'Pictures cannot be sent from here. Describe the part in words instead.',
 };
+// Nothing can be answered until the person has done something about it.
+export const cannotAsk = (code) => code === 'missing' || code === 'signed_out';
 export const errorCopy = (e) => (e?.reason === 'usage_limit' ? 'You have reached your Claude usage limit for now.' : (COPY[e?.code] ?? 'The connection to Claude dropped. Nothing was lost; press Try again.'));

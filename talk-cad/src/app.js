@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { MM, answersYesNo, applyLine, clone, emptyPart, formatSize, lineReader, onlyFiller, quickEdit, readSizes, stillWanted, toBase } from './model.js';
 import { buildPrompt } from './prompt.js';
-import { connectClaude, errorCopy } from './claude.js';
+import { cannotAsk, connectClaude, errorCopy } from './claude.js';
 import { createCamera } from './camera.js';
 import { createEngine } from './engine.js';
 import { createMeasure } from './measure.js';
@@ -26,6 +26,7 @@ const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
 const JOIN = 5000; // how soon the next phrase must be heard to finish the one before
 const RETRY = 200; // how soon to try again when something is in the way
+const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
 
 const store = {
   get: (k) => {
@@ -54,10 +55,13 @@ let past = [];
 let future = [];
 let report = null;
 let claude = null;
+let blocked = ''; // why Claude cannot be asked at all: it stays on screen until a request succeeds
+let nextTry = 0; // when it may be asked again while blocked
+let tryTimer = 0;
 const connecting = connectClaude().then((c) => {
   claude = c;
   draw();
-  if (building && ['missing', 'signed_out'].includes(c?.state)) problem(errorCopy({ code: c.state }));
+  if (building) block(c?.state);
 });
 let building = !recorder || store.get(`${STORE}-record-only`) !== true;
 let why = null; // the event behind whatever happens next
@@ -431,7 +435,8 @@ async function ask(task, unprompted = false) {
   clearTimeout(timer);
   if (building && !claude) await connecting;
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
-  if (turn && !(task === 'talk' && overtake())) return; // whatever was said meanwhile goes in the next one
+  if (turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
+  if (building && blocked && Date.now() < nextTry) return tryLater(task);
   if (task !== 'talk') dropAside();
   leaveExample();
   problem('');
@@ -467,10 +472,16 @@ async function ask(task, unprompted = false) {
     if (gone()) return;
     failedTask = wanted;
     trace('error', { where: 'Claude', text: `${e.code ?? ''} ${e.message ?? ''}`.trim() }, mine.event);
-    problem(errorCopy(e), true);
+    if (e.code === 'usage_limit') unblock(); // it is signed in after all
+    if (!block(e.code)) problem(errorCopy(e), true);
+    if (blocked) {
+      nextTry = Date.now() + SIGNED_OUT;
+      tryLater(wanted);
+    }
     if (mine === aside) return dropAside();
   }
   if (ok) {
+    if (blocked) unblock();
     said.forEach((t) => delete t.fresh);
     if (building && said.length && !mine.before && !mine.stopped) loose = [...unfinished, ...said].slice(-2);
     shots = shots.filter((p) => !sent.includes(p));
@@ -508,6 +519,31 @@ async function ask(task, unprompted = false) {
   if (more) schedule();
   if (!more || owed) sawSomething();
   aside?.free?.();
+}
+
+// Signed out, or not installed: every request would fail, so what they say waits.
+function block(code) {
+  if (!cannotAsk(code)) return false;
+  blocked = errorCopy({ code });
+  problem(blocked);
+  return true;
+}
+function unblock() {
+  clearTimeout(tryTimer);
+  blocked = '';
+  nextTry = 0;
+  problem('');
+}
+function tryLater(task) {
+  failedTask ??= task;
+  clearTimeout(tryTimer);
+  tryTimer = setTimeout(tryAgain, nextTry - Date.now());
+}
+function tryAgain() {
+  const waiting = s.talk.some((t) => t.fresh);
+  nextTry = 0;
+  if (blocked && !waiting && !failedTask) return claude?.check?.().then((state) => cannotAsk(state) || unblock());
+  ask(waiting ? 'talk' : (failedTask ?? 'talk'));
 }
 
 // Someone who talks without a break would never see their pictures worked in if
@@ -634,6 +670,7 @@ function take(line, mine) {
 function stopTurn() {
   loose = [];
   clearTimeout(timer);
+  clearTimeout(tryTimer);
   clearTimeout(auto.timer);
   turn?.stop.abort();
   turn = null;
@@ -688,9 +725,11 @@ function busy(on) {
 
 function problem(text, retry = false) {
   if (text) trace('shown', { where: 'problem', text }, why);
-  $('problem').hidden = !(text || trouble);
-  $('problem').firstElementChild.textContent = text || trouble;
-  $('retry').hidden = !retry;
+  const shown = [blocked, text && text !== blocked ? text : trouble].filter(Boolean).join(' ');
+  const line = $('problem').firstElementChild;
+  $('problem').hidden = !shown;
+  if (line.textContent !== shown) line.textContent = shown; // or it is read aloud again at every sentence
+  $('retry').hidden = !(retry || blocked);
 }
 
 function setAsk(text, params = [], fromClaude = false) {
@@ -810,6 +849,7 @@ const rec = recorder && createRecordPanel({
     building = on;
     store.set(`${STORE}-record-only`, !on);
     trace('build live', { on }, why);
+    if (!on) unblock();
     layOut();
   },
   async onDevice(id) {
@@ -846,7 +886,11 @@ async function startRecording() {
     const mic = await recorder.askMic();
     // Each recording is of one part: only an unfinished one is carried on.
     if (!building || s.filed) newPart();
-    if (building) claude?.check?.();
+    if (blocked) {
+      unblock();
+      failedTask = null;
+    }
+    if (building) claude?.check?.().then(block);
     requests = 0;
     why = null;
     await recorder.start({
@@ -1089,7 +1133,7 @@ $('aloud').onclick = (e) => {
   if (on) speak(s.ask.text || 'I will read out what to measure next.');
   else globalThis.speechSynthesis?.cancel();
 };
-$('retry').onclick = () => ask(failedTask ?? 'talk');
+$('retry').onclick = tryAgain;
 $('known').oninput = readKnown;
 $('measure').onsubmit = (e) => {
   e.preventDefault();

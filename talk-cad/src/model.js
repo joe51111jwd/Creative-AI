@@ -1977,6 +1977,13 @@ function unitUnsaid(said, value, p, fallbackUnit) {
 }
 const CLEARLY = 3; // times nearer to the present size than the other unit
 
+// Typed feet and inches in words: "2'" is "2 ft", and "6' 2" is "6 ft 2 in", also with the curly and prime marks.
+// Only for what was typed, as an apostrophe in speech is no foot mark.
+const feetAndInches = (typed) => typed
+  .replace(/[‘’′]/g, "'")
+  .replace(/[“”″]/g, '"')
+  .replace(/^([\d\s.,/½¼¾⅛⅜⅝⅞-]+)'\s*([\d\s.,/½¼¾⅛⅜⅝⅞-]*)("?)$/, (_, feet, inches, mark) => `${feet} ft ${inches}${inches || mark ? ' in' : ''}`);
+
 // What was typed into a size box, or null unless all of it was understood.
 // Where only one distance can be meant, a single comma may be the decimal one: "3,5".
 // With `size`, the size in the box, and `shownIn`, the unit it is shown in, the unit is always given.
@@ -1984,7 +1991,7 @@ export function typedSize(text, { decimalComma = false, size = null, shownIn = n
   let t = text.trim();
   if (decimalComma) t = t.replace(/(?<![\d.,])(0,\d+|\d+,\d{1,2})(?![\d.,])/, (n) => n.replace(',', '.'));
   if (t.startsWith('-')) return Number.isFinite(Number(t)) ? { value: Number(t), unit: shownIn } : null;
-  const { words: w, sizes } = readSizes(t);
+  const { words: w, sizes } = readSizes(feetAndInches(t));
   if (sizes.length !== 1 || sizes[0].from > 0 || sizes[0].to < w.length) return null;
   const { value, unit } = sizes[0];
   if (unit || !size) return { value, unit };

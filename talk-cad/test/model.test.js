@@ -1207,12 +1207,30 @@ test('typed sizes', () => {
   for (const t of ['', '-', 'abc', 'abc 5 xyz', '5 xyz', '60, 40', '12,5', '-5 mm']) assert.equal(typed(t), null, t);
 });
 
+test('typed foot and inch marks', () => {
+  const inches = [["2'", 24], ["5'", 60], ["2.5'", 30], ["1/2'", 6], ["1 1/2'", 18], ["1,200'", 14400], [`6' 2"`, 74], ["6' 2", 74], [`6'2"`, 74], ["6 ' 2 \"", 74],
+    [`5' 3 1/2"`, 63.5], ["5' 3-1/2", 63.5], [`5' 3½"`, 63.5], [`5' 1/2"`, 60.5], [`6' 0"`, 72], [`1 1/2"`, 1.5]];
+  for (const [t, value] of inches) {
+    for (const [foot, inch] of [["'", '"'], ['’', '”'], ['′', '″']]) {
+      const typed = t.replace("'", foot).replace('"', inch);
+      assert.deepEqual(typedSize(typed), { value, unit: 'in' }, typed);
+      assert.deepEqual(typedSize(typed, { decimalComma: true, size: { value: 10, unit: 'mm' }, shownIn: 'mm' }), { value, unit: 'in' }, typed);
+    }
+  }
+  assert.deepEqual(typedSize("5,5'", { decimalComma: true }), { value: 66, unit: 'in' });
+  for (const t of ["'", `' 2"`, "6' 2'", "6' 14\"", "6' 2 mm", "it's 5", "the lid's 5 mm", "5's"]) assert.equal(typedSize(t), null, t);
+  assert.deepEqual(readSizes("the lid's 5 mm").sizes.map(({ value, unit }) => [value, unit]), [[5, 'mm']]);
+});
+
 test('what is typed beside a slider is an angle or a length, and stays between the ends', () => {
   const elbow = { type: 'hinge', min: -60, max: 110 };
   for (const [t, to] of [['37', 37], ['37°', 37], ['37.5 degrees', 37.5], ['37,5', 37.5], ['-30°', -30], ['−30', -30], ['0', 0], ['200', 110], ['-90 deg', -60]]) assert.equal(typedPlace(t, elbow, 'in'), to, t);
   for (const t of ['', '-', '--5', 'abc', '37 abc', '5 mm']) assert.equal(typedPlace(t, elbow, 'mm'), null, t);
   const drawer = { type: 'slide', min: -10, max: 60 };
   for (const [t, unit, to] of [['12', 'mm', 12], ['1', 'in', 25.4], ['1 in', 'mm', 25.4], ['1 1/2 in', 'cm', 38.1], ['2', 'cm', 20], ['-5 mm', 'in', -5], ['9 in', 'mm', 60]]) assert.equal(typedPlace(t, drawer, unit), to, t);
+  const lift = { type: 'slide', min: -1000, max: 1000 };
+  for (const [t, to] of [["2'", 609.6], ["-2’", -609.6], [`1′ 6″`, 457.2]]) assert.equal(typedPlace(t, lift, 'mm'), to, t);
+  assert.equal(typedPlace("5'", elbow, 'mm'), null);
   for (const t of ['', 'abc', '20 degrees', '20°']) assert.equal(typedPlace(t, drawer, 'mm'), null, t);
 });
 

@@ -133,10 +133,11 @@ function remember(builds, now) {
 
 export function createKernel(r) {
   // group -> { chains, idle }: its last few different chains, the newest first, and how many builds
-  // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid }]
+  // made something new since the group last had a step. A chain is [{ key, f, made, problems, tools, solid, misses }]
   // after each step. Chains that start with the same steps share those entries.
   // `made` is the group's body and springs with what was measured of them, `tools` the step's own shapes to light up,
-  // `solid` what the step itself is, to find parts that stick out and springs without room.
+  // `solid` what the step itself is, to find parts that stick out and springs without room,
+  // `misses` looks for copies of a cut that do not touch the part, and keeps what it found.
   const cache = new Map();
   // For each of the last builds looked over; the first also takes what a look that was cut short found.
   let compared = []; // whether one step's solids stick out through another's wall, by pair
@@ -799,9 +800,8 @@ export function createKernel(r) {
 
   // Says how many copies of a cut do not touch the body. Boxes are compared first;
   // only a short row is also measured, as that takes longer. `box` gives the exact box
-  // of the body, which is slow to find when its edges are rounded.
-  function reportMisses(body, box, list, f, warn) {
-    if (list.length < 2) return;
+  // of the body, which is slow to find when its edges are rounded. Gives null when all touch.
+  function findMisses(body, box, list, f) {
     const loose = looseBox(body);
     const solids = once(() => body.solids);
     const misses = list.filter((s) => {
@@ -815,7 +815,7 @@ export function createKernel(r) {
         return !overlap(box(), own); // it cannot be measured, and the cut itself is fine
       }
     });
-    if (!misses.length) return;
+    if (!misses.length) return null;
     const whole = box();
     const [low, high] = misses[0].boundingBox.bounds;
     const center = between(low, high).map((v, k) => {
@@ -823,7 +823,7 @@ export function createKernel(r) {
       const [a, b] = [Math.max(low[k], whole[0][k]), Math.min(high[k], whole[1][k])];
       return +(f.type === 'hole' && (f.cbore || f.csink) && a < b ? (a + b) / 2 : v).toFixed(2);
     });
-    warn(`${misses.length} of ${list.length} copies do not touch the part, the first one with its centre at [${center.join(', ')}]`);
+    return `${misses.length} of ${list.length} copies do not touch the part, the first one with its centre at [${center.join(', ')}]`;
   }
 
   // Cuts or fuses copies. Each time works through the whole body, so copies that lie apart go in at once.
@@ -1398,7 +1398,8 @@ export function createKernel(r) {
 
   // Gives the new body. A spring that adds material goes to `keepSprings` instead:
   // fused in, its long round wire would be meshed as finely as the rest every time.
-  function step(body, f, num, warn, keepTool, keepSprings, earlier) {
+  // `keepCopies` gets what findMisses() needs of a cut, as only a warning comes of that.
+  function step(body, f, num, warn, keepTool, keepSprings, keepCopies, earlier) {
     if (f.type === 'fillet' || f.type === 'chamfer') {
       if (!body) throw new Error('there is no solid yet');
       return blend(body, f, num, warn);
@@ -1453,7 +1454,7 @@ export function createKernel(r) {
         out = combine(body, list, 'cut');
         if (Math.abs(before - volumeOf(out)) > 1e-6) {
           warn(`its start point missed the part, so it was moved to ${ax.letter.toLowerCase()} = ${+level.toFixed(2)}`);
-          reportMisses(body, box, list, f, warn);
+          keepCopies(body, box, list);
           return out;
         }
       }
@@ -1469,7 +1470,7 @@ export function createKernel(r) {
       warn('it pointed away from the part, so it was turned round');
     }
     if (volumeOf(out) < 1e-6) throw new Error('it removes the whole part');
-    reportMisses(body, box, list, f, warn);
+    keepCopies(body, box, list);
     return out;
   }
 
@@ -1961,6 +1962,28 @@ export function createKernel(r) {
     return found;
   }
 
+  // ---------- copies that miss the part ----------
+
+  function missed(f, body, box, list) {
+    try {
+      const text = findMisses(body, box, list, f);
+      return text ? [{ id: f.id, level: 'warning', text }] : [];
+    } catch {
+      return []; // the shapes cannot be compared, and the cut itself is fine
+    }
+  }
+
+  // `rows` has the `misses` of each step that cuts several copies.
+  function* findMissing(rows) {
+    const found = [];
+    for (const misses of rows) {
+      const fresh = !misses.found;
+      found.push(...(misses.found ??= misses.look()));
+      if (fresh) yield;
+    }
+    return found;
+  }
+
   // ---------- public ----------
 
   // A compound takes over the shapes it is given, so the cached ones go in as copies.
@@ -1982,9 +2005,10 @@ export function createKernel(r) {
 
   // Rebuilds each group from the first step that none of its kept chains has. A step that fails is skipped
   // and reported, so one bad fillet never blanks the whole part. `onStep` is told the
-  // id of each step just before it is built. With `later`, parts that stick out and springs
-  // without room are not looked for: check() does that, and returns only those problems. It is
-  // a generator that pauses after each comparison, and may be left there for a newer build.
+  // id of each step just before it is built. With `later`, copies that miss the part, parts
+  // that stick out and springs without room are not looked for: check() does that, and returns
+  // only those problems. It is a generator that pauses after each comparison, and may be left
+  // there for a newer build.
   // `forFile` makes only the bodies that step() and stl() write, without what the screen
   // shows: those same warnings, the mesh, the sizes and the count of pieces.
   function build(part, { ghosts = [], fine = false, later = false, forFile = false, onStep } = {}) {
@@ -1995,6 +2019,7 @@ export function createKernel(r) {
     let changed = false; // whether any step had to be built
     const problems = [];
     const toolShapes = {};
+    const rows = []; // finds the copies that miss the part, for each step that cuts several
     const stepSolids = []; // in step order, whatever their group
     const groups = new Map(); // the body and springs of each; steps without a group share the fixed one
     part.features.forEach((f, i) => {
@@ -2011,7 +2036,7 @@ export function createKernel(r) {
       if (!entry) {
         changed = true;
         if (i > 400) throw new Error('too many steps');
-        entry = { key, f, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null };
+        entry = { key, f, made: groups.get(group) ?? { body: null, springs: [] }, problems: [], tools: null, solid: null, misses: null };
         onStep?.(f.id);
         try {
           let { springs } = entry.made;
@@ -2020,6 +2045,8 @@ export function createKernel(r) {
             entry.solid = { id: f.id, key, group, op: f.type === 'hole' ? 'cut' : (f.op ?? 'add'), ...more };
           }, (list) => {
             springs = [...springs, ...list];
+          }, (before, box, list) => {
+            if (list.length > 1) entry.misses = { found: null, look: () => missed(f, before, box, list) };
           }, chain);
           entry.made = { body, springs };
         } catch (err) {
@@ -2032,11 +2059,12 @@ export function createKernel(r) {
       problems.push(...entry.problems);
       if (entry.tools) toolShapes[f.id] = entry.tools;
       if (entry.solid) stepSolids.push(entry.solid);
+      if (entry.misses) rows.push(entry.misses);
     });
     keep(chains, changed);
     if (!forFile) {
       check = function* () {
-        return [...yield* findSticking(stepSolids), ...yield* findSunkSprings(chains, groups, stepSolids)];
+        return [...yield* findMissing(rows), ...yield* findSticking(stepSolids), ...yield* findSunkSprings(chains, groups, stepSolids)];
       };
     }
     if (!later) problems.push(...finish(check()));

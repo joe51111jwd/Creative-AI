@@ -1823,6 +1823,35 @@ test('a moved row of holes also says which ones still miss', () => {
   assert.deepEqual(out.problems.map((p) => p.text.split(',')[0]), ['its start point missed the part', '1 of 2 copies do not touch the part']);
 });
 
+test('copies that miss the part are only looked for once the model is shown, and once for each cut', async () => {
+  let looks = 0;
+  const watched = await loadKernel((r) => ({ measureDistanceBetween: (...a) => (looks++, r.measureDistanceBetween(...a)) }));
+  // Cut away at the corner, so that the copy over it is only found by measuring.
+  const corner = { id: 'c', type: 'extrude', op: 'cut', at: [20, 10, 0], depth: 20, shape: { kind: 'rect', w: 20, h: 20 } };
+  const holes = { id: 'h', type: 'hole', at: [[0, 0, 20], [22, 12, 20]], d: 5 };
+  const p = part([block(60, 40, 20), corner, holes]);
+  const out = watched.build(p, { later: true });
+  clean(out);
+  near(out.volume, 40000 - PI * 6.25 * 20);
+  assert.equal(looks, 0);
+  const found = [{ id: 'h', level: 'warning', text: '1 of 2 copies do not touch the part, the first one with its centre at [22, 12, 20]' }];
+  assert.deepEqual(look(watched), found);
+  assert.ok(looks > 0);
+  looks = 0;
+  p.features.push({ id: 'top', type: 'sphere', at: [0, 0, 20], d: 8 });
+  clean(watched.build(p, { later: true }));
+  assert.deepEqual(look(watched), found);
+  assert.equal(looks, 0, 'the cut came from the cache, with its warning');
+  // One that was moved onto the part says so at once, and which copies still miss later.
+  const moved = watched.build(part([block(60, 40, 20), { ...holes, at: [[0, 0, 50], [200, 0, 50]], depth: 4 }]), { later: true });
+  assert.deepEqual(moved.problems.map((w) => w.text.split(',')[0]), ['its start point missed the part']);
+  assert.deepEqual(look(watched).map((w) => w.text.split(',')[0]), ['1 of 2 copies do not touch the part']);
+  // A cut that removes nothing is an error, which does not wait.
+  const none = watched.build(part([block(60, 40, 20), { ...holes, at: [[200, 0, 20], [300, 0, 20]] }]), { later: true });
+  assert.deepEqual(none.problems.map((w) => [w.id, w.level]), [['h', 'error']]);
+  assert.deepEqual(look(watched), []);
+});
+
 test('a row of cuts that all touch the part is not reported', () => {
   const row = { linear: { count: 4, step: [10, 0, 0] } };
   const groove = { id: 'g', type: 'extrude', op: 'cut', at: [0, 0, 18], depth: 4, shape: { kind: 'rect', w: 2, h: 50 }, repeat: row };

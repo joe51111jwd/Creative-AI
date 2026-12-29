@@ -1535,8 +1535,10 @@ test('linkage alone gives way to any more exact name', () => {
   assert.deepEqual(findAll('', 'a pantograph, a copying linkage with a pen'), ['Pantograph']);
 });
 
-test('no two entries have the same name or share a word', () => {
-  for (const all of [MECHANISMS.map((m) => m.name), MECHANISMS.flatMap((m) => m.words)]) assert.deepEqual(all.filter((t, i) => all.indexOf(t) < i), []);
+test('every entry has a name of its own, and no word belongs to two', () => {
+  for (const all of [MECHANISMS.map((m) => m.name), MECHANISMS.flatMap((m) => m.words)]) {
+    assert.deepEqual(all.filter((one, i) => all.indexOf(one) !== i), []);
+  }
 });
 
 test('every entry says what moves', () => {

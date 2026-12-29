@@ -661,11 +661,11 @@ Moves: the three arms swing down together by the same angle, the rods tilt on th
   {
     name: 'Pan and tilt mount or turntable',
     words: [
-      'pan tilt', 'pan and tilt', 'tilt and pan', 'pan tilt mount', 'pan and tilt mount', 'pan tilt head', 'pan and tilt head', 'tilt mount', 'tilting mount', 'swivel mount', 'camera gimbal', 'gimbal',
+      'pan tilt', 'pan and tilt', 'tilt and pan', 'pan tilt mount', 'pan and tilt mount', 'pan tilt head', 'pan and tilt head', 'tilt mount', 'tilting mount', 'swivel mount', 'gimbal', 'camera gimbal',
       'turntable', 'turn table', 'lazy susan', 'rotary table', ...['rotating', 'revolving', 'spinning'].flatMap((turning) => ['stand', 'base', 'platform', 'display stand', 'tray'].map((kind) => `${turning} ${kind}`)),
     ],
     yields: ['Robot arm', 'SCARA robot', 'Delta robot'],
-    apart: / on(?:to)? (?:an?|the|this|that|my) (?:\w+ )?(?:turntable|turn table|lazy susan|rotary table) /,
+    apart: / on(?:to)? (?:an?|the|this|that|my) (?:\w+ )?(?:turn ?table|lazy susan|rotary table|(?:rotating|revolving) platform) /,
     about: `Bodies: a fixed base, a bearing and a turning plate; that is a whole turntable or lazy susan. A pan and tilt mount also has a yoke on the plate and a cradle that tilts in it, and often two servos or two knobs. Make only the half they ask for.
 Base: a round or square foot, for a turntable 0.6 to 0.9 across and 0.05 to 0.1 high. For a mount it is 0.7 to 0.9 across, so that it does not tip, and hollow and 0.25 to 0.4 high when it houses a servo or stepper, with screw holes in its foot.
 Bearing: a wide flat ring on top of the base, centred on the upright axis, 0.6 to 0.9 of the plate across and 1 to 4 mm high, with balls or a slippery face. The plate rests on it, so a load near the edge does not tip it, and not on a motor's shaft. Or a bought ball bearing: its outer ring in a seat of the base, its inner ring round the hub under the plate.

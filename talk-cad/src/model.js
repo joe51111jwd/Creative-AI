@@ -7152,6 +7152,7 @@ const TO_BUY = {
   profiles: ['profile'], extrusions: ['profile'],
   pulleys: ['pulley'], 'belt pulleys': ['pulley'], 'timing pulleys': ['pulley'],
   servos: ['servo'], 'servo motors': ['servo'], steppers: ['stepper'], 'stepper motors': ['stepper'], belts: ['belt'],
+  'gear motors': ['gearmotor'], gearmotors: ['gearmotor'], horns: ['horn'], 'servo horns': ['horn'],
   rods: ['rod'], 'lead screws': ['lead screw'], leadscrews: ['lead screw'],
   couplings: ['coupling'], couplers: ['coupling'], 'shaft couplings': ['coupling'], 'shaft couplers': ['coupling'],
   rails: ['rail'], 'linear rails': ['rail'], carriages: ['carriage'],

@@ -53,6 +53,8 @@ test('Claude is told every bought part by name, and how to put one into a machin
     const entry = guide.slice(guide.indexOf('\nbought '), guide.indexOf('\nshell '));
     for (const name of BOUGHT) assert.ok(entry.includes(`"${name}"`), name);
     assert.match(entry, /"stepper nema17" \(-21\.15 to 21\.15, -21\.15 to 21\.15, -38 to 24, shaft 5\)/);
+    assert.match(entry, /"gearmotor TT" \(-53 to 16\.2, -11\.25 to 11\.25, -27\.8 to 9\.8, shaft 5\.4\)/);
+    assert.match(entry, /on "gearmotor TT".* the motor lies to the minus side of the first sketch direction.* two flats, 3\.6 apart/);
     assert.match(entry, /ears 6\.5 \("servo micro"\) or 10 \("servo standard"\) below/);
     assert.match(entry, /8 \("horn standard"\) or 8\.5 \("horn micro"\) further along "axis"/);
     assert.match(entry, /"len" is only for screws, rods, lead screws, profiles and linear rails, which always need it/);

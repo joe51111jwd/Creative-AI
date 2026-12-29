@@ -115,6 +115,13 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'horn standard': [21, 21, 6.8], // with the head of the middle screw
   'horn micro': [32, 6.9, 4.5],
 };
+// What the parts from before the gear motor hold, in mm³, as they were built then: new shapes in the table must not change them.
+const volumes = {
+  'servo micro': 6641.36, 'servo standard': 30818.37, 'stepper nema14': 45639.81, 'stepper nema17': 69058.02, 'stepper nema23': 118052.52,
+  'bearing 623': 263.01, 'bearing 608': 2124.34, 'bearing 6000': 3329.59, 'bearing 6001': 3699.54,
+  'screw M2': 58.43, 'screw M2.5': 94.86, 'screw M3': 149.06, 'screw M4': 289.15, 'screw M5': 484.7, 'screw M6': 745.58, 'screw M8': 1540.34,
+  'nut M2': 17.14, 'nut M2.5': 33.48, 'nut M3': 45.91, 'nut M4': 95.58, 'nut M5': 168.22, 'nut M6': 303.31, 'nut M8': 653.43,
+};
 const meltHoles = { // the holes the maker gives
   'heat-set insert M2': 3.2, 'heat-set insert M2.5': 4, 'heat-set insert M3': 4, 'heat-set insert M4': 5.6, 'heat-set insert M5': 6.4,
 };
@@ -127,6 +134,7 @@ test('every bought part is one sound solid of its real size and fits in its own 
     const solid = made(servo(part, lengthOf(part)));
     const [low, high] = solid.boundingBox.bounds;
     high.forEach((v, k) => near(v - low[k], outside[part][k]));
+    if (part in volumes) near(measureVolume(solid), volumes[part]);
     for (const [place, gap] of [[{}, 0], [{ axis: '+X' }, 0.2]]) {
       const own = made(servo(part, { ...lengthOf(part), ...place }));
       const holed = made(block, servo(part, { ...lengthOf(part), ...place, op: 'cut', gap }));
@@ -599,6 +607,36 @@ for (const [part, { d, clear, at, shaft, thick, along }] of Object.entries(gearm
   });
 }
 
+const TT = 'gearmotor TT';
+const pinAt = (x, y, d) => made({ id: 'pin', type: 'cylinder', at: [x, y, -27], d, h: 36 });
+
+test('the TT gear motor lies behind "at" and towards -X, with its shaft out on both sides', () => {
+  const [low, high] = made(servo(TT)).boundingBox.bounds;
+  [-53, -11.25, -27.8].forEach((v, k) => near(low[k], v));
+  [16.2, 11.25, 9.8].forEach((v, k) => near(high[k], v));
+  const along = made(servo(TT, { axis: '-Y', at: [5, 6, 7] })).boundingBox.bounds;
+  near(along[0][1], 6 - 9.8);
+  near(along[1][1], 6 + 27.8);
+  near(along[0][0], 5 - 53);
+});
+
+test('the TT gear motor has the gap around it in its opening, where its shaft can turn', () => {
+  const gap = 0.3;
+  for (const place of [{}, { axis: '-Y' }, { rot: { axis: '+Y', deg: 30 } }]) {
+    const holed = made(block, servo(TT, { ...place, op: 'cut', gap }));
+    assert.ok(measureVolume(holed.intersect(made(servo(TT, place)))) < 1e-6, JSON.stringify(place));
+  }
+  const holed = made(block, servo(TT, { op: 'cut', gap }));
+  const solid = made(servo(TT));
+  const moved = (by) => measureVolume(holed.intersect(solid.clone().translate(by)));
+  for (const way of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]) {
+    assert.ok(moved(way.map((v) => v * (gap - 0.01))) < 1e-6, `room towards ${way}`);
+    assert.ok(moved(way.map((v) => v * (gap + 0.05))) > 0.1, `no more than the gap towards ${way}`);
+  }
+  assert.ok(measureVolume(holed.intersect(pinAt(0, 0, 5.98))) < 1e-6, 'round for the shaft');
+  for (const y of [-8.75, 8.75]) assert.ok(measureVolume(holed.intersect(pinAt(-20.6, y, 3.38))) < 1e-6, 'room for an M3 screw');
+});
+
 test('a name that is not known is reported with those that are', () => {
   const errors = (part) => build(servo(part)).problems.filter((p) => p.level === 'error');
   const known = `the known ones are ${BOUGHT.map((name) => `"${name}"`).join(', ')}`;
@@ -746,6 +784,12 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('what screws do i need'), 'To buy: 4 M3 screws 12 long.');
   assert.equal(answer('which motors do i need'), 'To buy: 2 standard servos.');
   assert.equal(answer('which motors do i need', partOf(servo('gearmotor TT', { at: [[0, 0, 0], [80, 0, 0]] }))), 'To buy: 2 TT gearmotors.');
+  const driven = partOf(servo(TT, { at: [[0, 0, 0], [0, 80, 0]] }), servo('servo micro', { id: 'steering', at: [0, 0, 90] }));
+  assert.equal(answer('what motors do i need', driven), 'To buy: 2 TT gearmotors, 1 micro servo.');
+  assert.equal(answer('what gear motors do i need', driven), 'To buy: 2 TT gearmotors.');
+  const withHorn = partOf(servo('servo standard'), servo('horn standard', { id: 'horn' }));
+  assert.equal(answer('what servo horns do i need', withHorn), 'To buy: 1 round horn for a standard servo.');
+  assert.equal(answer('what servos do i need', withHorn), 'To buy: 1 standard servo.');
   assert.equal(answer('how many bearings do i need'), 'The model has no bearings to buy.');
   const slide = partOf(servo('linear rail MGN9', { len: 195 }), servo('carriage MGN9H', { id: 'carriage', group: 'carriage' }));
   assert.equal(answer('what do i need to buy', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
@@ -779,6 +823,14 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(toBuy([{ part: 'magnet 10x2', count: 1 }]), '1 magnet 10 mm wide, 2 mm thick');
   near(measureVolume(kernel.body()), before);
   assert.deepEqual(kernel.toBuy(part), kernel.buildToPrint(part));
+});
+
+test('every bought part is found by the word the shopping list has for it', () => {
+  for (const part of BOUGHT) {
+    const list = [{ part, count: 2 }];
+    const word = toBuy(list).split(/ (?:for|with|\S+ mm wide)\b/)[0].match(/(?:lead )?\S+$/)[0]; // "horns" in "2 round horns for a standard servo", "pulleys" in "2 GT2 pulleys with 16 teeth", "magnets" in "2 magnets 6 mm wide, 3 mm thick", and "lead screws", which are not among the screws
+    assert.equal(buySaid(list, buyAsked(`what ${word} do i need`)), `To buy: ${toBuy(list)}.`);
+  }
 });
 
 test('a belt is bought by its length and width, and is not told as left out of a file for printing', () => {

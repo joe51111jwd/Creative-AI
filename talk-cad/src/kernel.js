@@ -15,6 +15,7 @@ const OWN = ['extrude', 'cylinder', 'revolve', 'loft']; // steps that take "roun
 
 const NOTHING = 'it removes nothing: it does not touch the solid';
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
+const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -115,6 +116,34 @@ function checkCrossing(sides) {
         }
       }
     }
+  }
+}
+
+// The direction v after the shortest turn that takes the direction a to b.
+const turnAlong = (v, a, b) => add(add(v, add(a, b), -dot(add(a, b), v) / (1 + dot(a, b))), b, 2 * dot(a, v));
+
+// The shape part of the way, k from 0 to 1, from one to the other, with its sizes worked out.
+// Where the two are not alike, it is the nearer one.
+function shapeBetween(a, b, k, num) {
+  const unlike = new Error('unlike');
+  const mix = (x, y, key) => {
+    if (Array.isArray(x) && Array.isArray(y)) {
+      if (x.length !== y.length) throw unlike;
+      return x.map((v, i) => mix(v, y[i]));
+    }
+    if (x && y && typeof x === 'object' && typeof y === 'object') {
+      const none = (name) => (name === 'c' ? [0, 0] : ['r', 'angle', 'inset'].includes(name) ? 0 : undefined);
+      return Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].map((name) => [name, mix(x[name] ?? none(name), y[name] ?? none(name), name)]));
+    }
+    if (x === y) return x;
+    if (['kind', 'sides'].includes(key) || ![x, y].every((v) => ['number', 'string'].includes(typeof v))) throw unlike;
+    return num(x) * (1 - k) + num(y) * k;
+  };
+  try {
+    return mix(a, b);
+  } catch (err) {
+    if (err !== unlike) throw err;
+    return k < 0.5 ? a : b;
   }
 }
 
@@ -661,6 +690,138 @@ export function createKernel(r) {
     return first.loftWith(rest, { ruled: f.ruled !== false });
   }
 
+  // A row of spots along a curve: { at, way, u, t, turned }. "u" is the first sketch direction, carried along
+  // without twisting, "t" the place along the length from 0 to 1, and "turned" the bends so far in radians.
+  function spotsAlong(curve, first, spans) {
+    const count = Math.min(600, Math.max(200, spans * 40));
+    const letter = ['Z', 'Y', 'X'].reduce((a, b) => (Math.abs(dot(first, AXES[b])) > Math.abs(dot(first, AXES[a])) + 1e-6 ? b : a));
+    const axis = AXES[letter].map((v) => (dot(first, AXES[letter]) < 0 ? -v : v));
+    let u = turnAlong(SKETCH[letter].u, axis, first);
+    let way = first;
+    const spots = [];
+    for (let i = 0; i <= count; i++) {
+      const at = curve.pointAt(i / count).toTuple();
+      const next = unit(curve.tangentAt(i / count).toTuple());
+      u = turnAlong(u, way, next);
+      const last = spots.at(-1);
+      const turn = last ? Math.acos(Math.min(1, Math.max(-1, dot(way, next)))) : 0;
+      if (turn > Math.PI / 4) throw new Error(`the path bends too tightly near [${at.map((x) => +x.toFixed(1)).join(', ')}]: move its points apart`);
+      spots.push({ at, way: next, u, t: last ? last.t + dist(at, last.at) : 0, turned: last ? last.turned + turn : 0 });
+      way = next;
+    }
+    const length = spots.at(-1).t;
+    for (const s of spots) s.t /= length;
+    return { spots, sign: Math.sign(dot(axis, SKETCH[letter].n)) };
+  }
+
+  // Which spots get a section: those nearest to the given places, both ends, and
+  // enough in between that the path never turns far from one to the next.
+  function sectionSpots(spots, places) {
+    const nearest = (value, of) => spots.reduce((best, s, i) => (Math.abs(of(s) - value) < Math.abs(of(spots[best]) - value) ? i : best), 0);
+    const given = [...new Set([0, ...places.map((t) => nearest(t, (s) => s.t)), spots.length - 1])].sort((a, b) => a - b);
+    const all = new Set(given);
+    given.slice(1).forEach((to, i) => {
+      const [a, b] = [spots[given[i]], spots[to]];
+      const n = Math.ceil((b.turned - a.turned) / SECTION_TURN);
+      for (let j = 1; j < n; j++) all.add(nearest(a.turned + ((b.turned - a.turned) * j) / n, (s) => s.turned));
+    });
+    const chosen = [...all].sort((a, b) => a - b);
+    // Beside a much shorter step the smooth surface swings out along a long one, so a long one is halved.
+    const long = (i) => (chosen[i + 1] === undefined || i < 0 ? Infinity : spots[chosen[i + 1]].t - spots[chosen[i]].t);
+    for (let i = 0; spots.at(-1).turned > SECTION_TURN && i < chosen.length - 1;) {
+      const beside = Math.min(long(i - 1), long(i + 1));
+      if (chosen[i + 1] - chosen[i] > 3 && long(i) > 2.5 * beside) {
+        chosen.splice(i + 1, 0, nearest((spots[chosen[i]].t + spots[chosen[i + 1]].t) / 2, (s) => s.t));
+        i = Math.max(i - 1, 0);
+      } else i++;
+    }
+    return chosen;
+  }
+
+  // A solid along one smooth curve, with sections square to it that change on the way.
+  function sweepSolid(f, num) {
+    const pts = (f.path ?? []).map((p) => p.map(num)).filter((p, i, all) => !i || dist(p, all[i - 1]) > 1e-6);
+    if (pts.length < 2) throw new Error('a sweep needs at least 2 different path points');
+    const given = f.sections ?? [];
+    if (!given.length) throw new Error('a sweep needs at least 1 section');
+    const secs = given.map((s) => ({ shape: s.shape, t: given.length === 1 ? 0 : num(s.t) })).sort((a, b) => a.t - b.t);
+    if (secs.some(({ t }, i) => !(t >= 0 && t <= 1) || (i && t - secs[i - 1].t < 1e-6))) throw new Error('each section of a sweep needs its own "t" from 0 to 1');
+    const shapeAt = (t) => {
+      const i = secs.findIndex((s) => s.t >= t - 1e-9);
+      if (i <= 0) return (secs[i] ?? secs.at(-1)).shape;
+      const [a, b] = [secs[i - 1], secs[i]];
+      return shapeBetween(a.shape, b.shape, (t - a.t) / (b.t - a.t), num);
+    };
+    const curve = smoothCurve(pts);
+    const { spots, sign } = spotsAlong(curve, unit(add(pts[1], pts[0], -1)), pts.length - 1);
+    const chosen = sectionSpots(spots, secs.map((s) => s.t));
+    const sections = chosen.map((i) => {
+      const { at, way, u, t } = spots[i];
+      const given = secs.find((s) => Math.abs(s.t - t) < 0.5 / spots.length);
+      const n = way.map((v) => v * sign);
+      const sketch = drawShape(given?.shape ?? shapeAt(t), num).sketchOnPlane(new r.Plane(at, u, n));
+      if (!sketch.wire) throw new Error('each section of a sweep must be one outline without holes');
+      const v = cross(n, u);
+      const outline = sketch.wire.edges.flatMap((e) => Array.from({ length: 24 }, (_, j) => add(e.pointAt(j / 24).toTuple(), at, -1))).map((p) => [dot(p, u), dot(p, v)]);
+      const face = sketch.face();
+      const { area, centerOfMass } = r.measureShapeSurfaceProperties(face);
+      const middle = add(centerOfMass, at, -1);
+      face.delete();
+      return { sketch, outline, area, middle };
+    });
+    checkBends(spots, chosen, sections, sign);
+    const thinnest = Math.min(...sections.map(({ outline }) => Math.min(...[0, 1].map((k) => Math.max(...outline.map((p) => p[k])) - Math.min(...outline.map((p) => p[k])))))) / 2;
+    if (meetsItself(curve, thinnest)) throw new Error('the sweep runs into itself: move the points of its path apart or make its sections smaller');
+    const solid = smoothLoft(sections.map((s) => s.sketch));
+    const full = sweptVolume(spots, chosen, sections);
+    if (!sound(solid) || Math.abs(r.measureVolume(solid) - full) > full * 0.25) throw new Error('the sweep is not possible with these sections: make them more alike or move the points of its path apart');
+    return solid;
+  }
+
+  // One smooth surface through all sketches. With more than cubic curves, which are the
+  // default, it can swing far out between two sections and still count as valid.
+  function smoothLoft(sketches) {
+    const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(true, false, 1e-6);
+    try {
+      maker.SetMaxDegree(3);
+      for (const { wire } of sketches) maker.AddWire(wire.wrapped);
+      maker.Build();
+      return r.cast(maker.Shape());
+    } finally {
+      maker.delete();
+      for (const sketch of sketches) sketch.delete();
+    }
+  }
+
+  // About the volume that sections sweep out along a path. One whose middle lies off the path goes a shorter or longer way round a bend.
+  function sweptVolume(spots, chosen, sections) {
+    return chosen.slice(1).reduce((sum, to, i) => {
+      const [a, b] = [spots[chosen[i]], spots[to]];
+      const [p, q] = [sections[i], sections[i + 1]];
+      let way = 0;
+      for (let j = chosen[i] + 1; j <= to; j++) way += dist(spots[j].at, spots[j - 1].at);
+      const aside = dot(between(p.middle, q.middle), add(b.way, a.way, -1));
+      return sum + ((p.area + q.area + Math.sqrt(p.area * q.area)) / 3) * (way - aside);
+    }, 0);
+  }
+
+  // Refuses a bend whose centre lies within the section there, where the solid would fold over itself.
+  function checkBends(spots, chosen, sections, sign) {
+    let next = 0;
+    for (let i = 1; i < spots.length; i++) {
+      while (next < chosen.length - 1 && chosen[next] < i) next++;
+      const [a, b] = [spots[i - 1], spots[i]];
+      const turn = add(b.way, a.way, -1);
+      const v = cross(b.way.map((x) => x * sign), b.u);
+      const inwards = [dot(turn, b.u), dot(turn, v)];
+      const step = dist(a.at, b.at);
+      const near = i - chosen[next - 1] < chosen[next] - i ? next - 1 : next;
+      if (sections[near].outline.some((p) => p[0] * inwards[0] + p[1] * inwards[1] >= step)) {
+        throw new Error(`the path bends too tightly for its section near [${b.at.map((x) => +x.toFixed(1)).join(', ')}]: move the points of its path apart or make the section smaller there`);
+      }
+    }
+  }
+
   // Whether a step's own solid is cut down to a second outline too.
   const trimmedWithin = (f) => Boolean(f.within) && f.type === 'extrude' && (f.op ?? 'add') === 'add';
 
@@ -689,6 +850,10 @@ export function createKernel(r) {
       const spots = points(f.at, num);
       const solid = tubeSolid(f, num, warn); // made once, so its warnings come once
       return f.at === undefined ? [solid] : spots.map((at) => solid.clone().translate(at));
+    }
+    if (f.type === 'sweep') {
+      const solid = sweepSolid(f, num);
+      return points(f.at, num).map((at) => solid.clone().translate(at));
     }
     const ax = axisOf(f.axis, f.type === 'hole' ? '-Z' : '+Z');
     const frame = SKETCH[ax.letter];

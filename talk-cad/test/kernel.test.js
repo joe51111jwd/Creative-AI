@@ -1498,6 +1498,83 @@ test('a smooth tube that cannot be made is refused in plain words', () => {
   assert.match(text([[0, 0, 0], [0, 0, 40], [10, 0, 40], [10, 0, 0]], { d: 30, wall: 1 }), /^error: the tube (bends too tightly|runs into itself)/);
 });
 
+const swept = (path, shapes, more = {}) => {
+  const sections = shapes.map((shape, i) => ({ t: shapes.length > 1 ? i / (shapes.length - 1) : 0, shape }));
+  return kernel.build(part([{ id: 's', type: 'sweep', path, sections, ...more }]));
+};
+const oval = (w, h) => ({ kind: 'ellipse', w, h });
+const round = (d) => ({ kind: 'circle', d });
+const quarter = [0, 30, 60, 90].map((deg) => [40 - 40 * Math.cos((deg * PI) / 180), 0, 40 * Math.sin((deg * PI) / 180)]);
+
+test('a sweep grows along a quarter bend', () => {
+  const out = swept(quarter, [oval(8, 4), oval(16, 8)], { at: [5, 0, 0] });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  // The area grows from 8 pi to 32 pi with the square of the way, along 20 pi mm.
+  near(out.volume, 20 * PI * PI * (8 + 16 + 32) / 3, 0.01);
+  const ends = kernel.body().faces.filter((face) => face.geomType === 'PLANE').map((face) => face.center.toTuple()).sort((a, b) => a[0] - b[0]);
+  assert.equal(ends.length, 2);
+  [[5, 0, 0], [45, 0, 40]].forEach((want, i) => want.forEach((v, k) => assert.ok(Math.abs(ends[i][k] - v) < 0.01, `end ${i}: ${ends[i]}`)));
+});
+
+test('a sweep keeps one section all along an S', () => {
+  const out = swept([[0, 0, 0], [0, 0, 20], [15, 0, 40], [30, 0, 60], [30, 0, 80]], [round(6)]);
+  clean(out);
+  assert.equal(out.pieces, 1);
+  assert.ok(Math.abs(out.box[0][1] + 3) < 0.05 && Math.abs(out.box[1][1] - 3) < 0.05, `box ${JSON.stringify(out.box)}`);
+});
+
+test('a sweep with a long straight stretch before its bend does not bulge', () => {
+  const path = [[0, 0, 0], [0, 0, 100], [10, 0, 110], [30, 0, 110]];
+  const [want, out] = [wire(path, { d: 6 }), swept(path, [round(6)])];
+  clean(out);
+  near(out.volume, want.volume, 0.01);
+  out.box.flat().forEach((v, i) => assert.ok(Math.abs(v - want.box.flat()[i]) < 0.1, `box ${JSON.stringify(out.box)}`));
+});
+
+test('a sweep has the volume of its section along its path, however that bends', () => {
+  const strap = { kind: 'rect', w: 4, h: 40, r: 1 };
+  const bar = { kind: 'rect', w: 10, h: 4 };
+  for (const [path, shape, area] of [
+    [[[0, 0, 0], [0, 0, 20], [15, 0, 35], [30, 0, 20], [30, 0, 0]], strap, 159.14],
+    [[[0, 0, 0], [0, 0, 30], [30, 0, 50], [30, 30, 60]], bar, 40],
+  ]) {
+    const out = swept(path, [shape]);
+    clean(out);
+    near(out.volume, (wire(path, { d: 1 }).volume / (PI / 4)) * area, 0.03);
+  }
+});
+
+test('the sections of a sweep start in the directions of an extrude along the same axis', () => {
+  const shape = { kind: 'rect', w: 10, h: 4, c: [5, 2] };
+  for (const [axis, end] of Object.entries({ '+Z': [0, 0, 30], '-Z': [0, 0, -30], '+Y': [0, 30, 0], '-Y': [0, -30, 0], '+X': [30, 0, 0], '-X': [-30, 0, 0] })) {
+    const out = swept([[0, 0, 0], end], [shape]);
+    clean(out);
+    boxIs(out, kernel.build(part([{ id: 'a', type: 'extrude', axis, depth: 30, shape }])).box);
+  }
+});
+
+test('a sweep between two kinds of shape is one solid', () => {
+  const out = swept(quarter, [oval(10, 6), { kind: 'rect', w: 12, h: 6, r: 1 }]);
+  clean(out);
+  assert.equal(out.pieces, 1);
+});
+
+test('a sweep that cannot be made is refused in plain words', () => {
+  const text = (...args) => {
+    const out = swept(...args);
+    assert.equal(out.empty, true);
+    return out.problems.map((p) => `${p.level}: ${p.text}`).join();
+  };
+  assert.match(text([[0, 0, 0]], [round(6)]), /^error: a sweep needs at least 2 different path points/);
+  assert.match(text([[1, 0, 0], [1, 0, 0]], [round(6)]), /^error: a sweep needs at least 2 different path points/);
+  assert.match(text([[0, 0, 0], [0, 0, 40], [10, 0, 40], [10, 0, 0]], [round(30)]), /^error: the path bends too tightly for its section near/);
+  assert.match(text([[0, 0, 0], [40, 0, 0], [20, 0, 0]], [round(3)]), /^error: the path bends too tightly/);
+  assert.match(text(quarter, []), /^error: a sweep needs at least 1 section/);
+  assert.match(text(quarter, [round(6), round(6)], { sections: [{ t: 0, shape: round(6) }, { t: 2, shape: round(6) }] }), /"t" from 0 to 1/);
+  assert.match(text(quarter, [{ ...round(6), holes: [round(2)] }]), /one outline without holes/);
+});
+
 const pins = (more = {}) => ({ id: 't', type: 'tube', d: 4, at: [[0, -8, 12], [0, 8, 12]], path: [[-10, 0, 0], [10, 0, 0]], ...more });
 
 test('a tube is made at each of its positions', () => {

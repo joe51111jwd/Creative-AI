@@ -11,7 +11,7 @@ export const UNITS = ['mm', 'cm', 'in', 'deg', ''];
 //   tap:   measured on a frozen photo said:  spoken    typed: typed in the list
 export const RANK = { guess: 0, ruler: 1, tap: 2, said: 3, typed: 3 };
 
-export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'copy', 'fillet', 'chamfer', 'shell'];
+export const TYPES = ['extrude', 'revolve', 'cylinder', 'sphere', 'hole', 'tube', 'spring', 'loft', 'sweep', 'copy', 'fillet', 'chamfer', 'shell'];
 
 // What a picture can show, in the frame of the model.
 const SEEN_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'inside'];
@@ -252,7 +252,8 @@ function scalePlain(v, ratio, lengths) {
   if (typeof v === 'string') return scaleExpression(v, ratio, lengths);
   if (Array.isArray(v)) return v.map((x) => scalePlain(x, ratio, lengths));
   if (!v || typeof v !== 'object') return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) ? x : scalePlain(x, ratio, lengths)]));
+  const isPlace = (k) => k === 't' && v.shape; // how far along a sweep a section is; elsewhere "t" is a wall
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) || NOT_LENGTHS.includes(k) || isPlace(k) ? x : scalePlain(x, ratio, lengths)]));
 }
 
 // Finer than the sizes people see, so that faces which met still meet.

@@ -88,9 +88,10 @@ test('every kind of body is measured', () => {
     { id: 'handle', type: 'tube', d: 8, path: [[0, 0, 0], [0, 0, 60], [60, 0, 60]] },
     { id: 'cone', type: 'loft', sections: [{ h: 0, shape: rect(50, 50) }, { h: 30, shape: { kind: 'circle', d: 10 } }] },
     { id: 'ball', type: 'sphere', d: 50 },
+    { id: 'spout', type: 'sweep', path: [[0, 0, 0], [0, 0, 60], [30, 0, 80]], sections: [{ t: 0, shape: { kind: 'ellipse', w: 30, h: 10 } }, { t: 1, shape: { kind: 'circle', d: 10 } }] },
     { id: 'pebble', type: 'sphere', size: [50, 40, 20] },
   ];
-  assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'pebble']);
+  assert.deepEqual(piecesOf(build({}, [plate, ...large])).map((p) => p.id), ['plate', 'knob', 'handle', 'cone', 'ball', 'spout', 'pebble']);
 });
 
 test('a copy counts as large as what it copies, and a circle of copies does no harm', () => {

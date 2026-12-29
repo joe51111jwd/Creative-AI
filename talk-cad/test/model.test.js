@@ -652,6 +652,7 @@ test('the first real length scales the plain lengths in steps and joints, not co
     { id: 'knob', type: 'revolve', profile: [[0, 0], [6 * k, 0], [6 * k, 4 * k]], angle: 180 },
     { id: 'cone', type: 'cylinder', d: 6 * k, d2: 4 * k, h: 8 * k, round: 1 * k, off: true },
     { id: 'taper', type: 'loft', sections: [{ h: 0, shape: { kind: 'circle', d: 8 * k } }, { h: 6 * k, shape: { kind: 'circle', d: 4 * k } }] },
+    { id: 'spout', type: 'sweep', path: [[0, 0, 0], [0, 0, 30 * k], [20 * k, 0, 40 * k]], sections: [{ t: 0, shape: { kind: 'circle', d: 8 * k } }, { t: 0.5, shape: { kind: 'circle', d: 6 * k } }, { t: 1, shape: { kind: 'circle', d: 4 * k } }] },
     { id: 'soft', type: 'fillet', r: 2 * k, edges: [{ x: 4 * k, y: 2 * k }, { z: 6 * k, dir: 'X' }, { d: 4 * k, kind: 'circle' }, { face: '+Z' }] },
     { id: 'walls', type: 'shell', t: 2 * k, open: ['-Z'] },
   ];

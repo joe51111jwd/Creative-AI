@@ -41,6 +41,12 @@ test('Claude is told to loft a gradual taper as one smooth surface', () => {
   assert.match(loft, /goes with "round" and "hollow"/);
 });
 
+test('Claude is told to sweep a handle, stem or spout that changes on the way', () => {
+  const sweep = stepsText().split('\n').find((l) => l.startsWith('sweep '));
+  assert.match(sweep, /"path":\[\[x,y,z\],\.\.\.\],"sections":\[\{"t":0,"shape":SHAPE\}/);
+  assert.match(sweep, /spoon handles, curved grips, stems and spouts/);
+});
+
 test('Claude is told to turn a gradual bulge as one curve', () => {
   const revolve = stepsText().split('\n').find((l) => l.startsWith('revolve '));
   assert.match(revolve, /takes the same corner radii, arcs, curves and "smooth" as a path, such as \[.*\{"curve":\[\[/);

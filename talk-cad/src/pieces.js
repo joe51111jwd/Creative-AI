@@ -45,6 +45,12 @@ function dimensions(f, num) {
       return [across, across, extent(points.map((p) => num(p[1])))];
     }
     case 'tube': return [0, 1, 2].map((k) => extent(f.path.map((p) => num(p[k]))) + num(f.d));
+    case 'sweep': { // its wide side mostly lies across the plane the path bends in
+      const outlines = f.sections.map((s) => outline(s.shape, num).map(Math.abs));
+      const [thin, wide] = [Math.min, Math.max].map((pick) => Math.max(...outlines.map((o) => pick(...o))));
+      const [long, side, flat] = [0, 1, 2].map((k) => extent(f.path.map((p) => num(p[k])))).sort((a, b) => b - a);
+      return [long + thin, side + thin, flat + wide];
+    }
     case 'sphere': return (f.size ?? [f.d, f.d, f.d]).map(num);
     default: { // cylinder and spring
       const across = Math.max(num(f.d), num(f.d2 ?? 0));

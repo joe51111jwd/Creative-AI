@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksLast } from '../src/earlier-parts.js';
-import { emptyPart, fileAsked, guessesConfirmed, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, workingJoints } from '../src/model.js';
+import { emptyPart, fileAsked, guessesConfirmed, nameGiven, plainWords, printAsked, quickEdits, stepsMoved, stepsToRedo, stepsToUndo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from '../src/model.js';
 import { howToAsked, howToSaid, otherFileSaid } from '../src/how-to.js';
 import { viewAsked } from '../src/sides.js';
 import { appWith } from './commands.js';
@@ -587,4 +587,51 @@ test('a picture on the part, or one that Claude asks about, is not taken for a k
   }
   assert.equal(appWith({ part: box, views: [{}], asks: 'Should the picture on the lid go?' }).runs('remove the picture'), false);
   for (const words of ['remove the picture on the lid', 'remove the picture frame', 'delete the photo and make it wider']) assert.equal(appWith({ part: box, views: [{}] }).runs(words), false, words);
+});
+
+// ---------- resizing all of it ----------
+
+const BIGGER = ['How do I make it bigger?', 'how do I scale it', 'how do I scale it up', 'how do I scale up the model', 'how do I make the whole thing bigger', 'how can I make the model a bit larger', 'how do I enlarge it', 'how do I make everything bigger', 'is there a way to make it bigger'];
+const SMALLER = ['how do I make it smaller', 'how do I scale it down', 'how do I make the whole model smaller', 'how do I shrink it'];
+const long = (value, unit = 'mm') => ({ ...partWith([{ ...body, shape: { kind: 'rect', w: '=length', h: 20 } }], { length: { value, unit, label: 'Overall length', source: 'said' } }), name: 'Tray' });
+
+test('how to resize all of it is told in words that do it, that way round and in the unit on screen', () => {
+  const say = (way, length) => `Say "make it a bit ${way}"${length ? `, or "make it ${length} long and keep the proportions"` : ''}.`;
+  for (const [part, units, up, down] of [
+    [long(120), 'mm', '200 mm', '100 mm'],
+    [long(200), 'mm', '500 mm', '100 mm'],
+    [long(300), 'mm', '500 mm', '200 mm'],
+    [long(5, 'in'), 'in', '8 inches', '4 inches'],
+    [long(120), 'in', '8 inches', '4 inches'],
+    [long(15), 'mm', '200 mm', null],
+    [block, 'mm', null, null], // its length is not known
+  ]) {
+    const app = appWith({ part, units });
+    for (const [asked, way, length] of [[BIGGER, 'bigger', up], [SMALLER, 'smaller', down]]) {
+      for (const words of asked) {
+        const said = app.answers(words);
+        assert.equal(said, say(way, length), words);
+        for (const [, quoted] of said.matchAll(/"(.+?)"/g)) {
+          const factor = wholeFactor(quoted, part) ?? wholeToSize(quoted, part, units)?.factor;
+          assert.ok(way === 'bigger' ? factor > 1 : factor < 1, quoted);
+        }
+      }
+    }
+  }
+  assert.equal(appWith({ part: long(120) }).answers('how do I make the tray bigger'), say('bigger', '200 mm'));
+});
+
+test('a part that cannot be scaled is sent to its sizes, and an empty page has nothing to resize', () => {
+  for (const words of [...BIGGER, ...SMALLER]) {
+    assert.equal(appWith({ part: long(120), example: true }).answers(words), 'Type over the numbers under Sizes.', words); // saying it may leave the example
+    assert.equal(appWith({ part: emptyPart() }).answers(words), 'There is no model yet, so there is nothing to resize.', words);
+  }
+});
+
+test('a piece, a step they clicked on, one size and a wish are not about all of it', () => {
+  for (const words of ['how do I make the lid bigger', 'how do I scale the lid', 'how do I make the vent hole smaller', 'how do I make it wider', 'how do I scale it to 200 mm', 'can I make it bigger', 'how do I make it bigger and add a lid']) assert.equal(answer(words, box), null, words);
+  assert.equal(topic('how do I make the lid bigger', emptyPart()), null);
+  assert.equal(topic('how do I make the model bigger', partWith([body, { ...body, id: 'other', group: 'model' }])), null);
+  assert.equal(appWith({ part: box, clicked: 'vent' }).answers('how do I make it bigger'), null);
+  assert.equal(answer('how do I resize it', box), 'Type over the number under Sizes, or say it, as in "make the wall 3 mm".');
 });

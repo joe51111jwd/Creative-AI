@@ -2,7 +2,9 @@ import { formatSize, goesBothWays, isLength, shownSize, workingJoints } from './
 
 export const ALL_RIGHT = 'all the sizes are right';
 const GROW = 'make it a bit bigger';
-const lengthWords = ({ inches }) => `make it ${inches ? '8 inches' : '200 mm'} long and keep the proportions`;
+const SHRINK = 'make it a bit smaller';
+const lengthWords = ({ inches, long = inches ? 8 : 200 }) => `make it ${long} ${inches ? 'inches' : 'mm'} long and keep the proportions`;
+const OTHER_LENGTHS = { mm: [100, 50, 20, 500, 1000], in: [4, 2, 20, 40] }; // for a part that the first one makes bigger when it has to be smaller, or the other way round
 
 // Ways to begin, which go to Claude. The page has a button for each while there is no part yet, and the list has the first three.
 export const STARTS = [
@@ -126,7 +128,9 @@ export const TO_TRY = {
   pivots: (part) => workingJoints(part).flatMap(pivotWords),
   turn: (part) => workingJoints(part).map(({ type, group }) => `the ${spoken(group)} ${type === 'slide' ? 'slides out' : 'opens'} the wrong way`),
   grows: () => [GROW],
+  shrinks: () => [SHRINK],
   toLength: (part, now) => [lengthWords(now)],
+  otherLengths: (part, { inches }) => OTHER_LENGTHS[inches ? 'in' : 'mm'].map((long) => lengthWords({ inches, long })),
 };
 
 // The groups that have something to say now, each with the words of its examples.

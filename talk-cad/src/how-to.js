@@ -1,7 +1,7 @@
 // Answers questions about using the page, such as "how do I save this" or "where is the undo button", with where to press and what to say.
 
 import { jointsByHand } from './linkage.js';
-import { FILE_KINDS, cutsAway, fileAsked, guessesConfirmed, isFixed, isNameIn, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, workingJoints } from './model.js';
+import { FILE_KINDS, cutsAway, fileAsked, guessesConfirmed, isFixed, isNameIn, isWhole, jointsNamed, movedName, piecesListed, plainWords, printAsked, removalNamed, stepsMoved, stepsNamed, stepsToRedo, stepsToUndo, turnedTo, unitsAsked, wholeFactor, wholeToSize, workingJoints } from './model.js';
 import { fitAsked, insideAsked } from './sides.js';
 import { ALL_RIGHT, TO_TRY, pieceNames, stepNames } from './sayings.js';
 
@@ -217,6 +217,19 @@ function nothingMoves({ part, own }, name) {
   return `Nothing on this model can move yet${own ? `: to change that, say for example "${example}"` : ''}.`;
 }
 
+// "Make it bigger" or "scale the whole thing down": all of the model, and which way. Null for a piece of it.
+const SCALES = [
+  /^make (?<thing>.+?)(?: (?:a (?:little |tiny )?bit|a little|slightly|much|a lot))? (?<way>bigger|larger|smaller)$/,
+  /^scale (?<way>up|down) (?<thing>.+)$/,
+  /^scale (?<thing>.+?)(?: (?<way>up|down))?$/,
+  /^(?<way>enlarge|shrink) (?<thing>.+)$/,
+];
+function scaleAsked(words, part) {
+  const { thing, way } = SCALES.map((pattern) => pattern.exec(words)?.groups).find(Boolean) ?? {};
+  if (!thing || !(whole(IT).test(thing) || isWhole(thing, part))) return null;
+  return { smaller: ['smaller', 'down', 'shrink'].includes(way) };
+}
+
 // Why there is no movement to play, or null when there is one.
 function cannotPlay(now) {
   if (now.empty) return 'There is no model yet, so there is nothing to play.';
@@ -309,6 +322,20 @@ const TOPICS = {
   size: {
     asks: whole(`(?:change|edit|adjust|set|correct|fix|modify) (?:(?:an?|the|its|my|one of the) )?(?:size|dimension|measurement)s?(?: of ${IT})?`, `resize ${IT}`),
     answer: () => 'Type over the number under Sizes, or say it, as in "make the wall 3 mm".',
+  },
+  scale: {
+    asks: (words, part) => scaleAsked(words, part) !== null,
+    answer: (words, { empty, part, own, unit }) => {
+      if (empty) return 'There is no model yet, so there is nothing to resize.';
+      const { smaller } = scaleAsked(words, part);
+      const now = { inches: unit === 'in' };
+      const fits = (factor) => factor && factor < 1 === smaller;
+      const says = own ? [
+        TO_TRY[smaller ? 'shrinks' : 'grows'](part).find((said) => fits(wholeFactor(said, part))),
+        [...TO_TRY.toLength(part, now), ...TO_TRY.otherLengths(part, now)].find((said) => fits(wholeToSize(said, part, unit)?.factor)),
+      ].filter(Boolean) : []; // saying it may leave the example
+      return says.length ? `Say ${says.map((said) => `"${said}"`).join(', or ')}.` : 'Type over the numbers under Sizes.';
+    },
   },
   guess: { // before `remove`, for "how do I get rid of the guesses"
     asks: whole(
@@ -548,8 +575,8 @@ const isOnPart = (name, part) => stepsNamed(name, part).length > 0 || Object.ent
 
 // The topic that a whole sentence in plain words asks about, with the words that name it: { topic: 'save', words: 'save this' } for "how do I save this".
 // Null for anything else, also when `part` has a step, piece or size of its own with that name.
-// `onScreen` says whether "turn it" can only mean the view, and `playing` whether "stop it" can mean the movement.
-export function howToAsked(plain, part, onScreen = true, playing = false) {
+// `onScreen` says whether "turn it" can only mean the view, `playing` whether "stop it" can mean the movement, and `clicked` whether they clicked on a step.
+export function howToAsked(plain, part, onScreen = true, playing = false, clicked = false) {
   const named = (words, nouns) => (words.match(nouns) ?? []).some((noun) => isOnPart(noun, part) || isOnPart(`${noun}s`, part));
   if (ASKS_FILE.test(plain)) return named(plain, FILE_NOUNS) ? null : { topic: 'file', words: plain };
   if (ASKS_RECORDINGS.test(plain)) return named(plain, NOUNS) ? null : { topic: 'recordings', words: plain };
@@ -571,6 +598,7 @@ export function howToAsked(plain, part, onScreen = true, playing = false) {
   if (topic === 'import' && !how) return null; // "where is my CAD file" asks for the file
   // "Turn it" may mean the crank, or the real part in front of the camera.
   if (topic === 'turn' && !/\b(?:model|view)\b/.test(words) && (!onScreen || workingJoints(part).length)) return null;
+  if (topic === 'scale' && (clicked || /^(?:can|could) i /.test(plain))) return null; // "it" is the step they clicked on, or it asks to do it
   if (topic === 'units' && unitsAsked(plain) !== null) return null; // "can I see it in inches" asks to do it
   if (topic === 'measure' && how && /^where /.test(plain)) return null; // it asks for the place on the part
   return { topic, words };

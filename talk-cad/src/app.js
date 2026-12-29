@@ -2362,7 +2362,7 @@ function sayEarlier() {
 const meansEarlier = (words) => building && !(asksLastAlone(words) && claudeAsks() && /\b(?:which|last|previous|earlier)\b/i.test(s.ask.text));
 
 // "How do I turn it" may answer Claude, or be about a step they clicked on.
-const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() === null, Boolean(player));
+const howTo = (words) => howToAsked(words, s.part, meansView() && clickedStep() === null, Boolean(player), clickedStep() !== null);
 const sayHowTo = (asked) => sayAloud(howToSaid(asked, {
   empty: !hasSteps(s.part), earlier: partsToOpen().length > 0, saved: lastSaved, unit: bareUnit(),
   mode: stage.dataset.mode, live: mode === 'live', get back() { return taping() ? 'Stop and save' : $('stop').textContent; },

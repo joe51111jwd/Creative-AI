@@ -8,13 +8,13 @@ const FAR = { least: 3, share: 0.1 }; // how far a pivot may be from its pieces:
 const OPENING = 120; // degrees: a piece goes around the axis when no gap in it, seen from there, is wider than this
 const ROUNDS = 100; // to find the point of a box that is nearest to a slanted line
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (v) => v.map((x) => x / Math.hypot(...v));
 const mm = (v) => formatSize(+v.toFixed(1), 'mm');
 
 // Two directions square to `dir` and to each other: along them the axis is a single point.
-function acrossOf(dir) {
+export function acrossOf(dir) {
   const least = dir.map(Math.abs).indexOf(Math.min(...dir.map(Math.abs)));
   const u = unit(cross(dir, [0, 1, 2].map((k) => +(k === least))));
   return [u, cross(dir, u)];
@@ -58,7 +58,7 @@ function missBy(meshes, axis, most) {
 }
 
 // Whether a piece that the axis misses goes around it, as a ring does.
-function goesAround(meshes, axis) {
+export function goesAround(meshes, axis) {
   const seen = new Uint8Array(360); // the degrees around the axis in which there is something
   const side = (ax, ay, bx, by) => {
     const [start, turn] = [Math.atan2(ay, ax), Math.atan2(ax * by - ay * bx, ax * bx + ay * by)].map((v) => (v * 180) / Math.PI);

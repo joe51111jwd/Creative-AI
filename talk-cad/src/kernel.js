@@ -13,6 +13,7 @@ import { gearTooth, rackOutline, ringSpace } from './gear-tooth.js';
 import { findTight } from './fit.js';
 import { writeGLB } from './glb.js';
 import { bentTriangles, staysApart } from './gap.js';
+import { findUnheld } from './held.js';
 import { isWithin, layOut, unknownChars } from './letters.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { loadProblems } from './load.js';
@@ -10989,9 +10990,9 @@ export function createKernel(r) {
     return { id: null, level: 'warning', kind: 'floating', groups, floating: { groups, closest: a.group, nearest: b.group, gap }, text };
   }
 
-  // Finds the hinges that turn about a line outside their pieces. The mesh on screen tells it, and a build that is looked over
-  // before it has one makes a coarse one.
-  function* findAstray(groups, part) {
+  // Finds the hinges that turn about a line outside their pieces, and those that nothing holds. The mesh on screen tells it, and a
+  // build that is looked over before it has one makes a coarse one. With a step that `failed`, what holds a piece may be missing.
+  function* findBadPivots(groups, part, failed) {
     if (!part.joints?.length) return [];
     const coarse = ({ solid }) => {
       const corners = meshOf(solid).triangles.flat();
@@ -11001,11 +11002,15 @@ export function createKernel(r) {
       const meshes = once(() => (made.mesh ? [...made.mesh.body, ...made.mesh.springs] : lumpsOf(made).map(coarse)));
       return { group, meshes, springs: () => (made.springs.length ? meshes().slice(-made.springs.length) : []) };
     });
+    const found = [];
     try {
-      return yield* findPivots(part, pieces);
+      found.push(...yield* findPivots(part, pieces));
+      const near = (a, b) => comeNear(groups.get(a), groups.get(b), LOOSE.least);
+      if (!failed) found.push(...yield* findUnheld(part, pieces, near, new Set(found.map((p) => p.id))));
     } catch {
-      return []; // the pieces cannot be meshed, and the part itself is fine
+      // the pieces cannot be meshed or compared, and the part itself is fine
     }
+    return found;
   }
 
   // Finds the servos that are too weak for what their hinge carries. Weighing that is slow, so it is only done when there is such a servo.
@@ -12325,7 +12330,7 @@ export function createKernel(r) {
           ...yield* findLoose(groups, part),
           ...yield* findLooseLetters(chains, groups),
           ...yield* findFloating(groups, part),
-          ...yield* findAstray(groups, part),
+          ...yield* findBadPivots(groups, part, problems.some((p) => p.level === 'error')),
           ...yield* findNoRoom(groups, chains, told, part),
           ...yield* findWeak(part),
         ];

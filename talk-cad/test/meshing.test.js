@@ -136,6 +136,66 @@ test('drawn gears that are no plain pair give nothing', () => {
   quiet(discs, 'a belt between two plain discs');
 });
 
+// Cones of 20 and 40 teeth of module 2 that share the point at [0, 0, 0]: the small one points up to it, and the big one
+// lies on its +X side with its axis leaned over from there, by as many degrees as the shafts are apart.
+function cones({ shafts = 90, ratio = -0.5, small, big, hinges = {}, teeth = [20, 40] } = {}) {
+  const between = (shafts * Math.PI) / 180;
+  const [low, out] = [[0, 1], [1, 0]].map(([own, other]) => teeth[other] / Math.sin(between) + teeth[own] / Math.tan(between));
+  const at = [out * Math.sin(between), 0, -out * Math.cos(between)];
+  const lean = { axis: 'Y', deg: -shafts };
+  const cone = (group, own, partner, from, more) => gear(group, own, from, { partner, ...(shafts !== 90 && { shafts }), ...more });
+  return {
+    params: {},
+    features: [cone('small', teeth[0], teeth[1], [0, 0, -low], small), cone('big', teeth[1], teeth[0], at, { rot: lean, h: 6, ...big })],
+    joints: [hinge('small', [0, 0, 0], hinges.small), hinge('big', at, { axis: [-Math.sin(between), 0, Math.cos(between)], ...hinges.big })],
+    ties: [{ id: 'mesh', joints: ['small_turn', 'big_turn'], ratio }],
+  };
+}
+
+test('cones that mesh give nothing, on shafts at any angle', () => {
+  quiet(cones());
+  quiet(cones({ big: { rot: undefined, axis: '-X' }, hinges: { big: { axis: '-X' } } }), 'as the prompt tells to place them');
+  quiet(cones({ shafts: 60 }));
+  quiet(cones({ shafts: 110 }));
+  quiet(cones({ small: { partner: undefined, cone: 26.57 }, big: { partner: undefined, cone: 63.43 } }), 'by the angle of the cone');
+  quiet(cones({ ratio: 0.5, hinges: { small: { axis: '-Z' } } }), 'one axis points away from the shared point');
+  quiet(cones({ hinges: { small: { axis: '-Z' }, big: { axis: '+X' } } }), 'both do');
+});
+
+test('cones with a wrong ratio or a wrong sign tell the right one', () => {
+  one(cones({ ratio: 3 }), /^gears "small" and "big" are tied by "mesh" with a ratio of 3 but 20 and 40 teeth turn at -0\.5$/);
+  one(cones({ ratio: 0.5 }), /turn at -0\.5$/);
+  one(cones({ shafts: 60, ratio: -2 }), /turn at -0\.5$/);
+  one(cones({ hinges: { big: { axis: '+X' } } }), /turn at 0\.5$/);
+});
+
+test('cones that are not made for each other tell the right size', () => {
+  one(cones({ big: { module: 2.5 } }), /"small" and "big" have modules 2 and 2\.5 .* give both 2$/);
+  one(cones({ small: { module: 2.5 } }), /have modules 2\.5 and 2 .* give both 2$/);
+  one(cones({ small: { partner: 30 } }), /"small" has a "partner" of 30 teeth but "big" has 40$/);
+  one(cones({ big: { partner: 24 } }), /"big" has a "partner" of 24 teeth but "small" has 20$/);
+  one(cones({ small: { partner: undefined, cone: 45 } }), /"small" has a "cone" of 45 degrees but needs 26\.57$/);
+  one(cones({ shafts: 60, small: { shafts: undefined }, big: { shafts: undefined } }), /shafts at 60 degrees .* "small" is made for 90 and "big" is made for 90: set "shafts" to 60$/);
+});
+
+test('cones that do not share one point tell how far to move', () => {
+  one(cones({ small: { at: [0, 0, -45] } }), /"small" and "big" miss each other: .* 40 mm and 20 mm along .* 5 mm apart, so move "small" by \[0, 0, 5\]$/);
+  one(cones({ big: { at: [25, 0, 0] } }), /move "big" by \[-5, 0, 0\]$/);
+  one(cones({ big: { at: [20, 5, 0] } }), /move "big" by \[0, -5, 0\]$/);
+  one(cones({ big: { at: [20, 5, 0] }, hinges: { big: { at: [20, 5, 0] } } }), /move "big" and its joint by \[0, -5, 0\]$/);
+  one(cones({ small: { at: [0, 0, -240] } }), /move "small" by \[0, 0, 200\]$/);
+});
+
+test('cones that are no plain pair give nothing', () => {
+  quiet(cones({ ratio: 3, small: { partner: undefined } }), 'a flat gear and a cone');
+  quiet(cones({ ratio: 3, small: { partner: 'gone' } }), 'a size that is missing');
+  quiet(cones({ ratio: 3, small: { h: 60 } }), 'a cone that cannot be made');
+  quiet(cones({ ratio: 3, big: { partner: 24, at: [200, 0, 0] } }), 'far apart and not made for each other');
+  const carried = cones({ ratio: 1, hinges: { big: { on: 'arm' } } });
+  carried.joints.push(hinge('arm', [0, 0, 0]));
+  quiet(carried, 'one rides on an arm');
+});
+
 test('two gears with the same slant do not mesh, and with opposite ones they do', () => {
   one(pair({ small: { helix: 20 }, big: { helix: 20 } }), /slant 20 and 20 degrees, which do not mesh: give "big" a "helix" of -20$/);
   one(pair({ small: { helix: 20 }, big: { helix: -15 } }), /slant 20 and -15 degrees/);

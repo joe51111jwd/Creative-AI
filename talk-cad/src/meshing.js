@@ -1,6 +1,6 @@
 // Tells when two gears that a tie turns together cannot mesh, worked out from their sizes alone: no DOM and no kernel.
 
-import { gearAcross, isCone } from './gear.js';
+import { coneOf, gearAcross, isCone } from './gear.js';
 import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, formatSize, scopeOf, standsAt } from './model.js';
 
@@ -9,10 +9,12 @@ const SLANT_OFF = 0.1; // degrees between the slants of two gears
 export const RATIO_OFF = 0.01; // of the right ratio
 export const MODULE_OFF = 0.001; // of the larger module
 export const PARALLEL = 0.9999; // the cosine between two axes
+export const ANGLE_OFF = 0.5; // degrees
 export const THIN = 0.01; // mm of shared height that is no more than touching
 
 export const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
 export const minus = (a, b) => a.map((v, k) => v - b[k]);
+const plus = (a, b, by = 1) => a.map((v, k) => v + b[k] * by);
 export const mm = (v) => formatSize(v, 'mm');
 export const short = (v) => +v.toPrecision(4);
 
@@ -79,9 +81,10 @@ function faultsOf(tie, part, scope) {
   if (pair.some((j) => !j || j.type === 'slide') || pair[0].group === pair[1].group) return [];
   const { joints, ties: [{ ratio }] } = mechanismOf({ ...part, joints: pair, ties: [tie] });
   const [first, second] = joints;
-  const [a, b] = joints.map((j) => gearOn(j, part, scope));
   const facing = dot(first.dir, second.dir);
-  if (!a || !b || Math.abs(facing) < PARALLEL) return [];
+  if (Math.abs(facing) < PARALLEL) return coneFaults(tie, joints, ratio, part, scope);
+  const [a, b] = joints.map((j) => gearOn(j, part, scope));
+  if (!a || !b) return [];
 
   const module = Math.max(a.module, b.module);
   const apart = fromAxis(second.at, first);
@@ -100,10 +103,7 @@ function faultsOf(tie, part, scope) {
     found.push(`${both} have modules ${short(a.module)} and ${short(b.module)} but only mesh with the same one, which is ${short(fits)} for axes ${mm(apart)} apart`);
   } else if (Math.abs(apart - right) > OFF * module) found.push(`${both} are ${mm(apart)} apart but mesh at ${mm(right)}`);
 
-  const turns = (-Math.sign(facing) * a.teeth) / b.teeth;
-  if (carriedAlike(part, pair) && Math.abs(ratio - turns) > RATIO_OFF * Math.abs(turns)) {
-    found.push(`${both} are tied by "${tie.id}" with a ratio of ${short(ratio)} but ${a.teeth} and ${b.teeth} teeth turn at ${short(turns)}`);
-  }
+  found.push(...ratioFaults(tie, ratio, -Math.sign(facing), [a, b], part, pair));
 
   const slant = slantFault(a, b);
   if (slant) found.push(slant);
@@ -112,6 +112,81 @@ function faultsOf(tie, part, scope) {
     const way = first.dir.map((v) => +(v * (low - high)).toFixed(2) || 0);
     found.push(`${both} lie at different heights along their axes, so their teeth miss each other: move "${b.name}" by [${way.join(', ')}] to bring them level`);
   }
+  return found.map((text) => ({ id: tie.joints[0], level: 'warning', text }));
+}
+
+// What is wrong with the ratio of a tie between two gears, where `way` is 1 or -1: the sign that the ratio should have.
+function ratioFaults(tie, ratio, way, [a, b], part, pair) {
+  const turns = (way * a.teeth) / b.teeth;
+  if (!carriedAlike(part, pair) || Math.abs(ratio - turns) <= RATIO_OFF * Math.abs(turns)) return [];
+  return [`gears "${a.name}" and "${b.name}" are tied by "${tie.id}" with a ratio of ${short(ratio)} but ${a.teeth} and ${b.teeth} teeth turn at ${short(turns)}`];
+}
+
+// The one cone gear that a joint turns about its middle, or null. `dir` runs from the middle of its wide end, `wide`, to
+// the point of its cone, and `slope` is the angle of that cone in degrees. Throws for a cone that can't be made.
+function coneOn(joint, part, scope) {
+  const gear = onlyStep(part, joint.group, 'gear');
+  if (gear?.type !== 'gear' || !isCone(gear)) return null;
+  const places = standsAt(gear, scope);
+  if (places?.length !== 1) return null;
+  const given = ['teeth', 'module', 'h', 'cone', 'partner', 'shafts'].filter((k) => (gear[k] ?? null) !== null);
+  const sizes = Object.fromEntries(given.map((k) => [k, evaluate(gear[k], scope)]));
+  const { slope } = coneOf(sizes);
+  const [{ mid, dir }] = places;
+  const radius = (sizes.module * sizes.teeth) / 2;
+  if (!(sizes.h > 0) || Math.abs(dot(dir, joint.dir)) < PARALLEL || fromAxis(mid, joint) > radius) return null;
+  return { ...sizes, teeth: Math.round(sizes.teeth), name: joint.group, slope: (slope * 180) / Math.PI, wide: plus(mid, dir, -sizes.h / 2), dir, radius, joint };
+}
+
+// The same for two cones, on shafts at an angle: they mesh when both have their point where the shafts meet.
+function coneFaults(tie, joints, ratio, part, scope) {
+  const [a, b] = joints.map((j) => coneOn(j, part, scope));
+  if (!a || !b) return [];
+  const meant = [[a, b], [b, a]].every(([one, other]) => one.cone === undefined && Math.round(one.partner) === other.teeth);
+  // So far apart there are others between them, unless each says that it is made for the other.
+  if (!meant && Math.hypot(...minus(a.wide, b.wide)) > a.radius + b.radius + Math.max(a.module, b.module)) return [];
+
+  const both = `gears "${a.name}" and "${b.name}"`;
+  const found = [];
+  const degrees = (v) => +v.toFixed(2);
+  const angle = (Math.acos(dot(a.dir, b.dir)) * 180) / Math.PI;
+  // Both as they should be on these shafts, whatever their own steps say.
+  const right = (module) => [[a, b], [b, a]].map(([{ teeth }, other]) => coneOf({ teeth, module, h: 0, partner: other.teeth, shafts: angle }));
+  const pointsApart = (module) => {
+    const [first, second] = right(module).map(({ point }, i) => plus([a, b][i].wide, [a, b][i].dir, point));
+    return minus(first, second);
+  };
+  const fits = (module) => Math.hypot(...pointsApart(module)) <= OFF * module;
+  const module = [a.module, b.module].find(fits) ?? a.module;
+  if (Math.abs(a.module - b.module) > MODULE_OFF * Math.max(a.module, b.module)) {
+    found.push(`${both} have modules ${short(a.module)} and ${short(b.module)} but only mesh with the same one: give both ${short(module)}`);
+  }
+
+  const cones = right(module);
+  [[a, b], [b, a]].forEach(([one, other], i) => {
+    const slope = (cones[i].slope * 180) / Math.PI;
+    if (one.cone !== undefined) {
+      if (Math.abs(one.slope - slope) > ANGLE_OFF) found.push(`${both} do not fit each other: "${one.name}" has a "cone" of ${degrees(one.cone)} degrees but needs ${degrees(slope)}`);
+    } else if (Math.round(one.partner) !== other.teeth) {
+      found.push(`${both} do not fit each other: "${one.name}" has a "partner" of ${short(one.partner)} teeth but "${other.name}" has ${other.teeth}`);
+    }
+  });
+  const leaning = [a, b].filter((g) => g.cone === undefined && Math.abs((g.shafts ?? 90) - angle) > ANGLE_OFF);
+  if (leaning.length) {
+    found.push(`${both} have shafts at ${degrees(angle)} degrees to each other but ${leaning.map((g) => `"${g.name}" is made for ${degrees(g.shafts ?? 90)}`).join(' and ')}: set "shafts" to ${degrees(angle)}`);
+  }
+
+  if (!fits(module)) {
+    const way = pointsApart(module);
+    const moves = [[b, way], [a, way.map((v) => -v)]];
+    // Rather the one that stays on the axis of its joint, or comes back to it.
+    const alone = moves.find(([g, by]) => fromAxis(plus(g.wide, by), g.joint) <= OFF * module);
+    const [gear, by] = alone ?? moves[0];
+    found.push(`${both} miss each other: the points of their cones, ${cones.map(({ point }) => mm(point)).join(' and ')} along their axes from "at", are ${mm(Math.hypot(...way))} apart, so move "${gear.name}"${alone ? '' : ' and its joint'} by [${by.map((v) => +v.toFixed(2) || 0).join(', ')}]`);
+  }
+
+  const way = -Math.sign(dot(a.dir, a.joint.dir) * dot(b.dir, b.joint.dir));
+  found.push(...ratioFaults(tie, ratio, way, [a, b], part, joints));
   return found.map((text) => ({ id: tie.joints[0], level: 'warning', text }));
 }
 

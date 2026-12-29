@@ -33,6 +33,8 @@ const RETRY = 200; // how soon to try again when something is in the way
 const LATELY = 8; // pictures taken with the last sentences, kept for when the part goes out of view
 const SIDE_PICTURES = 3; // kept of each named side, as the newest may turn out not to show the part
 const REMINDERS = 2; // most pictures of sides shown earlier that go with one request
+const STRIP = 6; // newest kept pictures shown under the camera
+const MOST_PICTURES = 6; // in one request; more would only make the answer slower
 const SIGNED_OUT = 15000; // from one try to the next while Claude Code is signed out
 const READ = 60; // to read one character of what was said
 const READ_LEAST = 2500; // shortest that a sentence stays before 'Looking' takes its place
@@ -596,7 +598,7 @@ const seenAs = ({ side, open, sure }) => `seen as the ${side}, ${open ? 'open' :
 
 async function pictures(task, said) {
   const out = [];
-  const room = claude?.maxImages ?? 6;
+  const room = Math.min(MOST_PICTURES, claude?.maxImages ?? MOST_PICTURES);
   const add = (shot, text) => {
     if (!shot || out.some((o) => o.shot && shows(o.shot, shot))) return false;
     return out.push({ shot, blob: shot.blob, text });
@@ -1240,17 +1242,32 @@ function setUnits(unit) {
   save();
 }
 
+const strip = new Map(); // each picture shown, and its button
+function stripButton(v) {
+  const b = document.createElement('button');
+  const img = document.createElement('img');
+  img.src = v.url;
+  img.alt = '';
+  b.append(img);
+  b.onclick = () => openMeasure(v);
+  strip.set(v, b);
+  return b;
+}
+
+// Pictures that stay keep their element, so they are not decoded again.
 function drawViews(views) {
-  $('views').replaceChildren(...views.map((v, i) => {
-    const b = document.createElement('button');
+  const newest = views.slice(-STRIP);
+  for (const [v, b] of strip) {
+    if (newest.includes(v)) continue;
+    b.remove();
+    strip.delete(v);
+  }
+  newest.forEach((v, i) => {
+    const b = strip.get(v) ?? stripButton(v);
     b.setAttribute('aria-label', `Measure on picture ${i + 1}`);
-    const img = document.createElement('img');
-    img.src = v.url;
-    img.alt = '';
-    b.append(img);
-    b.onclick = () => openMeasure(v);
-    return b;
-  }));
+    const there = $('views').children[i];
+    if (there !== b) $('views').insertBefore(b, there ?? null);
+  });
   sawSomething();
 }
 

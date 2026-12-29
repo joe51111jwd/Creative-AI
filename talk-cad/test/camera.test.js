@@ -188,6 +188,31 @@ test('an empty picture does not take an added photo along that Claude has not se
   assert.deepEqual(camera.views, [unseen]);
 });
 
+test('of 45 pictures 40 stay, the ones Claude has seen go first, and their addresses are freed', async (t) => {
+  const canvas = () => ({
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(COLS * ROWS * 4) }) }),
+    toBlob: (ok) => ok(new Blob(['x'])),
+  });
+  const before = ['document', 'createImageBitmap'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => before.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: canvas } });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 40, height: 30, close() {} }) });
+  const freed = t.mock.method(URL, 'revokeObjectURL').mock;
+  const urls = () => freed.calls.map((c) => c.arguments[0]);
+  const camera = createCamera({});
+  const all = [];
+  for (let i = 0; i < 45; i++) {
+    const shot = await camera.addPhoto();
+    shot.sent = i >= 10 && i < 15;
+    all.push(shot);
+  }
+  const gone = all.slice(10, 15);
+  assert.deepEqual(camera.views.map((v) => v.id), all.filter((v) => !gone.includes(v)).map((v) => v.id));
+  assert.deepEqual(urls(), gone.map((v) => v.url));
+  camera.forget();
+  assert.deepEqual(urls().toSorted(), all.map((v) => v.url).toSorted(), 'each once');
+});
+
 test('a blurred edge is less sharp than a crisp one', () => {
   const edge = (width) => Float32Array.from({ length: 400 }, (_, i) => 200 * Math.min(1, Math.max(0, ((i % 20) - 8) / width)));
   assert.ok(sharpness(edge(1), 20, 20) > 4 * sharpness(edge(5), 20, 20));

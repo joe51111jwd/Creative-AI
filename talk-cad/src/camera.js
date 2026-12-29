@@ -5,7 +5,7 @@ import { keepFile, tally, trace } from './trace.js';
 
 const SIG_W = 40;
 const SIG_H = 30;
-const MOST_VIEWS = 6;
+const MOST_VIEWS = 40; // a whole session; each is only two JPEG files
 const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
 const SAME = 8; // two pictures closer than this show the same scene; a small part held up can add as little as this
 const MOVED = 6; // average change in the window; camera noise stays well below

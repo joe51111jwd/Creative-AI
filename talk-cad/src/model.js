@@ -1798,7 +1798,7 @@ function countsOf(piece, part) {
 }
 
 // The sentences that change how many there are by the # in them: "add two more ribs", "one rib less".
-// "Add a rib" and "remove the rib" may be about one rib, and "one of the ribs" is.
+// "Remove the rib" may be about one rib, and "one of the ribs" is.
 const COUNT_BY = [
   /^(?:add )?# more (?!of )(?<more>.+)$/,
   /^# (?!of )(?<more>.+) more$/,
@@ -1813,12 +1813,41 @@ function countChangedBy(text, w, { value, unit, from, to }, part) {
   if (unit || text.includes('?') || !Number.isInteger(value)) return null;
   const sentence = bareSentence([...w.slice(0, from), '#', ...w.slice(to)]);
   const { more, less } = COUNT_BY.map((pattern) => pattern.exec(sentence)?.groups).find(Boolean) ?? {};
-  const thing = more ?? less;
-  if (!thing || thing.split(' ').some((t) => AFTER_THING.has(t))) return null;
+  const count = countToChange(more ?? less, part);
+  return count && changedLine(count, count[1].value + (more ? value : -value));
+}
+
+// The one count of these things, as its name and size, or null when more than one fits or a place is said.
+function countToChange(thing, part) {
+  if (!thing || thing.split(' ').some((t) => AFTER_THING.has(t) || PLACED.has(t))) return null;
   const counts = countsOf(thing, part);
-  if (counts?.length !== 1) return null;
-  const p = part.params[counts[0]];
-  return changedLine([counts[0], p], p.value + (more ? value : -value));
+  return counts?.length === 1 ? [counts[0], part.params[counts[0]]] : null;
+}
+const PLACED = new Set(['under', 'below', 'beneath', 'above', 'over', 'behind', 'beside', 'near', 'between', 'inside', 'outside', 'around', 'from', 'to', 'by']);
+
+// "Add a rib" and "add another rib" as one more of what is counted. "Add a rib 5 mm thick" has a size, so it is not read here.
+const ADDS_ONE = /^add (?:an?|another) (?<thing>.+)$/;
+function countWithOneMore(text, w, part) {
+  if (text.includes('?')) return null;
+  const { thing } = ADDS_ONE.exec(bareSentence(w))?.groups ?? {};
+  const count = thing && !isPlural(thing) ? countToChange(thing, part) : null;
+  return count && changedLine(count, count[1].value + 1);
+}
+const isPlural = (thing) => /[a-rt-z]s$/.test(thing) || Object.values(IRREGULAR).includes(thing.split(' ').at(-1));
+
+// The sentences that multiply how many there are by the # in them.
+const TIMES_MANY = [
+  /^(?:make )?# (?<times>times )?as many (?<thing>.+)$/,
+  /^make (?<thing>.+) # (?<times>times )?as many$/,
+];
+
+// The count that "double the ribs" is about, or null. "Double the holes" may be about a diameter when there is one.
+const ONE_SIZE = ['diameter', 'radius', 'size'];
+function countToMultiply(labels, piece, part) {
+  const named = pieceWords(piece);
+  const has = (label, t) => label.some((other) => sameButPlural(other, t));
+  const mayBeSize = labels.some(([, p, label]) => p.unit && named.every((t) => has(label, t)) && ONE_SIZE.some((t) => label.includes(t)));
+  return isPlural(piece) && !mayBeSize ? countToChange(piece, part) : null;
 }
 
 // The sentences that say how far equal things are from each other, which is the # in them: "space the ribs 12 mm apart".
@@ -1902,12 +1931,18 @@ function changedLine([name, p], value) {
 }
 
 // "Make it twice as long" or "halve the length" as the new size, when it names exactly one known size that the word fits.
+// "Twice as many ribs" and "double the ribs" change the count of them.
 function changedByFactor(text, part, asked) {
   if (text.includes('?')) return null;
   const { words: w, sizes } = readSizes(text.replace(/\btwice\b/gi, 'two times'));
   if (sizes.length > 1 || QUESTION.test(w.join(' '))) return null;
   const [size] = sizes;
   const said = size ? bareSentence([...w.slice(0, size.from), '#', ...w.slice(size.to)]) : bareSentence(w).replace(MADE_TIMES, '$2 $1');
+  const many = size && TIMES_MANY.map((pattern) => pattern.exec(said)?.groups).find(Boolean);
+  if (many) {
+    const count = !size.unit && (many.times || size.value < 1) ? countToChange(many.thing, part) : null;
+    return count && changedLine(count, count[1].value * size.value);
+  }
   const { piece = 'it', times, word, verb } = (size ? TIMES_AS : TIMES_VERB).exec(said)?.groups ?? {};
   if (!verb && (!Object.hasOwn(TOO_MUCH, word ?? '') || size.unit || !(times || size.value < 1))) return null;
   const kinds = verb ? [] : TOO_MUCH[word];
@@ -1919,6 +1954,8 @@ function changedByFactor(text, part, asked) {
   } else {
     const named = pieceWords(piece);
     meant = named.length ? sizeToMultiply(labels, named, word, kinds) : null;
+    if (verb && !meant?.[1].unit && countsOf(piece, part)?.length > 1) return null; // "Slots" next to "Left slot count"
+    if (verb) meant ??= countToMultiply(labels, piece, part);
   }
   return meant && changedLine(meant, meant[1].value * (verb ? TIMES[verb] : size.value));
 }
@@ -2178,7 +2215,7 @@ function holeSizeNamed(named, part) {
 // that is near the present size, and so will "the wall is 4 mm thick" or "the walls are 4 mm thick",
 // or "4 mm in thickness". A change by an amount is worked out by changedBy(), and one by a factor by
 // changedByFactor(). "A little thicker" and "too thin" are worked out by changedBySome(), and "too thick, make it 2 mm" by changedAsWrong(). "There are 5 ribs" gives the count of ribs, see countsMeant(),
-// "two more ribs" changes it, see countChangedBy(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
+// "two more ribs" and "add a rib" change it, see countChangedBy() and countWithOneMore(), and "the holes are 45 mm apart" the distance between them, see spacingsMeant().
 // "Further apart" and "closer together" are worked out by spacedBySome().
 // Anything richer goes to Claude, and so do a question, "8 in diameter", where "in" may not be inches,
 // a "half" without a unit, unless it clearly changes the present size, see isShare(), and a
@@ -2274,7 +2311,7 @@ function editAsStated(spoken, text, part, fallbackUnit, asked) {
   const readAnswer = () => read && answer(asked[0], read.size, read.words, part, fallbackUnit);
   // "This one is 45" seems to have two numbers.
   if (sizes.length === 2) return changedFrom(w, sizes, part, fallbackUnit, asked) ?? corrected(text, w, sizes, part, fallbackUnit, asked) ?? readAnswer();
-  if (!sizes.length) return changedBySome(text, w, part, asked) ?? spacedBySome(text, w, part);
+  if (!sizes.length) return countWithOneMore(text, w, part) ?? changedBySome(text, w, part, asked) ?? spacedBySome(text, w, part);
   if (sizes.length !== 1) return null;
   const { value, unit, from, to } = sizes[0];
   if (!(value > 0)) return null;
@@ -2632,11 +2669,12 @@ export function correctedSize(spoken, part, fallbackUnit, name) {
 
 // What a correction after this sentence is about, when it gave `lines`: the name of the size, and the unit a bare number is in then.
 // Null after more than one size, and when the number said was not the size itself: after "1 mm thicker" or a radius
-// for a size kept as a diameter, "no, 2 mm" is not the new size either.
+// for a size kept as a diameter, "no, 2 mm" is not the new size either. After "add a rib", "no, two" is not the new count.
 export function correctable(spoken, lines, fallbackUnit) {
   if (lines.length !== 1) return null;
   const [{ param: name, value, unit }] = lines;
   const { words: w, sizes } = readSizes(spoken);
+  if (!sizes.length && w.includes('add')) return null;
   const isNew = sizes.length === 1 && wrongBefore(w, sizes[0]);
   if (sizes.length && ((!isNew && w.some((t) => BY_SOME.has(t))) || !sizes.some((size) => size.value === value))) return null;
   return { name, unit: sizes.length && unit ? unit : fallbackUnit };

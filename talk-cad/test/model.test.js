@@ -1199,7 +1199,7 @@ test('a count is changed at once by a whole number', () => {
     ];
     for (const [said, value] of cases) assert.deepEqual(quickEdits(said, p), [{ param: 'n', value, unit: '', source: 'guess', label }], said);
     const toClaude = [
-      `remove the ${one}`, `remove a ${one}`, `add a ${one}`, `add one ${one}`, `add two more ${many} on the left`, `one ${one} less on the left`, `remove one ${one} from the back`, `remove one of the ${many}`,
+      `remove the ${one}`, `remove a ${one}`, `add one ${one}`, `add two more ${many} on the left`, `one ${one} less on the left`, `remove one ${one} from the back`, `remove one of the ${many}`,
       `remove four ${many}`, `five ${many} less`, `half a ${one} less`, `1.5 more ${many}`, `two more ${many}?`, `don't add two more ${many}`, `there are two more ${many}`, `two more ${one} height`, 'two more knobs', `two more 5 mm ${many}`,
       `two more ${many} and two bosses`, `okay, two fewer ${many} and three bosses`, `add two more ${many} and two bosses`, // two more bosses, or two in all?
     ];
@@ -1209,6 +1209,40 @@ test('a count is changed at once by a whole number', () => {
     assert.equal(quickEdit(`two more left ${many}`, two)?.param, 'b');
   }
   assert.equal(quickEdit('two more ribs on the left', withParams({ n: size('Ribs on the left', 4) })), null, 'a place goes to Claude');
+});
+
+test('a count is changed at once by one more, or by a factor', () => {
+  const size = (label, value, unit = '', source = 'said') => ({ label, value, unit, source });
+  const things = [['Number of ribs', 'rib', 'ribs'], ['Hole count', 'hole', 'holes'], ['Number of teeth', 'tooth', 'teeth'], ['How many cooling fins', 'cooling fin', 'cooling fins'], ['Slots', 'slot', 'slots']];
+  for (const [label, one, many] of things) {
+    const p = withParams({ n: size(label, 4, '', 'guess'), t: size(`${one} thickness`, 3, 'mm'), h: size(`${one} height`, 10, 'mm'), o: size('Number of bosses', 2) });
+    const cases = [
+      [`add a ${one}`, 5], [`add another ${one}`, 5], [`Okay, can you add a ${one} please`, 5],
+      [`twice as many ${many}`, 8], [`make the ${many} twice as many`, 8], [`Double the ${many}.`, 8], [`three times as many ${many}`, 12],
+      [`half as many ${many}`, 2], [`make the ${many} half as many`, 2],
+    ];
+    for (const [said, value] of cases) assert.deepEqual(quickEdits(said, p), [{ param: 'n', value, unit: '', source: 'guess', label }], said);
+    const toClaude = [
+      `add a ${one} on the left`, `add a ${one} under the shelf`, `add a ${one} here`, `add a 5 mm ${one}`, `add a ${one} 5 mm thick`, `add a ${one}?`, `don't add a ${one}`, `add a ${one} and a knob`, `add ${many}`,
+      `twice as many ${many} on the left`, `twice as many ${many} as bosses`, `twice as many ${many}?`, `are there twice as many ${many}`, `2 as many ${many}`, `double the ${one}`, `double the ${many} on the left`,
+      'add a knob', 'twice as many knobs', 'double the knobs',
+    ];
+    for (const said of toClaude) assert.equal(quickEdits(said, p), null, said);
+    const three = withParams({ n: size(label, 3) });
+    assert.equal(quickEdits(`half as many ${many}`, three), null, 'no whole number');
+    assert.equal(quickEdits(`half as many ${many}`, withParams({ n: size(label, 1) })), null, 'none left');
+    const two = withParams({ a: size(label, 4), b: size(`Left ${one} count`, 4) });
+    const none = withParams({ t: size(`${one} thickness`, 3, 'mm'), h: size(`${one} height`, 10, 'mm') });
+    for (const said of [`add a ${one}`, `twice as many ${many}`, `double the ${many}`]) {
+      assert.equal(quickEdits(said, two), null, `${said}: two counts fit`);
+      assert.equal(quickEdits(said, none), null, `${said}: nothing counts them`);
+    }
+  }
+  const round = withParams({ n: size('Hole count', 4), d: size('Hole diameter', 6, 'mm') });
+  assert.equal(quickEdits('double the holes', round), null, 'the diameter may be meant');
+  assert.equal(quickEdits('twice as many holes', round)?.[0].value, 8);
+  assert.equal(quickEdits('add a rib under the shelf', withParams({ n: size('Ribs under shelf', 4) })), null, 'a place goes to Claude');
+  assert.equal(correctable('add a rib', [{ param: 'n', value: 5, unit: '' }], 'mm'), null, '"no, two" is not the new count');
 });
 
 test('a size is changed at once when it is named in the plural', () => {

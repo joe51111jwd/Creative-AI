@@ -5,8 +5,12 @@ import { keepFile, tally, trace } from './trace.js';
 
 const SIG_W = 40;
 const SIG_H = 30;
+const MOST_VIEWS = 6;
 const FADE = 0.8; // each look, so a change is down to a tenth after 2.6 seconds
 const MOVED = 6; // average change in the window; camera noise stays well below
+
+// Which picture to let go of: the oldest Claude has seen, or else the oldest.
+export const leastNeeded = (views) => Math.max(0, views.findIndex((v) => v.sent));
 
 // Where to cut the close-up: the half-width, half-height window holding the
 // most change, as fractions of the frame. The middle when nothing moved much.
@@ -116,7 +120,7 @@ export function createCamera(video, { onViews = () => {}, want = () => ({}) } = 
     shot.kept = Date.now();
     shot.event = trace('view', { view: shot.id, file: keepFile(`views/${String(shot.id).padStart(3, '0')}.jpg`, shot.blob), width: shot.width, height: shot.height });
     views.push(shot);
-    if (views.length > 6) URL.revokeObjectURL(views.shift().url);
+    if (views.length > MOST_VIEWS) URL.revokeObjectURL(views.splice(leastNeeded(views), 1)[0].url);
     onViews(views);
   }
 

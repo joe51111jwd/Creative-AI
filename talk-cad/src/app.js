@@ -20,7 +20,8 @@ const stage = $('stage');
 const STORE = 'talk-cad';
 const QUIET = 500; // pause after a phrase before Claude is asked
 const PATIENCE = 2500; // longest wait for someone who keeps talking
-const AUTO_LOOKS = 8; // sides modelled without a word, per part
+const IDLE_LOOKS = 4; // looks in a row that change nothing before waiting for the person
+const MOST_LOOKS = 60; // sides modelled without a word, per part
 const SETTLE = 800; // from keeping a new side to studying it
 const BETWEEN = 3000; // from one look to the next
 const ASKS = 8; // how many of its own questions Claude is reminded of
@@ -75,7 +76,8 @@ let owed = null; // while the part is only roughed out: what was there before
 let loose = []; // the last phrases that were answered but changed nothing: the next may finish them
 let phrase = null; // pictures for the words being spoken now
 let shots = []; // pictures for words not yet sent
-let auto = { count: 0, last: 0, timer: 0 };
+const noLooks = () => ({ count: 0, idle: 0, last: 0, timer: 0 });
+let auto = noLooks();
 let playing = 0;
 let shelved = null; // the person's own part while the example plays
 let spoken = { words: new Set(), until: 0 };
@@ -217,7 +219,7 @@ function newPart() {
   s = { ...fresh(), units };
   shots = [];
   owed = null;
-  auto = { count: 0, last: 0, timer: 0 };
+  auto = noLooks();
   camera.forget();
   $('still').hidden = true;
   setAsk('');
@@ -349,18 +351,22 @@ const waiting = () => camera.views.find((v) => !v.sent);
 // Showing a new side is enough: Claude models it unprompted, even mid-phrase,
 // since words can overtake it. Once a few sides are in and nothing new comes, it
 // waits for a quiet moment and checks the shape against all of them, one time per part.
+// Looks that keep changing nothing stop until the person asks for something.
 function sawSomething() {
   clearTimeout(auto.timer);
   if (failedTask || !(camera.live || owed)) return;
   const side = waiting();
-  const fresh = owed || (auto.count < AUTO_LOOKS && side);
+  const fresh = owed || (!auto.over && auto.idle < IDLE_LOOKS && auto.count < MOST_LOOKS && side);
   if (!fresh && (auto.checked || !s.part.features.length || camera.views.length < 3)) return;
   auto.timer = setTimeout(() => {
     const since = Date.now() - auto.last;
     if (turn || aside || (!owed && (s.talk.some((t) => t.fresh) || since < (fresh ? BETWEEN : 9000)))) return sawSomething();
     if (!fresh && midPhrase()) return sawSomething();
     auto.last = Date.now();
-    if (fresh) auto.count++;
+    if (fresh) {
+      auto.count++;
+      auto.idle++; // until it changes something
+    }
     ask(fresh ? 'look' : 'check', true);
   }, owed ? RETRY : fresh ? Math.max(RETRY, side.kept + SETTLE - Date.now()) : 4000);
 }
@@ -439,6 +445,7 @@ async function ask(task, unprompted = false) {
   if (building && !claude) return problem('Claude is not available here, so nothing can be modelled from talk. Open this page from claude.ai while signed in.');
   if (turn && (blocked || !(task === 'talk' && overtake()))) return; // whatever was said meanwhile goes in the next one
   if (building && blocked && Date.now() < nextTry) return tryLater(task);
+  if (!unprompted) auto.idle = 0;
   if (task !== 'talk') dropAside();
   leaveExample();
   problem('');
@@ -561,6 +568,7 @@ function overtake() {
   else if (turn.task === 'rough') {
     turn.stop.abort(); // the words get a rough shape of their own
     auto.count--;
+    auto.idle--;
   } else aside = turn;
   turn = null;
   busy(false);
@@ -665,7 +673,10 @@ function take(line, mine) {
   if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) mine.said.forEach((t) => (t.changed = true));
   if (res.kind === 'feature' || res.kind === 'joint') mine.touched.add(res.id);
   const ghosts = res.kind === 'feature' ? [res.id] : res.kind === 'param' && !res.isNew ? stepsUsing(s.part, res.name) : [];
-  if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) rebuild(ghosts);
+  if (['param', 'feature', 'joint', 'remove'].includes(res.kind)) {
+    auto.idle = 0;
+    rebuild(ghosts);
+  }
   draw();
 }
 
@@ -943,8 +954,7 @@ const unseen = () => building && claude && !failedTask && s.part.features.length
 async function catchUp() {
   if (finishing || !(behind() || unseen())) return (finishing = false);
   finishing = true;
-  auto.count = AUTO_LOOKS;
-  auto.checked = true; // nothing new is started
+  auto.over = auto.checked = true; // nothing new is started
   rec.finishing();
   const end = Date.now() + 90000;
   const settled = async () => {

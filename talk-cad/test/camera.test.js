@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeWindow } from '../src/camera.js';
+import { closeWindow, leastNeeded } from '../src/camera.js';
 
 const COLS = 40;
 const ROWS = 30;
@@ -45,4 +45,15 @@ test('the close-up never leaves the frame', () => {
       assert.ok(x / COLS >= at.x && (x + 1) / COLS <= at.x + 0.5 && y / ROWS >= at.y && (y + 1) / ROWS <= at.y + 0.5, `${x},${y} is cut off`);
     }
   }
+});
+
+const views = (...sent) => sent.map((s) => ({ sent: s }));
+
+test('the oldest picture Claude has seen goes first', () => {
+  assert.equal(leastNeeded(views(true, true, false)), 0);
+  assert.equal(leastNeeded(views(false, false, true, false, true, false, false)), 2);
+});
+
+test('when Claude has seen none of them, the oldest goes', () => {
+  assert.equal(leastNeeded(views(false, false, false)), 0);
 });

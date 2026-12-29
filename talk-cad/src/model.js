@@ -1232,6 +1232,17 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // `after` that answer. Only what still is as the answer left it goes back. Null when that cannot be done
 // cleanly: something would lose a size, joint or group it uses, or a joint they have turned would go.
 export function withoutChange(now, before, after) {
+  const { part, turned } = leaveOut(now, before, after);
+  if (turned || !holdsTogether(part, now, { ...before.params, ...after.params, ...now.params })) return null;
+  fitLimits(part);
+  fitMotion(part);
+  return part;
+}
+
+// The same to hold lines against, not to show: also when something in it has lost what it uses.
+export const changedByOthers = (now, before, after) => leaveOut(now, before, after).part;
+
+function leaveOut(now, before, after) {
   const part = clone(now);
   for (const name of new Set([...Object.keys(before.params), ...Object.keys(after.params)])) {
     const [was, made] = [before.params[name], after.params[name]];
@@ -1269,10 +1280,7 @@ export function withoutChange(now, before, after) {
   }
   part.notes = part.notes.filter((n) => before.notes.includes(n) || !after.notes.includes(n));
   if (before.name !== after.name && now.name === after.name && !now.named) part.name = before.name;
-  if (turned || !holdsTogether(part, now, { ...before.params, ...after.params, ...now.params })) return null;
-  fitLimits(part);
-  fitMotion(part);
-  return part;
+  return { part, turned };
 }
 
 // Whether all that is named in the part is there. `params` has every size there was, and `now` is the part it was made from.

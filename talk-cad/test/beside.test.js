@@ -98,6 +98,61 @@ test('a step they have taken out meanwhile stays away', async () => {
   assert.deepEqual((await ids()).sort(), ['body', 'later', 'right_peg']);
 });
 
+test('the lines of a look go in one by one while the words after it are still being answered', async () => {
+  const [second, end] = [gate(), gate()];
+  const { pictures, words } = await overtaken(
+    [{ say: 'More pegs.' }, peg('one', 25), { wait: second.opened }, peg('two', -25), { wait: end.opened }, peg('three', 0)],
+    [{ say: 'Longer.' }, wide(90)],
+    [peg('button', 35)],
+  );
+  const open = () => bench.asked.findLast((a) => /No new words: they/.test(a.prompt)).ended === null;
+  pictures.open();
+  await listed('body', 'left_peg', 'right_peg', 'one');
+  assert.ok(open() && await working());
+  second.open();
+  await listed('body', 'left_peg', 'right_peg', 'one', 'two');
+  assert.ok(open() && await working(), 'neither answer has ended');
+  // The words end first. The next ones know of what has come in, and take some of it away.
+  words.open();
+  await listed('body', 'left_peg', 'right_peg', 'one', 'two', 'button');
+  await idle();
+  assert.ok(open(), 'the look goes on');
+  const later = gate();
+  bench.answers = [[{ say: 'Without it.' }, { remove: 'one' }, { wait: later.opened }, peg('last', -35)]];
+  await speak('I do not like the one near my thumb, lose it.');
+  await listed('body', 'left_peg', 'right_peg', 'two', 'button');
+  end.open();
+  await listed('body', 'left_peg', 'right_peg', 'two', 'button', 'three');
+  assert.ok(await working(), 'the later words are still being answered');
+  later.open();
+  await listed('body', 'left_peg', 'right_peg', 'two', 'button', 'three', 'last');
+  await idle();
+  assert.ok(!events().some((e) => e.type === 'request' && e.task === 'repair'), 'nothing went wrong');
+});
+
+test('a size set by hand between two lines of a look stays', async () => {
+  const [second, end] = [gate(), gate()];
+  const { pictures, words } = await overtaken(
+    [{ say: 'More pegs.' }, peg('one', 25), { wait: second.opened }, { param: 'deep', value: 30, source: 'said' }, peg('two', -25), { wait: end.opened }],
+    [{ say: 'Longer.' }, wide(90)],
+    [peg('button', 35)],
+  );
+  pictures.open();
+  await listed('body', 'left_peg', 'right_peg', 'one');
+  await bench.page.fill('#size-deep', '24');
+  await bench.page.press('#size-deep', 'Enter');
+  await dimsAre('90 mm', '24 mm', '13 mm');
+  second.open();
+  await listed('body', 'left_peg', 'right_peg', 'one', 'two');
+  await dimsAre('90 mm', '24 mm', '13 mm');
+  assert.ok(await working(), 'the words are still being answered');
+  words.open();
+  end.open();
+  await listed('body', 'left_peg', 'right_peg', 'one', 'two', 'button');
+  await idle();
+  await dimsAre('90 mm', '24 mm', '13 mm');
+});
+
 test('a comparison that is ready goes in the same way', async () => {
   const [pictures, words] = [gate(), gate()];
   const checks = () => bench.asked.filter((a) => /whether the model matches the real part/.test(a.prompt)).length;
@@ -117,7 +172,7 @@ test('a comparison that is ready goes in the same way', async () => {
   for (let i = 0; i < 500 && checks() === from; i++) await wait(50);
   assert.equal(checks(), from + 1);
   await speak('Stretch it a little more, to my finger.');
-  await dimsAre('95 mm', '20 mm', '13 mm');
+  await dimsAre('95 mm', '24 mm', '13 mm');
   const were = await ids();
   pictures.open();
   await listed(...were, 'compared');

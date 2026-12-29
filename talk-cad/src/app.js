@@ -2,7 +2,7 @@
 // changes the part, and every change is rebuilt and shown at once.
 import { UNSAID_MOVEMENT, buildPrompt, talkToKeep, tookBackText } from './prompt.js';
 import { CHECK_MODEL, USUAL, cannotAsk, connectClaude, errorCopy, passes, resetTime, usedUp } from './claude.js';
-import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
+import { LISTS_PIECES, MM, aboutOne, afterVerdict, aloneNamed, answersYesNo, applyLine, applySizes, asksAboutFault, asksForName, asOpenOrClose, asWritten, asksToSeeOpen, changedByOthers, changedNames, clone, closedPlace, correctable, correctedSize, dropGuesses, dropStandIns, emptyPart, factorSaid, faults, findsFault, fileAsked, fileName, fileNamed, fileRefused, filesAsked, firstJointLine, fitLimits, forgetNotes, formatSize, goesBothWays, gotWorse, groupsIn, guessesAsked, guessesConfirmed, guessesSaid, guessesText, guessRatio, hasInside, hasNamed, howFarAsked, howFarSaid, inConflict, inUnit, isBody, isLength, isNameIn, isOnlyNamed, isPlural, isStandIn, jointsNamed, jointsOpened, jointsStraightened, keepOwn, lastGone, limitSaid, lineForPiece, lineReader, longestSide, mayStartWithName, modelText, nameGiven, nameSize, nameToSave, onlyFiller, openedPartly, openGuesses, otherUnitsAsked, outNamed, paramsUsed, PIECE_FILES, pieceAlone, pieceFileAsked, pieceNamed, pieceSizeAsked, pieceToHide, piecesBrought, piecesListed, placedJoints, plainSizes, plainWords, printAsked, putBackIn, pointsOnly, quickEdits, reachLine, redesigned, rejectsLast, removalNamed, removalOf, rulerSettled, saysOnlySize, saysWrong, scaleGuesses, scaleWhole, severalNamed, shownSize, sizeAsked, sizeBefore, slidTo, sortLate, splitBefore, splitSentence, stepMade, steppedSize, stepsMoved, stepsNamed, stepsRedone, stepsToRedo, stepsToUndo, stillWanted, takenBackSaid, takeOut, toBase, turnedRound, turnedTo, typedSize, unitOfAnswer, unitsAsked, unusedSizes, wholeFactor, wholeSizedSaid, wholeToSize, wholeSizeAsked, wholeSizeSaid, withOwnLabel, withoutChange, withoutStart, withThe, withTyped, workingJoints, wrongKind } from './model.js';
 import { createAwake } from './awake.js';
 import { boxOf, brighten } from './brighten.js';
 import { cameraProblem, createCamera, current, cutPart, cutPiece, inWhole, boxToCut, SIG_LENGTH } from './camera.js';
@@ -769,7 +769,7 @@ function remember(before) {
 // The requests that were sent before what the person does by hand now, so their answers do not know of it.
 // What went in beside the turn counts until the turn is over, as its lines are then still put in anew.
 const inFlight = () => [turn, ...(turn?.onTop ?? []), ...quicks, ...aside, judging, ...crew].filter(Boolean);
-const going = (mine) => inFlight().includes(mine);
+const going = (mine) => !mine.dropped && inFlight().includes(mine);
 
 // Not `fresh`, so it goes along with the next request instead of causing one.
 // They never said it, so its `note` keeps it out of the list of what was said.
@@ -2498,8 +2498,9 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     if (crew.includes(mine) || mine === judging) mine.held.push(line); // it counts as a whole, once it is all there
     else if (aside.includes(mine) && !line.stop && !line.empty && !line.seen) { // what a picture shows holds whatever was said since
       mine.held.push(line);
-      freeAside();
-    } else if (mine === turn && mine.now) takeLate([line], mine);
+      if (turn && fitsBeside(mine)) goOnBeside(mine);
+      else freeAside();
+    } else if (mine === turn && mine.now) beneath(() => takeLate([line], mine));
     else if (aside.includes(mine) || mine === turn) take(line, mine);
   }, (text) => {
     if (gone()) return;
@@ -2523,7 +2524,7 @@ async function send({ task, pics = [], effort, lastAsk = '', mine, causes = [], 
     if (!gone()) lineIn.push(full, true);
   } finally {
     mine.sentAt = null;
-    if (task !== 'quick') beneath(() => settleJoints(mine)); // also what came before it broke off
+    if (task !== 'quick') inPlace(mine, () => settleJoints(mine)); // also what came before it broke off
   }
 }
 
@@ -2674,9 +2675,10 @@ function changeBare(bare, change, putBack) {
   }
 }
 
-function beneathLanded(change) {
+// `first` is the first of them to be put on top again.
+function beneathLanded(change, first = 0) {
   const under = turn;
-  const landed = under?.onTop ?? [];
+  const landed = under?.onTop.slice(first) ?? [];
   if (!landed.length || landed.some((mine, i) => past.at(i - landed.length) !== mine.before)) return change();
   const bare = landed.reduceRight((part, { alone }) => part && withoutChange(part, alone.from, alone.to), s.part);
   if (!bare) return change();
@@ -2684,17 +2686,24 @@ function beneathLanded(change) {
   return changeBare(bare, change, () => turn === under && !under.stopped && landed.forEach(putLanded));
 }
 
-// Puts all of an answer that went in beside the turn on top again, judged anew: what the turn has changed since wins,
+// Makes a change of an answer that goes in beside the turn, under what has landed on top of it. One that has changed nothing yet goes on top of all.
+const inPlace = (mine, change) => (mine.beside && turn ? beneathAhead(() => beneathLanded(change, (turn.onTop.indexOf(mine) + 1) || turn.onTop.length)) : beneath(change));
+
+// Puts what has come in of an answer beside the turn on top again, judged anew: what the turn has changed since wins,
 // and what had to give way to something that is gone by now comes in after all.
 function putLanded(mine) {
   const was = s.part;
+  mine.alone = null;
   const { wanted, overtaken } = sortLate(mine.late, mine.part, asItStands(mine));
   if (overtaken) notCompared(mine);
   past.push((mine.before = was));
   s.part = clone(was);
   const sent = new Map();
+  const waiting = mine.ended ? [] : unusedSizes(wanted, was);
   for (const given of wanted) {
-    const line = CHANGES.some((kind) => given[kind] !== undefined) && asTheyLeftIt(withOwnLabel(given, s.part), mine);
+    if (mine.sealed.has(given) || (waiting.includes(given) && !mine.done.has(given)) || !CHANGES.some((kind) => given[kind] !== undefined)) continue;
+    mine.done.add(given);
+    const line = asTheyLeftIt(withOwnLabel(given, s.part), mine);
     if (!line) continue;
     const old = s.part.params[line.param];
     const res = applySent(s.part, clone(line), sent);
@@ -2705,7 +2714,7 @@ function putLanded(mine) {
   settleSent(s.part, sent, mine.turned);
   takePose();
   mine.alone = { from: clone(was), to: clone(s.part) };
-  if (mine.from) Object.assign(mine, clone(mine.alone)); // for judge()
+  if (mine.from) Object.assign(mine, { from: mine.known ? withoutChange(was, mine.known.from, mine.known.to) : clone(was), to: clone(s.part) }); // for judge()
 }
 
 function putOnTop(early) {
@@ -2881,6 +2890,7 @@ async function ask(task, unprompted = false, beside = false) {
     stop: new AbortController(), before: null, notes: null, touched: new Set(), sized: new Set(), slid: new Set(), errors: [], ask: null, said, edits, report: null,
     uncompared: task === 'check' && { steps, changed, together, mend },
     part: clone(s.part), talk: s.talk.filter((t) => !t.fresh || said.includes(t)), held: [], now: null, late: [], done: new Set(), // what it was given, what it says once overtaken, the part it then landed on, its lines since, and those of them taken
+    alone: null, known: null, sealed: new Set(), // the part without and with what it has changed since it landed, the same for what is an undo point already, and the lines of that
     naming: [...unfinished, ...said].some((t) => asksForName(t.text)),
     turned: new Set(), limited: new Set(), flipped: new Set(), removed: new Set(), typed: new Map(), emptied: new Set(), // joints moved, joints given an end, joints and ties turned round, steps removed, numbers in a step typed over and groups removed whole by hand since it was sent
     sent: new Map(), // the joints in its lines, until settleJoints()
@@ -2946,7 +2956,7 @@ async function ask(task, unprompted = false, beside = false) {
       lasted.add(task, Date.now() - began);
     }
     mine.now = null; // a repair is about the part as it is
-    if (mine !== turn && !mine.beside) return void askNext(mine); // dropped instead of put in
+    if (mine.dropped || (mine !== turn && !mine.beside)) return void askNext(mine); // dropped instead of put in
     if (!mine.beside) beneath(() => settleStandIn(mine));
     ok = mine.ended = true;
   } catch (e) {
@@ -3216,11 +3226,11 @@ function keepWhenBuilt(mine) {
   save();
 }
 
-// All lines of the turn are in, so what went in beside it stays as it is. Its broken steps are mended along with those of the turn.
+// All lines of the turn are in, so what went in beside it stays as it is: see seal(). Its broken steps are mended along with those of the turn.
 function passOn(mine) {
   for (const { touched, errors, before } of mine.onTop.splice(0)) {
     unmended.touched.push(...touched);
-    unmended.errors.push(...errors);
+    unmended.errors.push(...errors.splice(0));
     unmended.first ??= mine.before ?? before;
     unmended.last = before ?? unmended.last;
   }
@@ -3270,14 +3280,14 @@ function freeAside() {
 // What it found goes onto the part as it is now, except where that has changed since.
 // The lines still to come are held against the same part, so its own do not count as changes.
 function resume(mine) {
+  seal(mine);
   comeBack(mine);
-  mine.now = asItStands(mine);
   takeLate(mine.held.splice(0), mine);
 }
 
-// The part to hold its lines against.
+// The part to hold its lines against: with all that others and they themselves have changed so far, but nothing of its own.
 function asItStands(mine) {
-  const part = clone(s.part);
+  const part = [mine.alone, mine.known].reduce((now, own) => (own ? changedByOthers(now, own.from, own.to) : now), clone(s.part));
   // An angle, an end or a way set by hand is kept by take(), so it alone is no reason to drop the rest of the joint's line.
   // Nor is one that only followed a size: rebuild() brings tied pieces together again, and an end may push a piece along.
   for (const joint of part.joints ?? []) {
@@ -3297,6 +3307,7 @@ function asItStands(mine) {
 // first line that uses it, or for the end of the answer.
 function takeLate(lines, mine, ended = false) {
   mine.late.push(...lines);
+  mine.now = asItStands(mine);
   const { wanted, overtaken } = sortLate(mine.late, mine.part, mine.now);
   if (overtaken) notCompared(mine); // so the model is compared again as it is now
   const waiting = ended ? [] : unusedSizes(wanted, mine.now);
@@ -3307,7 +3318,20 @@ function takeLate(lines, mine, ended = false) {
   }
 }
 
+// Keeps what it has changed, which `was` is the part from just before.
+function noteOwn(mine, was) {
+  mine.alone = { from: mine.alone ? changedByOthers(was, mine.alone.from, mine.alone.to) : was, to: clone(s.part) };
+}
+
+// What it changed beside an earlier answer stays as it is, as later words know of it. What still comes gets an undo point of its own.
+function seal(mine) {
+  if (mine.alone) mine.known = { from: mine.known ? changedByOthers(mine.alone.from, mine.known.from, mine.known.to) : mine.alone.from, to: mine.alone.to };
+  mine.alone = mine.before = mine.notes = null;
+  mine.sealed = new Set(mine.done);
+}
+
 function comeBack(mine) {
+  mine.beside = false;
   aside = aside.filter((other) => other !== mine);
   turn = mine;
   busy(true);
@@ -3319,22 +3343,29 @@ function noteLanded(mine) {
   mine.landed = true; // words may overtake it again
 }
 
-// Whether what has ended can go in beside the answer in flight. Not beside a first sketch, nor a joint that only stands in
+// Whether a picture answer can go in beside the answer in flight. Not beside a first sketch, nor a joint that only stands in
 // until the words bring theirs, nor once that answer is all in: then it is being built and mended, and is soon over.
 const fitsBeside = (mine) => !turn.ended && turn.task !== 'rough' && !replaces(mine) && !standInsOf(turn.stand).some(({ joints }) => joints.size);
 
-// All of it at once and on top, as an undo point of its own. The answer in flight stays the turn: see beneathLanded().
-function landBeside(mine) {
+// Puts in what has come so far, as an undo point of its own on top. The answer in flight stays the turn: see beneathLanded().
+function goOnBeside(mine, ended = false) {
+  if (mine.before && !turn.onTop.includes(mine)) seal(mine);
   mine.beside = true;
   noteLanded(mine);
-  mine.now = asItStands(mine);
-  takeLate(mine.held.splice(0), mine, true);
-  settleJoints(mine);
+  inPlace(mine, () => {
+    takeLate(mine.held.splice(0), mine, ended);
+    if (ended) settleJoints(mine);
+    if (!mine.before || turn?.onTop.includes(mine) !== false) return;
+    turn.onTop.push(mine);
+    turn.joined = true; // so not all that is different by its end is its own
+  });
+}
+
+function landBeside(mine) {
+  goOnBeside(mine, true);
+  mine.ended = true;
   aside = aside.filter((other) => other !== mine);
-  mine.alone = { from: clone(mine.before ?? s.part), to: clone(s.part) };
-  if (!mine.before) return void unmended.errors.push(...mine.errors);
-  turn.onTop.push(mine);
-  turn.joined = true; // so not all that is different by its end is its own
+  if (!mine.before) unmended.errors.push(...mine.errors.splice(0));
 }
 
 // For one that has ended. A rough sketch is replaced, unless words have redesigned it: what it found goes onto the part it was given, and sizes and
@@ -3350,7 +3381,7 @@ async function land(mine) {
     mine.free = null;
   }
   if (!aside.includes(mine)) return;
-  if (turn) return beneathAhead(() => landBeside(mine));
+  if (turn) return landBeside(mine);
   if (outdated(mine)) {
     dropLate(mine);
     if (!mine.wordsNext) freeAside(); // or the words that follow would wait for another
@@ -3473,6 +3504,7 @@ function dropAside(which = aside) {
   aside = aside.filter((mine) => !which.includes(mine));
   for (const mine of which) {
     notCompared(mine);
+    mine.dropped = true; // what has come in of it stays
     mine.stop.abort();
     mine.free?.();
   }
@@ -3839,7 +3871,7 @@ function takeOn(given, mine) {
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   const had = s.part.features.length;
   const old = s.part.params[line.param];
-  const was = (isCheck(mine) || isAhead(mine)) && clone(s.part);
+  const was = (isCheck(mine) || isAhead(mine) || mine.now) && clone(s.part);
   const res = applySent(s.part, line, mine.sent);
   if (renamed && res.kind === 'joint') res.changed = true;
   why = trace('line', { line, result: res.kind, changed: Boolean(res.changed || res.moves), ...(res.kind === 'error' && { error: res.text }) }, mine.event) ?? why;
@@ -3938,6 +3970,7 @@ function takeOn(given, mine) {
     if (mine.task !== 'piece') rebuild(ghosts); // a piece is shown whole, by landPiece()
   }
   noteChange(isAhead(mine) ? ahead : mine, was);
+  if (mine.now) noteOwn(mine, was);
   draw();
 }
 
@@ -3951,6 +3984,7 @@ function settleJoints(mine) {
   if (!(mine.before || mine.sent.size)) return;
   const before = mine.before ?? { ...clone(s.part), notes: mine.notes ?? [...s.part.notes] };
   if (standsClosed(mine)) closeSent(s.part, mine.sent, mine.stood ?? mine.part.joints);
+  const was = mine.now && clone(s.part);
   const moved = settleSent(s.part, mine.sent, mine.turned);
   mine.sent.clear();
   if (!moved) return;
@@ -3959,6 +3993,7 @@ function settleJoints(mine) {
   mine.said.forEach((t) => (t.changed = true));
   auto.idle = 0;
   if (mine.task !== 'piece') rebuild();
+  if (mine.now) noteOwn(mine, was);
   draw();
 }
 

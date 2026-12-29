@@ -3655,6 +3655,124 @@ test('moving a joint builds and meshes nothing again, also with a spring in betw
   assert.deepEqual([built.length, mock.callCount(), swept.mock.callCount()], [0, 0, 0]);
 });
 
+// Two flat arms on a hinge along Y through the origin, and a spring around that line with a leg along each arm.
+const clip = (now, spring = {}, joint = {}) => ({
+  ...part([
+    block(32, 12, 3, { at: [-24, 4, -8] }),
+    block(32, 12, 3, { id: 'top', group: 'lid', at: [-24, 4, 5] }),
+    { id: 'bent', type: 'spring', axis: '+Y', at: [0, 0, 0], d: 10, wire: 1, h: 8, turns: 4.5, legs: [30, 25], angle: 0, ...spring },
+  ]),
+  joints: [{ id: 'pin', group: 'lid', axis: '+Y', at: [0, 0, 0], min: -10, max: 200, now, ...joint }],
+});
+// Checks that both legs of the last mesh in a group lie along the arms, which stand at these angles.
+function legsOnArms(out, [top, bottom], { group = '', long = [30, 25], corners = 24 } = {}) {
+  const { triangles: [first, count] } = out.groups.find((g) => g.name === group);
+  const used = new Set(out.triangles.slice(first * 3, (first + count) * 3));
+  const points = pointsOf(out.vertices).filter((_, i) => used.has(i)).slice(corners);
+  const rings = points.length / 16 - 2; // the two flat ends have corners of their own
+  const middle = (i) => {
+    const ring = points.slice(i * 16, (i + 1) * 16);
+    const at = [0, 1, 2].map((k) => ring.reduce((sum, p) => sum + p[k] / 16, 0));
+    for (const p of ring) near(Math.hypot(...p.map((v, k) => v - at[k])), 0.5, 1e-3);
+    return at;
+  };
+  for (const [root, tip, deg, z, reach] of [[1, 0, top, 4.5, long[0]], [rings - 2, rings - 1, bottom, -4.5, long[1]]]) {
+    for (const [i, x] of [[root, 0], [tip, -reach]]) {
+      const p = spun(middle(i), deg, [0, 0]); // back to where its arm lies flat
+      assert.ok(Math.abs(p[2] - z) < 0.2 && Math.abs(p[0] - x) < 0.2, `${p} is not at ${x}, ${z}`);
+    }
+  }
+}
+
+test('the legs of a spring on a hinge stay along their arms', () => {
+  // `spun` turns the other way about Y than a joint does, which brings a point back.
+  for (const now of [20, 40, -8, 190]) {
+    const out = kernel.build(clip(now));
+    clean(out);
+    legsOnArms(out, [now, 0]);
+  }
+  const closed = kernel.build(clip(0));
+  clean(closed);
+  assert.deepEqual(closed, kernel.build(clip(0, {}, { at: [0, 0, 9] })));
+  const [, solid] = kernel.bodies()[0].body.solids;
+  for (const face of solid.faces.filter((f) => f.geomType === 'PLANE')) {
+    const [x, , z] = face.center.toTuple();
+    assert.ok(z > 0 ? Math.abs(z - 4.5) < 0.2 && Math.abs(x + 30) < 0.2 : Math.abs(z + 4.5) < 0.2 && Math.abs(x + 25) < 0.2, `${x}, ${z}`);
+  }
+});
+
+test('the legs follow whichever piece moves, and whichever group the spring is in', () => {
+  const out = kernel.build(clip(40, { group: 'lid', to: '' }, { axis: '-Y', min: -90, max: 0, now: -40 }));
+  clean(out);
+  legsOnArms(out, [40, 0], { group: 'lid' });
+  // Both arms move, the spring is a piece of its own, and one of them could also carry the other.
+  for (const [on, top] of [[undefined, 25], ['base', 10]]) {
+    const p = clip(25, { group: 'wire' });
+    p.features[0].group = 'base';
+    p.joints[0].on = on;
+    p.joints.push({ id: 'low', group: 'base', axis: '+Y', at: [0, 3, 0], min: -90, max: 90, now: -15 });
+    const both = kernel.build(p);
+    clean(both);
+    legsOnArms(both, [top, -15], { group: 'wire', corners: 0 });
+  }
+});
+
+test('the files hold an opened spring as it is on screen, also mirrored or wound tight', async () => {
+  const mirrored = clip(40);
+  mirrored.features[2].repeat = { mirror: 'Y' };
+  mirrored.features[2].at = [0, 1, 0];
+  mirrored.features[0].shape.h = mirrored.features[1].shape.h = 30;
+  mirrored.features[0].at = [-24, 0, -8];
+  mirrored.features[1].at = [-24, 0, 5];
+  for (const p of [clip(40), mirrored, clip(-10, { h: 5.6 }), clip(40, { h: 5.6 })]) {
+    const out = kernel.build(p);
+    clean(out);
+    if (p !== mirrored) legsOnArms(out, [p.joints[0].now, 0]);
+    const stl = await readSTL(kernel.stl());
+    assert.equal(stl.badNormals, 0);
+    boxesNear(stl.box, out.box, 0.05);
+    const all = pointsOf(out.vertices);
+    const solids = kernel.bodies()[0].body.solids.filter((s) => s.faces.length !== 6);
+    assert.equal(solids.length, p === mirrored ? 2 : 1);
+    for (const solid of solids) {
+      for (const face of solid.faces.filter((f) => f.geomType === 'PLANE')) {
+        const tip = face.center.toTuple();
+        const off = Math.min(...all.map((q) => Math.hypot(...q.map((v, k) => v - tip[k]))));
+        assert.ok(off < 0.55, `${off} mm off`);
+        const [x, , z] = tip[2] > 0 ? spun(tip, 40, [0, 0]) : tip;
+        if (p === mirrored) assert.ok(Math.abs(Math.abs(z) - 4.5) < 0.2 && x < -24, `${tip}`);
+      }
+    }
+  }
+});
+
+test('a spring with legs stays as it is off the hinge, on a slide, or with one piece', () => {
+  const closed = kernel.build(clip(0));
+  const same = (p) => {
+    const out = kernel.build(p);
+    assert.deepEqual(springPoints(out), springPoints(closed));
+  };
+  same(clip(30, {}, { at: [0, 0, 5] }));
+  same(clip(30, {}, { axis: '+X' }));
+  same(clip(5, {}, { type: 'slide', axis: '+Z' }));
+  const apart = clip(30);
+  apart.features[1].at = [-24, 4, 7]; // the leg does not reach it
+  same(apart);
+});
+
+test('opening a hinge with a spring in it builds and meshes nothing again', async (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'mesh')) proto = Object.getPrototypeOf(proto);
+  const swept = t.mock.fn();
+  const k = await loadKernel((all) => ({ genericSweep: (...args) => { swept(); return all.genericSweep(...args); } }));
+  k.build(clip(0));
+  const { mock } = t.mock.method(proto, 'mesh');
+  swept.mock.resetCalls();
+  const built = [];
+  for (const now of [20, 40, 60]) clean(k.build(clip(now), { onStep: (id) => built.push(id) }));
+  assert.deepEqual([built.length, mock.callCount(), swept.mock.callCount()], [0, 0, 0]);
+});
+
 test('an STL without springs is meshed as finely as ever', async () => {
   const hole = { id: 'h', type: 'hole', axis: '-Z', at: [0, 0, 10], d: 6, depth: 'through' };
   for (const p of [part([block(40, 30, 10, { round: { r: 3 } }), hole]), hinged(90)]) {

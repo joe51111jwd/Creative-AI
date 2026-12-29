@@ -32,7 +32,8 @@ export function turnsWithLegs(turns, angle) {
   return fits.sort((a, b) => a - b).reduce((best, n) => (Math.abs(n - turns) < Math.abs(best - turns) - 1e-9 ? n : best));
 }
 
-const turnsOf = ({ turns, legs, angle }) => (legs && (angle ?? null) !== null ? turnsWithLegs(turns, angle) : turns);
+// The turns a spring really has, with its legs at their angle.
+export const turnsOf = ({ turns, legs, angle }) => (legs && (angle ?? null) !== null ? turnsWithLegs(turns, angle) : turns);
 
 // The length at which the turns touch. The kernel refuses a shorter spring too.
 export const shortestCoil = (spring) => spring.wire * (turnsOf(spring) + 1);

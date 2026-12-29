@@ -1582,6 +1582,42 @@ test('a spring is meshed coarsely next to its body and turns with its hinge', ()
   }
 });
 
+test('a spring is meshed again only when it changes or the part gets much larger or smaller', async (t) => {
+  let proto = Solid.prototype;
+  while (!Object.hasOwn(proto, 'mesh')) proto = Object.getPrototypeOf(proto);
+  const { mock } = t.mock.method(proto, 'mesh');
+  const k = await loadKernel();
+  const steps = [{ ...coil, h: 6, turns: 2, at: [0, 0, 1.5] }, block(40, 40, 2)];
+  let out;
+  // How often a build meshes the body, which has only flat faces, and the spring.
+  const meshed = (options) => {
+    mock.resetCalls();
+    out = k.build(part(steps), options);
+    clean(out);
+    const flat = mock.calls.filter((c) => c.this.faces.every((f) => f.geomType === 'PLANE')).length;
+    return { body: flat, spring: mock.callCount() - flat };
+  };
+  assert.deepEqual(meshed(), { body: 1, spring: 1 });
+  steps.push(block(5, 5, 4, { id: 'knob', at: [15, 15, 0] }));
+  assert.deepEqual(meshed(), { body: 1, spring: 0 });
+  const fresh = (await loadKernel()).build(part(steps));
+  for (const name of ['vertices', 'normals', 'triangles', 'lines']) assert.deepEqual(out[name], fresh[name]);
+
+  const resize = (size) => { steps[1] = block(size, size, 2); };
+  resize(44);
+  assert.deepEqual(meshed(), { body: 1, spring: 0 });
+  resize(48);
+  assert.deepEqual(meshed(), { body: 1, spring: 0 });
+  resize(54); // little more than the last one, but too far from the size the spring was meshed for
+  assert.deepEqual(meshed(), { body: 1, spring: 1 });
+
+  steps[0] = { ...steps[0], d: 9 };
+  assert.deepEqual(meshed(), { body: 1, spring: 1 });
+  assert.deepEqual(meshed({ fine: true }), { body: 1, spring: 1 });
+  resize(50);
+  assert.deepEqual(meshed({ fine: true }), { body: 1, spring: 1 });
+});
+
 test.slow('a spring that floats free is a separate piece, and one between two pieces joins them', () => {
   const out = kernel.build(boxed(0, { at: [-30, 0, 30] }));
   assert.equal(out.pieces, 2);

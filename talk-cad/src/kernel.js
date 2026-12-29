@@ -139,6 +139,8 @@ export function createKernel(r) {
     return volumes.get(shape);
   }
 
+  const springMeshes = new WeakMap(); // spring -> { mesh, tolerance, fine } as it was last meshed
+
   // ---------- 2D profiles ----------
 
   // The points a curve goes through, from where the pen stands, without repeats.
@@ -1608,15 +1610,23 @@ export function createKernel(r) {
     return pieces.length;
   }
 
-  // The mesh and edge lines of a group's body and of its springs, unturned.
+  // The mesh and edge lines of a group's body and of its springs, unturned. A spring is slow
+  // to mesh, so on screen it keeps its mesh while the tolerance is within a quarter of the one it was made with.
   function meshGroup({ solid, springs }, tolerance, fine) {
     const meshOf = (shape, tol, angle, edgeAngle = angle) => ({
       ...shape.mesh({ tolerance: tol, angularTolerance: angle }),
       lines: shape.meshEdges({ tolerance: tol, angularTolerance: edgeAngle }).lines,
     });
+    const springMesh = (s) => {
+      const old = springMeshes.get(s);
+      if (old?.fine === fine && (old.tolerance === tolerance || (!fine && Math.abs(tolerance - old.tolerance) < old.tolerance / 4))) return old.mesh;
+      const mesh = meshOf(s, tolerance * 2, fine ? 0.25 : 0.8);
+      springMeshes.set(s, { mesh, tolerance, fine });
+      return mesh;
+    };
     return {
       body: solid ? [meshOf(solid, tolerance, fine ? 0.1 : 0.25, fine ? 0.1 : 0.2)] : [],
-      springs: springs.map((s) => meshOf(s, tolerance * 2, fine ? 0.25 : 0.8)),
+      springs: springs.map(springMesh),
     };
   }
 

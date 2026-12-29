@@ -267,6 +267,107 @@ function applyRemove(part, id) {
   return { kind: 'ignored' };
 }
 
+// Words in a step or joint that are never sizes: what is under these keys, and these values.
+const PLAIN_KEYS = ['id', 'label', 'group', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread'];
+const PLAIN_VALUES = ['all', 'through'];
+
+// The step or joint with its sizes under the names in `sizes`, also inside expressions.
+function renameSizes(v, sizes) {
+  if (typeof v === 'string') {
+    return PLAIN_VALUES.includes(v) ? v : v.replace(/\d+\.?\d*(?:e[+-]?\d+)?|[A-Za-z_]\w*/g, (word) => sizes.get(word) ?? word);
+  }
+  if (Array.isArray(v)) return v.map((x) => renameSizes(x, sizes));
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PLAIN_KEYS.includes(k) ? x : renameSizes(x, sizes)]));
+}
+
+// Whether one line of an answer about one piece may go onto the part, so that it
+// changes only that piece: { line } to apply, or { line: null, reason }.
+//   piece: { steps: ids of its steps, shared: names of the sizes it has in common
+//     with other pieces, group: its group, left out for the fixed body }
+//   names: one empty object for each answer, handed in with every line of it. It
+//     remembers what belongs to the piece, and the free names given to new steps
+//     and sizes whose own name was taken.
+// Apply each line before asking about the next one.
+export function lineForPiece(line, piece, part, names) {
+  const pass = (l = line) => ({ line: l });
+  const refuse = (reason) => ({ line: null, reason });
+  const joints = part.joints ?? [];
+  const ownGroup = (x) => (x.group ?? '') === (piece.group ?? '');
+  const ownJoint = (j) => Boolean(piece.group) && j.group === piece.group;
+  const stepIds = names.steps ??= new Map([...piece.steps].map((id) => [id, id]));
+  const isOwn = (f) => [...stepIds.values()].includes(f.id);
+  const usedBy = (size, own) => part.features.some((f) => isOwn(f) === own && paramsUsed(f, part).has(size)) ||
+    joints.some((j) => ownJoint(j) === own && paramsUsed(j, part).has(size));
+  const isShared = (size) => [...piece.shared].includes(size) || usedBy(size, false);
+  const sizes = names.sizes ??= new Map(Object.keys(part.params).filter((n) => usedBy(n, true) && !isShared(n)).map((n) => [n, n]));
+  const hasStep = (id) => part.features.some((f) => f.id === id);
+  const hasSize = (name) => Object.hasOwn(part.params, name);
+  const freeName = (name) => {
+    const taken = (n) => hasStep(n) || hasSize(n) || joints.some((j) => j.id === n) || stepIds.has(n) || sizes.has(n);
+    for (let i = 2; ; i++) {
+      const n = `${name.slice(0, 39 - String(i).length)}_${i}`;
+      if (!taken(n)) return n;
+    }
+  };
+
+  if (!line || typeof line !== 'object' || Array.isArray(line)) return refuse('not a line');
+
+  if (typeof line.param === 'string') {
+    const name = line.param;
+    const now = sizes.get(name) ?? name;
+    if (hasSize(now) && ([...piece.shared].includes(now) || (usedBy(now, true) && usedBy(now, false)))) return refuse(`size "${now}" is shared with another piece`);
+    if (sizes.has(name)) return usedBy(now, false) ? refuse(`size "${now}" is used by another piece`) : pass({ ...line, param: now });
+    const usable = isName(name) && !Object.hasOwn(CONST, name) && !Object.hasOwn(FN, name) && Number.isFinite(Number(line.value ?? NaN));
+    if (!usable) return hasSize(name) ? refuse(`size "${name}" belongs to another piece`) : pass(); // applyLine says what is wrong
+    sizes.set(name, hasSize(name) ? freeName(name) : name);
+    return pass({ ...line, param: sizes.get(name) });
+  }
+
+  if (line.feature && typeof line.feature === 'object') {
+    const f = line.feature;
+    if (!isName(f.id) || !TYPES.includes(f.type)) return pass(); // applyLine says what is wrong
+    if (!ownGroup(f)) return refuse(`step "${f.id}" is not in the group of this piece`);
+    if (!stepIds.has(f.id)) {
+      const other = part.features.find((x) => x.id === f.id);
+      if (other && JSON.stringify(other) === JSON.stringify(f)) return refuse(`step "${f.id}" belongs to another piece`);
+      stepIds.set(f.id, other ? freeName(f.id) : f.id);
+    }
+    const before = typeof line.before === 'string' ? { before: stepIds.get(line.before) ?? line.before } : {};
+    return pass({ ...line, feature: { ...renameSizes(f, sizes), id: stepIds.get(f.id) }, ...before });
+  }
+
+  if (line.joint && typeof line.joint === 'object') {
+    const j = line.joint;
+    if (!ownJoint(j)) return refuse(`joint "${j.id}" does not move this piece`);
+    if (joints.some((x) => x.id === j.id && !ownJoint(x))) return refuse(`joint "${j.id}" belongs to another piece`);
+    return pass({ ...line, joint: renameSizes(j, sizes) });
+  }
+
+  if (typeof line.remove === 'string') {
+    const id = line.remove;
+    // In the order in which applyLine looks for what to remove.
+    const step = stepIds.get(id);
+    if (step !== undefined && hasStep(step)) {
+      stepIds.delete(id); // from here on another piece may take the id
+      return pass({ ...line, remove: step });
+    }
+    const size = sizes.get(id);
+    const target = size !== undefined && hasSize(size) ? size : id;
+    if (hasStep(target)) return refuse(`step "${target}" belongs to another piece`);
+    const joint = joints.find((j) => j.id === target);
+    if (joint) return ownJoint(joint) ? pass() : refuse(`joint "${target}" belongs to another piece`);
+    if (!hasSize(target)) return pass();
+    if (size === undefined || isShared(target)) return refuse(`size "${target}" is not only of this piece`);
+    if (!usedBy(target, true)) sizes.delete(id);
+    return pass({ ...line, remove: target });
+  }
+
+  if (typeof line.rename === 'string') return refuse('the name is of the whole part');
+  if (typeof line.ask === 'string' && Array.isArray(line.params)) return pass({ ...line, params: line.params.map((n) => sizes.get(n) ?? n) });
+  return pass();
+}
+
 // The joints that have something to turn: a step in their group that is not hidden.
 export const workingJoints = (part) => (part.joints ?? []).filter((j) => part.features.some((f) => f.group === j.group && !f.off));
 

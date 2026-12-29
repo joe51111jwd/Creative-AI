@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints } from '../src/model.js';
+import { answersYesNo, applyLine, changedNames, clone, emptyPart, evaluate, faults, formatSize, gotWorse, jointsNamed, lineForPiece, lineReader, onlyFiller, paramsUsed, plainWords, quickEdit, readSizes, scaleGuesses, stillWanted, typedSize, workingJoints } from '../src/model.js';
 
 const withParams = (params) => ({ ...emptyPart(), params });
 
@@ -427,4 +427,138 @@ test('a report is worse with more errors, or more warnings that the part does no
   assert.equal(worse([], [small]), false);
   assert.equal(worse([error], [pieces]), true, 'fewer errors do not make up for a loose piece');
   assert.equal(worse([error, pieces], [error]), false);
+});
+
+// A base and a spring in a group of its own, which meet at the size "gap".
+function twoPieces() {
+  const part = emptyPart();
+  for (const line of [
+    { param: 'gap', value: 10 }, { param: 'base_w', value: 60 }, { param: 'wire', value: 1 },
+    { feature: { id: 'base', type: 'extrude', depth: 'gap', shape: { kind: 'rect', w: 'base_w', h: 20 } } },
+    { feature: { id: 'lid', type: 'extrude', group: 'lid', depth: 2, shape: { kind: 'rect', w: 'base_w', h: 20 } } },
+    { joint: { id: 'lid_hinge', group: 'lid', axis: 'X', at: [0, 0, 0] } },
+    { feature: { id: 'coil', type: 'spring', group: 'spring', d: 6, wire: 'wire', h: 'gap', turns: 5 } },
+    { joint: { id: 'spring_slide', type: 'slide', group: 'spring', axis: 'Z', max: 5 } },
+  ]) assert.equal(applyLine(part, line).changed, true);
+  const piece = { steps: ['coil'], shared: ['gap'], group: 'spring' };
+  const names = {};
+  const send = (line) => {
+    const out = lineForPiece(line, piece, part, names);
+    if (out.line) assert.notEqual(applyLine(part, out.line).kind, 'error');
+    else assert.ok(out.reason);
+    return out;
+  };
+  const step = (id) => part.features.find((f) => f.id === id);
+  return { part, piece, names, send, step };
+}
+
+test('an answer about one piece changes its own steps, sizes and joint', () => {
+  const { part, send, step } = twoPieces();
+  send({ param: 'wire', value: 1.5 });
+  assert.equal(part.params.wire.value, 1.5);
+  send({ param: 'coil_d', value: 7 });
+  send({ feature: { ...step('coil'), d: 'coil_d' } });
+  assert.equal(step('coil').d, 'coil_d');
+  send({ feature: { id: 'pin', type: 'cylinder', group: 'spring', d: 2, h: 'gap' }, before: 'coil' });
+  assert.deepEqual(part.features.map((f) => f.id), ['base', 'lid', 'pin', 'coil']);
+  send({ feature: { id: 'pin', type: 'cylinder', group: 'spring', d: 3, h: 'gap' } });
+  assert.equal(step('pin').d, 3);
+  send({ joint: { id: 'spring_slide', type: 'slide', group: 'spring', axis: 'Z', max: 8 } });
+  assert.equal(part.joints[1].max, 8);
+  send({ remove: 'coil' });
+  send({ remove: 'wire' });
+  send({ remove: 'spring_slide' });
+  assert.deepEqual(part.features.map((f) => f.id), ['base', 'lid', 'pin']);
+  assert.equal(part.params.wire, undefined);
+  assert.deepEqual(part.joints.map((j) => j.id), ['lid_hinge']);
+});
+
+test('an answer about one piece cannot touch another piece or a shared size', () => {
+  const { part, send, step } = twoPieces();
+  const was = clone(part);
+  for (const line of [
+    { feature: { ...step('lid'), depth: 9 } },
+    { feature: { ...step('base'), depth: 9 } },
+    { feature: { ...step('coil'), group: 'lid' } },
+    { feature: { id: 'extra', type: 'sphere', d: 4 } },
+    { joint: { id: 'lid_hinge', group: 'lid', axis: 'X', at: [0, 0, 5] } },
+    { joint: { id: 'lid_hinge', group: 'spring', axis: 'X', at: [0, 0, 5] } },
+    { param: 'gap', value: 12, source: 'said' },
+    { param: 'base_w', label: 'Spring' },
+    { remove: 'base' }, { remove: 'lid_hinge' }, { remove: 'gap' }, { remove: 'base_w' },
+    { rename: 'Spring' }, null, [],
+  ]) assert.equal(send(line).line, null, JSON.stringify(line));
+  assert.deepEqual(part, was);
+  assert.equal(part.params.gap.value, 10);
+});
+
+test('a size that another piece uses too is kept, also when it is not listed as shared', () => {
+  const { part, piece, send, step } = twoPieces();
+  piece.shared = [];
+  assert.equal(send({ param: 'gap', value: 12 }).line, null);
+  send({ param: 'wire', value: 2 });
+  step('lid').depth = 'wire'; // the lid starts to use it while the answer comes in
+  assert.equal(send({ param: 'wire', value: 3 }).line, null);
+  assert.equal(part.params.wire.value, 2);
+});
+
+test('a new step whose id is taken gets a free one, and later lines follow', () => {
+  const { part, send, step } = twoPieces();
+  const was = clone(part.features.slice(0, 2));
+  const seat = { id: 'base', type: 'cylinder', group: 'spring', d: 8, h: 1 };
+  assert.equal(send({ feature: seat }).line.feature.id, 'base_2');
+  send({ feature: { ...seat, h: 2 } });
+  assert.equal(step('base_2').h, 2);
+  assert.equal(send({ feature: { ...seat, id: 'base_2' } }).line.feature.id, 'base_2_2', 'its own base_2 is another step');
+  send({ feature: { id: 'pin', type: 'sphere', group: 'spring', d: 1 }, before: 'base' });
+  assert.deepEqual(part.features.map((f) => f.id), ['base', 'lid', 'coil', 'pin', 'base_2', 'base_2_2']);
+  send({ remove: 'base' });
+  assert.equal(step('base_2'), undefined);
+  assert.equal(send({ remove: 'base' }).line, null);
+  assert.deepEqual(part.features.slice(0, 2), was);
+});
+
+test('a piece in the fixed body does not replace the other steps there', () => {
+  const { part, send, piece, step } = twoPieces();
+  Object.assign(piece, { steps: [], group: undefined });
+  assert.equal(send({ feature: clone(step('base')) }).line, null, 'the same step again adds nothing');
+  send({ feature: { ...step('base'), depth: 3 } });
+  assert.equal(step('base').depth, 'gap');
+  assert.equal(step('base_2').depth, 3);
+  assert.equal(part.features.length, 4);
+});
+
+test('a new size whose name is taken gets a free one, also inside expressions', () => {
+  const { part, send, step } = twoPieces();
+  assert.equal(send({ param: 'base_w', value: 8 }).line.param, 'base_w_2');
+  send({ feature: { id: 'seat', type: 'extrude', group: 'spring', at: ['-base_w/2', 0, 'gap'], depth: 'max(base_w - 2*wire, 1)', shape: { kind: 'rect', w: 'base_w', h: 'base_w' } } });
+  assert.deepEqual(step('seat').at, ['-base_w_2/2', 0, 'gap']);
+  assert.equal(step('seat').depth, 'max(base_w_2 - 2*wire, 1)');
+  assert.equal(step('seat').shape.w, 'base_w_2');
+  send({ param: 'base_w', value: 9 });
+  assert.equal(part.params.base_w_2.value, 9);
+  assert.equal(part.params.base_w.value, 60);
+  assert.deepEqual(send({ ask: 'Measure it.', params: ['base_w', 'gap'] }).line.params, ['base_w_2', 'gap']);
+  send({ joint: { id: 'spring_slide', group: 'spring', axis: 'X', at: ['base_w', 0, 0] } });
+  assert.deepEqual(part.joints[1].at, ['base_w_2', 0, 0]);
+  send({ remove: 'seat' });
+  send({ remove: 'spring_slide' });
+  send({ remove: 'base_w' });
+  assert.deepEqual(Object.keys(part.params), ['gap', 'base_w', 'wire']);
+});
+
+test('a renamed size leaves words that are no sizes alone', () => {
+  const { part, send, step } = twoPieces();
+  applyLine(part, { param: 'cut', value: 4 });
+  send({ param: 'cut', value: 5 });
+  send({ feature: { id: 'slit', type: 'extrude', op: 'cut', group: 'spring', depth: 'cut + 1', shape: { kind: 'circle', d: 3 } } });
+  assert.equal(step('slit').op, 'cut');
+  assert.equal(step('slit').depth, 'cut_2 + 1');
+});
+
+test('lines that change no shape pass for one piece, and broken ones reach applyLine as they are', () => {
+  const { part, piece } = twoPieces();
+  for (const line of [{ say: 'Spring' }, { note: 'Steel' }, { seen: [] }, { empty: [1] }, { ask: 'Turn it.' }, { stop: 'No.' }, { param: 'cos', value: 1 }, { feature: { id: 'x', type: 'blob' } }]) {
+    assert.deepEqual(lineForPiece(line, piece, part, {}), { line });
+  }
 });

@@ -32,6 +32,7 @@ const HIDDEN = 'it adds nothing: it lies wholly inside the body, so remove it or
 const NO_BLEND = 'there was nothing to blend into: it does not meet the body of its group';
 const LOOKS = 12; // on so many edges of a step a point is looked at, before the step is cut with the body
 const EARLY = 0.01; // a hole's tool starts this far before its point, to cut the face cleanly
+const PAST = 6; // so many sections a closed sweep runs on past its start, to be smooth there
 const SECTION_TURN = Math.PI / 9; // a sweep turns at most about this far between two sections
 const SMOOTH = Math.cos(Math.PI / 60); // faces that look the same way within 3 degrees meet without a crease
 const isGiven = (v) => (v ?? null) !== null;
@@ -928,7 +929,8 @@ export function createKernel(r) {
 
   // A row of spots along a curve: { at, way, u, t, turned }. "u" is the first sketch direction, carried along
   // without twisting, "t" the place along the length from 0 to 1, and "turned" the bends so far in radians.
-  function spotsAlong(curve, first, spans) {
+  // Round a closed curve it can come back turned: that much is shared out over the length.
+  function spotsAlong(curve, first, spans, closed) {
     const count = Math.min(600, Math.max(200, spans * 40));
     const letter = ['Z', 'Y', 'X'].reduce((a, b) => (Math.abs(dot(first, AXES[b])) > Math.abs(dot(first, AXES[a])) + 1e-6 ? b : a));
     const axis = AXES[letter].map((v) => (dot(first, AXES[letter]) < 0 ? -v : v));
@@ -947,12 +949,18 @@ export function createKernel(r) {
     }
     const length = spots.at(-1).t;
     for (const s of spots) s.t /= length;
+    if (closed) {
+      const [start, end] = [spots[0], spots.at(-1)];
+      const twist = Math.atan2(dot(cross(end.u, start.u), end.way), dot(end.u, start.u));
+      for (const s of spots) s.u = add(s.u.map((v) => v * Math.cos(twist * s.t)), cross(s.way, s.u), Math.sin(twist * s.t));
+      Object.assign(end, { at: start.at, way: start.way, u: start.u });
+    }
     return { spots, sign: Math.sign(dot(axis, SKETCH[letter].n)) };
   }
 
   // Which spots get a section: those nearest to the given places, both ends, and
   // enough in between that the path never turns far from one to the next.
-  function sectionSpots(spots, places) {
+  function sectionSpots(spots, places, closed) {
     const nearest = (value, of) => spots.reduce((best, s, i) => (Math.abs(of(s) - value) < Math.abs(of(spots[best]) - value) ? i : best), 0);
     const given = [...new Set([0, ...places.map((t) => nearest(t, (s) => s.t)), spots.length - 1])].sort((a, b) => a - b);
     const all = new Set(given);
@@ -963,12 +971,17 @@ export function createKernel(r) {
     });
     const chosen = [...all].sort((a, b) => a - b);
     // Beside a much shorter step the smooth surface swings out along a long one, so a long one is halved.
-    const long = (i) => (chosen[i + 1] === undefined || i < 0 ? Infinity : spots[chosen[i + 1]].t - spots[chosen[i]].t);
+    const long = (i) => {
+      const steps = chosen.length - 1;
+      if (!closed && (i < 0 || i >= steps)) return Infinity;
+      const k = (i + steps) % steps;
+      return spots[chosen[k + 1]].t - spots[chosen[k]].t;
+    };
     for (let i = 0; spots.at(-1).turned > SECTION_TURN && i < chosen.length - 1;) {
       const beside = Math.min(long(i - 1), long(i + 1));
       if (chosen[i + 1] - chosen[i] > 3 && long(i) > 2.5 * beside) {
         chosen.splice(i + 1, 0, nearest((spots[chosen[i]].t + spots[chosen[i + 1]].t) / 2, (s) => s.t));
-        i = Math.max(i - 1, 0);
+        i = closed ? 0 : Math.max(i - 1, 0);
       } else i++;
     }
     return chosen;
@@ -976,6 +989,16 @@ export function createKernel(r) {
 
   // The points of a sweep's path, without repeats.
   const sweepPath = (f, num) => (f.path ?? []).map((p) => p.map(num)).filter((p, i, all) => !i || dist(p, all[i - 1]) > 1e-6);
+
+  // Whether that path comes back to its start and goes round something on its way.
+  const comesBack = (pts) => pts.length > 3 && dist(pts[0], pts.at(-1)) < 1e-6;
+  const sweepCurve = (pts) => smoothCurve(pts, undefined, comesBack(pts));
+
+  // Whether two shapes come to the same kind and sizes.
+  function sameShape(a, b, num) {
+    const [x, y] = [0, 1].map((k) => JSON.stringify(shapeBetween(a, b, k, num), (_, v) => (typeof v === 'number' ? +v.toFixed(6) : v)));
+    return x === y;
+  }
 
   // Where a sweep has its sections, square to one smooth curve: each place with its outline `d`, drawn at `at` along `u` and `v`.
   function sweepLayout(f, num) {
@@ -985,28 +1008,31 @@ export function createKernel(r) {
     if (!given.length) throw new Error('a sweep needs at least 1 section');
     const secs = given.map((s) => ({ shape: s.shape, t: given.length === 1 ? 0 : num(s.t) })).sort((a, b) => a.t - b.t);
     if (secs.some(({ t }, i) => !(t >= 0 && t <= 1) || (i && t - secs[i - 1].t < 1e-6))) throw new Error('each section of a sweep needs its own "t" from 0 to 1');
+    const closed = comesBack(pts);
+    if (closed && !sameShape(secs[0].shape, secs.at(-1).shape, num)) throw new Error('the path of the sweep closes, so its first and last sections must be the same');
     const shapeAt = (t) => {
       const i = secs.findIndex((s) => s.t >= t - 1e-9);
       if (i <= 0) return (secs[i] ?? secs.at(-1)).shape;
       const [a, b] = [secs[i - 1], secs[i]];
       return shapeBetween(a.shape, b.shape, (t - a.t) / (b.t - a.t), num);
     };
-    const curve = smoothCurve(pts);
-    const { spots, sign } = spotsAlong(curve, unit(add(pts[1], pts[0], -1)), pts.length - 1);
-    const chosen = sectionSpots(spots, secs.map((s) => s.t));
+    const curve = sweepCurve(pts);
+    const { spots, sign } = spotsAlong(curve, unit(add(pts[1], pts[0], -1)), pts.length - 1, closed);
+    const chosen = sectionSpots(spots, secs.map((s) => s.t), closed);
     const places = chosen.map((i) => {
       const { at, way, u, t } = spots[i];
       const given = secs.find((s) => Math.abs(s.t - t) < 0.5 / spots.length);
       const n = way.map((v) => v * sign);
       return { at, way, u, n, v: cross(n, u), d: drawShape(given?.shape ?? shapeAt(t), num) };
     });
-    return { curve, spots, sign, chosen, places };
+    return { curve, closed, spots, sign, chosen, places };
   }
 
   // A solid along one smooth curve, with sections that change on the way: those of the layout, or `drawings` in their place.
-  function sweepSolid({ curve, spots, sign, chosen, places }, drawings = places.map(({ d }) => d)) {
-    const sections = places.map(({ at, u, n, v }, i) => {
-      const sketch = drawings[i].sketchOnPlane(new r.Plane(at, u, n));
+  function sweepSolid({ curve, closed, spots, sign, chosen, places }, drawings = places.map(({ d }) => d)) {
+    const draw = (i) => drawings[i].sketchOnPlane(new r.Plane(places[i].at, places[i].u, places[i].n));
+    const sections = places.map(({ at, u, v }, i) => {
+      const sketch = draw(i);
       if (!sketch.wire) throw new Error('each section of a sweep must be one outline without holes');
       const outline = sketch.wire.edges.flatMap((e) => Array.from({ length: 24 }, (_, j) => add(e.pointAt(j / 24).toTuple(), at, -1))).map((p) => [dot(p, u), dot(p, v)]);
       const face = sketch.face();
@@ -1017,8 +1043,9 @@ export function createKernel(r) {
     });
     checkBends(spots, chosen, sections, sign);
     const thinnest = Math.min(...sections.map(({ outline }) => Math.min(...[0, 1].map((k) => Math.max(...outline.map((p) => p[k])) - Math.min(...outline.map((p) => p[k])))))) / 2;
-    if (meetsItself(curve, thinnest)) throw new Error('the sweep runs into itself: move the points of its path apart or make its sections smaller');
-    const solid = smoothLoft(sections.map((s) => s.sketch));
+    if (meetsItself(curve, thinnest, closed)) throw new Error('the sweep runs into itself: move the points of its path apart or make its sections smaller');
+    const solid = closed ? smoothRing(draw, places) : smoothLoft(sections.map((s) => s.sketch));
+    if (closed) for (const { sketch } of sections) sketch.delete();
     const full = sweptVolume(spots, chosen, sections);
     if (!sound(solid) || Math.abs(r.measureVolume(solid) - full) > full * 0.25) throw new Error('the sweep is not possible with these sections: make them more alike or move the points of its path apart');
     return solid;
@@ -1026,8 +1053,8 @@ export function createKernel(r) {
 
   // One smooth surface through all sketches. With more than cubic curves, which are the
   // default, it can swing far out between two sections and still count as valid.
-  function smoothLoft(sketches) {
-    const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(true, false, 1e-6);
+  function smoothLoft(sketches, solid = true) {
+    const maker = new (r.getOC().BRepOffsetAPI_ThruSections)(solid, false, 1e-6);
     try {
       maker.SetMaxDegree(3);
       for (const { wire } of sketches) maker.AddWire(wire.wrapped);
@@ -1036,6 +1063,63 @@ export function createKernel(r) {
     } finally {
       maker.delete();
       for (const sketch of sketches) sketch.delete();
+    }
+  }
+
+  // The same through sketches at places that go round, the last one where the first is. `sketch` draws one
+  // anew each time, because OpenCascade fails on a round one that comes twice. It also leaves a kink where
+  // a surface closes, so this one runs on past both ends, and one round is cut out of it.
+  function smoothRing(sketch, places) {
+    const oc = r.getOC();
+    const n = places.length - 1;
+    const order = Array.from({ length: n + 1 + 2 * PAST }, (_, i) => (i - PAST + n) % n);
+    const shell = smoothLoft(order.map(sketch), false);
+    const sides = shell.faces.map((face) => ({ surface: oc.BRep_Tool.Surface(face.wrapped), ...face.UVBounds }));
+    const along = [0];
+    order.slice(1).forEach((to, i) => along.push(along[i] + dist(places[to].at, places[order[i]].at)));
+    const [{ surface, uMin, vMin, vMax }] = sides;
+    const ahead = (v) => {
+      const p = surface.EvalD0(uMin, v);
+      const height = dot(add([p.X(), p.Y(), p.Z()], places[0].at, -1), places[0].way);
+      p.delete();
+      return height;
+    };
+    // Where the surface goes through the first sketch: somewhere between those beside it.
+    const [from, to] = [PAST, PAST + n].map((i) => {
+      let [low, high] = [-1, 1].map((k) => vMin + ((vMax - vMin) * (along[i] + along[i + k])) / 2 / along.at(-1));
+      for (let j = 0; j < 50; j++) {
+        const middle = (low + high) / 2;
+        if (ahead(middle) < 0) low = middle;
+        else high = middle;
+      }
+      return low;
+    });
+    return r.makeSolid(sides.map((side) => {
+      side.surface.Segment(side.uMin, side.uMax, from, to, 1e-9, 1e-9);
+      joinEnds(side.surface);
+      const maker = new oc.BRepBuilderAPI_MakeFace(side.surface, 1e-6);
+      const face = r.cast(maker.Face());
+      maker.delete();
+      return face;
+    }));
+  }
+
+  // Lets a surface that nearly closes in its second direction do so exactly, both ends running on in the mean of their ways.
+  function joinEnds(surface) {
+    const end = surface.NbVPoles();
+    const degree = surface.VDegree();
+    const reach = [surface.VKnot(2) - surface.VKnot(1), surface.VKnot(surface.NbVKnots()) - surface.VKnot(surface.NbVKnots() - 1)].map((h) => h / degree);
+    for (let i = 1; i <= surface.NbUPoles(); i++) {
+      const [seam, next, before, last] = [1, 2, end - 1, end].map((j) => {
+        const p = surface.Pole(i, j);
+        return [p.X(), p.Y(), p.Z()];
+      });
+      const way = between(add(next, seam, -1).map((v) => v / reach[0]), add(last, before, -1).map((v) => v / reach[1]));
+      [[2, add(seam, way, reach[0])], [end - 1, add(seam, way, -reach[1])], [end, seam]].forEach(([j, p]) => {
+        const pole = new (r.getOC().gp_Pnt)(...p);
+        surface.SetPole(i, j, pole);
+        pole.delete();
+      });
     }
   }
 
@@ -1609,7 +1693,7 @@ export function createKernel(r) {
   // A sweep starts square to its path, and one that comes back to that level ends there too.
   function mouth(f, at, num) {
     const path = f.type === 'sweep' ? sweepPath(f, num) : null;
-    const dir = path ? unit(smoothCurve(path).tangentAt(0).toTuple()) : axisOf(f.axis).dir;
+    const dir = path ? unit(sweepCurve(path).tangentAt(0).toTuple()) : axisOf(f.axis).dir;
     const start = path ? add(at, path[0]) : at;
     const half = f.type === 'extrude' && f.both ? num(f.depth) / 2 : 0;
     return (face) => {
@@ -2477,7 +2561,7 @@ export function createKernel(r) {
     })).translate(at);
     // Reaching past the end on both sides, so that no two faces lie in one plane.
     const openEnds = sweepEnds(body, step, at, num).filter(isOpen);
-    const lidsFor = (by) => [0, places.length - 1].flatMap((i) => {
+    const lidsFor = (by) => (layout.closed ? [] : [0, places.length - 1]).flatMap((i) => {
       const { at: o, way, u, n, v, d } = places[i];
       const [x, y] = loops(d)[0].curves[0].firstPoint;
       const p = r.makeVertex(add(at, add(add(o, u, x), v, y)));
@@ -2510,10 +2594,11 @@ export function createKernel(r) {
     return null;
   }
 
-  // The flat faces at the two ends of a sweep.
+  // The flat faces at the two ends of a sweep. A closed one has none.
   function sweepEnds(body, step, at, num) {
     const pts = sweepPath(step, num);
-    const curve = smoothCurve(pts);
+    if (comesBack(pts)) return [];
+    const curve = sweepCurve(pts);
     const ends = [[pts[0], 0], [pts.at(-1), 1]].map(([p, k]) => ({ p: add(at, p), way: unit(curve.tangentAt(k).toTuple()) }));
     return body.faces.filter((face) => face.geomType === 'PLANE' && ends.some(({ p, way }) => (
       Math.abs(dot(unit(face.normalAt().toTuple()), way)) > 0.999 && Math.abs(dot(add(face.center.toTuple(), p, -1), way)) < 0.01

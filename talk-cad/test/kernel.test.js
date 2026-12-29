@@ -2917,6 +2917,82 @@ test('a sweep between two kinds of shape is one solid', () => {
   assert.equal(out.pieces, 1);
 });
 
+const closedPath = (rise = 0) => [[30, 0, 0], [0, 30, rise], [-30, 0, 0], [0, -30, rise], [30, 0, 0]];
+const bar64 = { kind: 'rect', w: 6, h: 4 };
+/** The length of a closed curve, from the volume of a thin sweep along it. */
+const lengthOf = (path) => swept(path, [round(1)]).volume / (PI / 4);
+
+test('a sweep whose path comes back to its start is a closed ring', () => {
+  const out = swept(closedPath(), [bar64]);
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 24 * 2 * PI * 30, 0.02);
+  const { faces } = kernel.body();
+  assert.equal(faces.length, 4, 'no end faces');
+  // It is as far out where it closes as at the other three points.
+  boxNear(out, [[-out.box[1][0], -out.box[1][0], -out.box[1][2]], [out.box[1][0], out.box[1][0], out.box[1][2]]], 0.05);
+});
+
+test('a closed sweep that also rises and falls is one ring without a kink or a step where it closes', () => {
+  for (const path of [closedPath(12), [[30, 0, 0], [0, 25, 15], [-35, 5, 4], [-5, -30, -9], [30, 0, 0]]]) {
+    const out = swept(path, [bar64]);
+    clean(out);
+    assert.equal(out.pieces, 1);
+    near(out.volume, 24 * lengthOf(path), 0.02);
+    swept(path, [bar64]); // measuring the length built another one
+    const body = kernel.body();
+    assert.equal(body.faces.length, 4, 'no end faces');
+    // Each face leaves the seam in the direction in which it comes back to it.
+    for (const face of body.faces) {
+      const { uMin, uMax, vMin, vMax } = face.UVBounds;
+      const [a, b] = [vMin, vMax].map((v) => face.normalAt(face.pointOnSurface(0.5, (v - vMin) / (vMax - vMin))).toTuple());
+      assert.ok(uMax > uMin && a.reduce((sum, x, k) => sum + x * b[k], 0) / Math.hypot(...a) / Math.hypot(...b) > 0.9999, `${a} and ${b}`);
+    }
+  }
+});
+
+test('a closed sweep can have a round grip, be a cut and stand at a place', () => {
+  const grip = { type: 'sweep', path: closedPath(), sections: [{ t: 0, shape: oval(8, 5) }] };
+  const loop = kernel.build(part([{ id: 's', at: [5, 6, 7], ...grip }]));
+  clean(loop);
+  assert.equal(loop.pieces, 1);
+  near(loop.volume, 10 * PI * 2 * PI * 30, 0.02);
+  const groove = kernel.build(part([block(90, 90, 10), { id: 's', op: 'cut', at: [0, 0, 10], ...grip }]));
+  clean(groove);
+  near(90 * 90 * 10 - groove.volume, 5 * PI * 2 * PI * 30, 0.02);
+});
+
+test('a closed sweep may change on its way, when its first and last sections are the same', () => {
+  const out = swept(closedPath(), [bar64, { ...bar64, w: 10 }, { ...bar64, w: '3 * 2' }]);
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, 4 * 8 * 2 * PI * 30, 0.05);
+  const text = /^the path of the sweep closes, so its first and last sections must be the same$/;
+  for (const sections of [
+    [{ t: 0, shape: bar64 }, { t: 1, shape: { ...bar64, w: 10 } }],
+    [{ t: 0, shape: bar64 }, { t: 0.5, shape: round(5) }],
+  ]) {
+    const bad = swept(closedPath(), [], { sections });
+    assert.equal(bad.empty, true);
+    assert.match(bad.problems[0].text, text);
+  }
+});
+
+test('a closed sweep that runs into itself elsewhere is still refused', () => {
+  const eight = [[0, 0, 0], [30, 20, 0], [60, 0, 0], [30, -20, 0], [0, 0, 0], [-30, 20, 0], [-60, 0, 0], [-30, -20, 0], [0, 0, 0]];
+  assert.match(swept(eight, [round(4)]).problems[0].text, /^the sweep runs into itself/);
+  const narrow = [[0, 0, 0], [40, 6, 0], [80, 0, 0], [40, 2, 0], [0, 0, 0]];
+  assert.match(swept(narrow, [round(5)]).problems[0].text, /runs into itself|bends too tightly/);
+});
+
+test('a closed sweep can be hollow all the way round, open along its length', () => {
+  const out = swept(closedPath(), [{ kind: 'rect', w: 8, h: 8 }], { hollow: { t: 1, open: ['+Z'] } });
+  clean(out);
+  assert.equal(out.pieces, 1);
+  near(out.volume, (64 - 6 * 7) * 2 * PI * 30, 0.02);
+  assert.deepEqual(filled([[30, 0, 0], [30, 0, 3.5], [30, 0, -3.5], [0, 30, 0], [-30, 0, 0]]), [0, 0, 1, 0, 0]);
+});
+
 const taper = (w) => ({ kind: 'rect', w, h: 8, r: 3 });
 const hump = [[0, 0, 0], [30, 0, 10], [60, 0, 0]];
 

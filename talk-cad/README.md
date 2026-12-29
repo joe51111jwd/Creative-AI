@@ -39,6 +39,7 @@ Words never wait for the pictures. If you speak while the pictures are being wor
 | `src/model.js` | sizes, steps, expressions, numbers out of speech |
 | `src/kernel.js` | builds the solid from the steps |
 | `src/prompt.js` | everything Claude is told |
+| `src/mechanisms.js` | how common mechanisms are usually built, looked up by name |
 | `src/recorder.js`, `record-panel.js`, `trace.js`, `review.js` | recording a session and watching it back |
 | `src/camera.js`, `voice.js`, `measure.js`, `viewer.js`, `panel.js` | the parts of the screen |
 

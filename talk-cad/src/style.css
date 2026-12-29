@@ -121,6 +121,7 @@ main:has(#stage[data-mode=measure]) { grid-template-rows: 1fr auto auto 0 }
 #joints label { max-width: 40%; overflow-wrap: anywhere; line-height: 1.2 }
 #joints input { flex: 1; height: 44px; margin: 0; accent-color: #fff; cursor: pointer }
 #joints output { flex: 0 0 44px; text-align: right }
+#joints .slide output { flex-basis: 80px; white-space: nowrap }
 #angles { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 10px }
 #angles button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #0b1a4580; color: #fff } #angles button:hover { background: #0b1a45c0 }
 #angles #compare { margin-left: auto; background: #fff; color: #0b1a45; font-weight: 600 }

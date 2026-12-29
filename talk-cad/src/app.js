@@ -1190,7 +1190,7 @@ function draw() {
   $('units').textContent = bareUnit();
   $('units').setAttribute('aria-label', `Sizes in ${bareUnit() === 'in' ? 'inches' : 'millimetres'}. Press to change.`);
   viewer.setUnits(bareUnit());
-  panel.draw({ part: s.part, problems: report?.problems, asked: s.ask.params });
+  panel.draw({ part: s.part, units: bareUnit(), problems: report?.problems, asked: s.ask.params });
   const open = guesses(s.part);
   $('save-note').hidden = !open.length;
   if (open.length) $('save-note').textContent = `Still guesses: ${open.map((p) => p.label.toLowerCase()).join(', ')}.`;

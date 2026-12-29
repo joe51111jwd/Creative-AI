@@ -14,11 +14,12 @@ const wordsSent = () => bench.asked.filter((a) => /NEW words/.test(a.prompt)).le
 const looks = () => bench.asked.filter((a) => /No new words: they/.test(a.prompt)).length;
 const undo = () => bench.page.click('#undo');
 
-async function drag(...stops) {
-  const { x, y, width, height } = await slider().boundingBox();
+const drag = (...stops) => dragOn(slider(), ...stops);
+async function dragOn(input, ...stops) {
+  const { x, y, width, height } = await input.boundingBox();
   // The middle of the handle runs from 8 px inside one end to 8 px inside the other.
   const at = (k) => [x + 8 + k * (width - 16), y + height / 2];
-  await bench.page.mouse.move(...at((await slider().inputValue()) / 90));
+  await bench.page.mouse.move(...at((await input.inputValue()) / (await input.getAttribute('max'))));
   await bench.page.mouse.down();
   for (const k of stops) await bench.page.mouse.move(...at(k));
 }
@@ -308,6 +309,46 @@ test('what is done by hand while the pictures are studied on the side is kept as
   await until(() => document.querySelector('#steps li[data-step="foot"]'));
   assert.equal(await slider().inputValue(), '45');
   assert.deepEqual(await stepNames(), ['base', 'top', 'foot']);
+});
+
+test('a slide reads as a length in the unit of the page, and opens, closes and undoes like a hinge', async () => {
+  await idle();
+  await bench.page.click('#new');
+  await sent('A base with a lid and a pusher.', [
+    block('base', 40, 20, 5), arm, { joint: { ...lid, now: 45 } },
+    block('knob', 4, 4, 4, { group: 'knob', at: [15, 0, 5] }),
+    { joint: { id: 'pusher', type: 'slide', group: 'knob', axis: '+X', min: 0, max: 30, now: 12 } },
+  ]);
+  const reads = (...want) => until((w) => [...document.querySelectorAll('#joints output')].map((o) => o.textContent).join() === w, want.join());
+  const pusher = bench.page.getByLabel('pusher', { exact: true });
+  const aloud = (input) => input.getAttribute('aria-valuetext');
+  await reads('45°', '12 mm');
+  await idle();
+  assert.equal(await aloud(slider()), '45 degrees');
+  assert.equal(await aloud(pusher), '12 mm');
+  await bench.page.click('#units');
+  await reads('45°', '0.472 in');
+  assert.equal(await aloud(pusher), '0.472 in');
+  await bench.page.click('#units');
+  await reads('45°', '12 mm');
+
+  await pusher.focus();
+  await bench.page.keyboard.press('ArrowRight');
+  await reads('45°', '12.3 mm');
+  await undo();
+  await reads('45°', '12 mm');
+  await dragOn(pusher, 0.6, 0.8, 1);
+  await reads('45°', '30 mm');
+  await bench.page.mouse.up();
+  await undo();
+  await reads('45°', '12 mm');
+
+  const from = wordsSent();
+  await speak('Open it.');
+  await reads('90°', '30 mm');
+  await speak('Close it.');
+  await reads('0°', '0 mm');
+  assert.equal(wordsSent(), from, 'none of it went to Claude');
 });
 
 test('a slide moves its group along the axis, and a hinge still turns', async () => {

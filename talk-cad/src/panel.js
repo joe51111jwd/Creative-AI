@@ -1,5 +1,5 @@
 // The lists beside the model: sizes, steps and what Claude noticed.
-import { MM, formatSize, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
+import { MM, formatSize, inUnit, paramsUsed, toBase, typedSize, workingJoints } from './model.js';
 
 const FROM = { guess: 'guess', ruler: 'from ruler', tap: 'measured', said: 'you said', typed: 'typed' };
 const $ = (id) => document.getElementById(id);
@@ -84,20 +84,22 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
   }
 
   // Kept in place while the same joints are there, so a drag is never cut short.
-  function drawJoints(joints) {
+  function drawJoints(joints, units) {
     const list = $('joints');
     list.hidden = !joints.length;
     if (joints.map((j) => j.id).join() !== [...list.children].map((row) => row.dataset.joint).join()) list.replaceChildren(...joints.map(jointRow));
     joints.forEach((j, i) => {
       const [, input, out] = list.children[i].children;
-      Object.assign(input, { min: j.min, max: j.max, value: j.now });
-      out.textContent = `${Math.round(j.now)}°`;
-      input.setAttribute('aria-valuetext', `${Math.round(j.now)} degrees`);
+      const slides = j.type === 'slide';
+      list.children[i].className = slides ? 'slide' : '';
+      Object.assign(input, { min: j.min, max: j.max, step: slides ? (j.max - j.min) / 100 : 1, value: j.now });
+      out.textContent = slides ? inUnit(j.now, units) : `${Math.round(j.now)}°`;
+      input.setAttribute('aria-valuetext', slides ? out.textContent : `${Math.round(j.now)} degrees`);
     });
   }
 
   function jointRow({ id }) {
-    const input = el('input', { id: `joint-${id}`, type: 'range', step: 1 });
+    const input = el('input', { id: `joint-${id}`, type: 'range' });
     // One drag, or one key held down, is one change.
     let begun = false;
     input.onpointerdown = input.onfocus = () => {
@@ -115,8 +117,9 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     return row;
   }
 
-  function draw({ part, problems = [], asked = [] }) {
-    drawJoints(workingJoints(part));
+  // `units` is the unit the page is using, also while the person has not picked one.
+  function draw({ part, units, problems = [], asked = [] }) {
+    drawJoints(workingJoints(part), units);
     const bad = part.features.filter((f) => problems.some((p) => p.id === f.id)).length;
     $('steps-count').textContent = bad ? `, ${bad} with a problem` : '';
     drawSteps(part.features, problems);
@@ -124,7 +127,7 @@ export function createPanel({ unit, onSize, onConflict, onFocus, onHide, onRemov
     const list = $('sizes');
     // Leave the list alone while someone is typing in it.
     if (list.contains(document.activeElement)) {
-      stale = { part, problems, asked };
+      stale = { part, units, problems, asked };
       return;
     }
     stale = null;

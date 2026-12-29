@@ -1064,7 +1064,7 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
 
 // The direction `v` turned by `deg` about the unit vector `axis`.
-function spin(v, axis, deg) {
+export function spin(v, axis, deg) {
   const [sin, cos] = [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)];
   const side = cross(axis, v);
   return v.map((x, k) => x * cos + side[k] * sin + axis[k] * dot(axis, v) * (1 - cos));

@@ -5,13 +5,13 @@ import { chainOf, mechanismOf } from './linkage.js';
 import { evaluate, formatSize, scopeOf, standsAt } from './model.js';
 
 export const OFF = 0.1; // modules that the axes may be nearer or further than where the teeth fit
-const RATIO_OFF = 0.01; // of the right ratio
+export const RATIO_OFF = 0.01; // of the right ratio
 export const MODULE_OFF = 0.001; // of the larger module
 export const PARALLEL = 0.9999; // the cosine between two axes
 export const THIN = 0.01; // mm of shared height that is no more than touching
 
 export const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0);
-const minus = (a, b) => a.map((v, k) => v - b[k]);
+export const minus = (a, b) => a.map((v, k) => v - b[k]);
 export const mm = (v) => formatSize(v, 'mm');
 export const short = (v) => +v.toPrecision(4);
 
@@ -22,27 +22,32 @@ export function fromAxis(p, { at, dir }) {
   return Math.hypot(...way.map((v, k) => v - along * dir[k]));
 }
 
-// Every outline of a gear in a step, also one that is a hole in another outline.
-const outlinesIn = (v) => (v && typeof v === 'object' ? [...(v.kind === 'gear' ? [v] : []), ...Object.values(v).flatMap(outlinesIn)] : []);
-const isGear = (f) => f.type === 'gear' || outlinesIn(f).length > 0;
+// Every outline of a kind, "gear" or "rack", in a step, also one that is a hole in another outline.
+export const outlinesIn = (v, kind) => (v && typeof v === 'object' ? [...(v.kind === kind ? [v] : []), ...Object.values(v).flatMap((x) => outlinesIn(x, kind))] : []);
+export const isToothed = (f, kind) => f.type === kind || outlinesIn(f, kind).length > 0;
+
+// The one step of a group that makes a gear or a rack, or null when none, several or a copy do.
+export function onlyStep(part, group, kind) {
+  const steps = part.features.filter((f) => !f.off);
+  const own = steps.filter((f) => f.group === group);
+  const copied = own.some((f) => f.type === 'copy' && steps.some((s) => isToothed(s, kind) && s.group === f.of));
+  const [step, ...more] = own.filter((f) => isToothed(f, kind));
+  return !step || more.length || copied || (step.op ?? 'add') !== 'add' ? null : step;
+}
 
 // The sizes of a flat outer gear as { teeth, module, h }: a step of its own kind, or an outline that is extruded whole. Null for any other.
 function sizesOf(f) {
   if (f.type === 'gear') return f.inside || isCone(f) ? null : f;
   const { shape } = f;
-  if (f.type !== 'extrude' || shape?.kind !== 'gear' || outlinesIn(f).length > 1 || shape.band || f.within || f.wrap) return null;
+  if (f.type !== 'extrude' || shape?.kind !== 'gear' || outlinesIn(f, 'gear').length > 1 || shape.inner || shape.band || f.within || f.wrap) return null;
   return { teeth: shape.teeth, module: shape.module, h: f.depth };
 }
 
 // The one gear that a joint turns about its middle, with its sizes worked out, or null when it turns none, several or a ring.
 // `drawn` is whether it is an outline: that one has to stand right on the axis to be judged.
-function gearOn(joint, part, scope) {
-  const steps = part.features.filter((f) => !f.off);
-  const own = steps.filter((f) => f.group === joint.group);
-  const copied = own.some((f) => f.type === 'copy' && steps.some((s) => isGear(s) && s.group === f.of));
-  const [gear, ...more] = own.filter(isGear);
-  if (!gear || more.length || copied || (gear.op ?? 'add') !== 'add') return null;
-  const sizes = sizesOf(gear);
+export function gearOn(joint, part, scope) {
+  const gear = onlyStep(part, joint.group, 'gear');
+  const sizes = gear && sizesOf(gear);
   if (!sizes) return null;
   const places = standsAt(gear, scope);
   if (places?.length !== 1) return null;
@@ -81,10 +86,8 @@ function faultsOf(tie, part, scope) {
     found.push(`${both} have modules ${short(a.module)} and ${short(b.module)} but only mesh with the same one, which is ${short(fits)} for axes ${mm(apart)} apart`);
   } else if (Math.abs(apart - right) > OFF * module) found.push(`${both} are ${mm(apart)} apart but mesh at ${mm(right)}`);
 
-  // A joint counts from what carries it, so between two that are carried differently the teeth alone don't give the ratio.
-  const [carryA, carryB] = pair.map((j) => chainOf(part.joints, j.group).slice(1).map((c) => c.id).join());
   const turns = (-Math.sign(facing) * a.teeth) / b.teeth;
-  if (carryA === carryB && Math.abs(ratio - turns) > RATIO_OFF * Math.abs(turns)) {
+  if (carriedAlike(part, pair) && Math.abs(ratio - turns) > RATIO_OFF * Math.abs(turns)) {
     found.push(`${both} are tied by "${tie.id}" with a ratio of ${short(ratio)} but ${a.teeth} and ${b.teeth} teeth turn at ${short(turns)}`);
   }
 
@@ -93,6 +96,12 @@ function faultsOf(tie, part, scope) {
     found.push(`${both} lie at different heights along their axes, so their teeth miss each other: move "${b.name}" by [${way.join(', ')}] to bring them level`);
   }
   return found.map((text) => ({ id: tie.joints[0], level: 'warning', text }));
+}
+
+// Whether the same joints carry two joints. Each counts from what carries it, so otherwise the teeth alone don't give the ratio.
+export function carriedAlike(part, joints) {
+  const [a, b] = joints.map((j) => chainOf(part.joints, j.group).slice(1).map((c) => c.id).join());
+  return a === b;
 }
 
 // What to say in the build report about tied gears whose sizes or places do not fit each other. A joint that

@@ -935,24 +935,27 @@ export function createKernel(r) {
   // Whether a step's own solid is cut down to a second outline too.
   const trimmedWithin = (f) => Boolean(f.within) && f.type === 'extrude' && (f.op ?? 'add') === 'add';
 
-  // What of a step's solid also lies inside its second outline, which runs right through it
-  // and can be moved inwards first.
-  function keepWithin(solid, { axis, at, shape }, num, by = 0) {
+  function drawWithin({ shape }, num) {
+    try {
+      return drawShape(shape, num);
+    } catch (err) {
+      throw new Error(`its "within" outline cannot be drawn: ${reason(err)}`);
+    }
+  }
+
+  // What of a solid also lies inside a second outline, which runs right through it.
+  function cutTo(solid, outline, { axis, at }, num) {
     const ax = axisOf(axis);
     const { u, n, sign } = SKETCH[ax.letter];
     const k = 'XYZ'.indexOf(ax.letter);
     const [low, high] = solid.boundingBox.bounds;
     const from = points(at, num)[0].map((v, i) => (i === k ? low[k] - 1 : v));
-    let outline;
-    try {
-      outline = drawShape(shape, num);
-    } catch (err) {
-      throw new Error(`its "within" outline cannot be drawn: ${reason(err)}`);
-    }
-    if (by) outline = inwards(outline, by);
-    if (!outline) throw tooThick(by);
     const second = outline.sketchOnPlane(new r.Plane(from, u, n)).extrude((high[k] - low[k] + 2) * sign);
-    const shared = solid.intersect(second);
+    return solid.intersect(second);
+  }
+
+  function keepWithin(solid, within, num) {
+    const shared = cutTo(solid, drawWithin(within, num), within, num);
     if (volumeOf(shared) < 1e-6) throw new Error('it leaves nothing: its "within" outline does not overlap its own outline');
     return shared;
   }
@@ -2101,7 +2104,7 @@ export function createKernel(r) {
     try {
       return carveShell(body, f, t, num);
     } catch (err) {
-      const made = step.type === 'extrude' && opensCurved(body, f.open) && carveOutline(body, step, at, t, num);
+      const made = step.type === 'extrude' && needsOutline(body, step, f.open) && carveOutline(body, step, at, t, num);
       if (!made) throw err;
       return made;
     }
@@ -2112,32 +2115,39 @@ export function createKernel(r) {
     return body.faces.some((face) => face.geomType !== 'PLANE' && isOpen(face));
   }
 
-  // OpenCascade's shell often fails to open a side that is a smooth curve. This
-  // extrudes the space inside instead: the outline, run straight out through its
-  // open sides, and then moved inwards.
-  function carveOutline(body, step, at, t, num) {
-    const ax = axisOf(step.axis);
-    const { u, n } = SKETCH[ax.letter];
-    const v = cross(n, u);
-    const depth = num(step.depth);
-    const o = step.both ? add(at, ax.dir, -depth / 2) : at;
-    const d = drawShape(step.shape, num);
+  // Whether OpenCascade's shell often fails on an extrude: to open a side that is a smooth
+  // curve, or where the faces of two outlines meet at a slant, in a point or in one plane.
+  const needsOutline = (body, step, sides) => trimmedWithin(step) || opensCurved(body, sides);
+
+  // An outline run straight out through the open sides it reaches, and then moved inwards.
+  // `o` is where it is drawn and `ends` how far the body goes from there along its axis.
+  // Adds each side it opens to `opened`. Null when no space is left.
+  function spaceOutline(d, { body, ax, o, ends, sides, t, opened }) {
     const [outer, ...holes] = loops(d);
     if (!outer) return null;
+    const { u, n } = SKETCH[ax.letter];
+    const v = cross(n, u);
+    const dir = 'XYZ'.split('').map((letter) => (letter === ax.letter ? 1 : 0));
     let { curves } = outer;
-    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
     for (const side of sides.filter(({ letter }) => letter !== ax.letter)) {
       const isOpen = opening(body, `${side.sign < 0 ? '-' : '+'}${side.letter}`);
       const faces = body.faces.filter(isOpen);
-      const onOpen = curves.map((curve) => {
-        const [x, y] = curve.value((curve.firstParameter + curve.lastParameter) / 2);
-        const p = r.makeVertex(add(add(add(o, u, x), v, y), ax.dir, depth / 2));
-        return faces.some((face) => r.measureDistanceBetween(p, face) < TOL);
-      });
-      const first = onOpen.findIndex((open, i) => open && !onOpen.at(i - 1));
-      if (first < 0) return null;
       const way = [dot(u, side.dir), dot(v, side.dir)];
       const along = (p) => p[0] * way[0] + p[1] * way[1];
+      // The other outline may end the body before this one does, so past a square face counts as open.
+      const square = faces.find((face) => face.geomType === 'PLANE' && Math.abs(dot(unit(face.normalAt().toTuple()), side.dir)) > 0.999);
+      const level = square ? dot(add(square.center.toTuple(), o, -1), side.dir) : Infinity;
+      const onOpen = curves.map((curve) => {
+        const [first, middle, last] = [0, 0.5, 1].map((k) => curve.value(curve.firstParameter + (curve.lastParameter - curve.firstParameter) * k));
+        if ([first, middle, last].every((p) => along(p) > level - TOL)) return true;
+        return !square && [0.5, 0.25, 0.75, 0.1, 0.9].some((k) => {
+          const p = r.makeVertex(add(add(add(o, u, middle[0]), v, middle[1]), dir, ends[0] + (ends[1] - ends[0]) * k));
+          return faces.some((face) => r.measureDistanceBetween(p, face) < TOL);
+        });
+      });
+      const first = onOpen.findIndex((open, i) => open && !onOpen.at(i - 1));
+      if (first < 0) continue;
+      opened.add(side);
       const end = Math.max(...d.boundingBox.bounds.map(along)) + 2 * t;
       const out = (p) => way.map((w, k) => p[k] + w * (end - along(p)));
       let from = null;
@@ -2153,14 +2163,33 @@ export function createKernel(r) {
       });
     }
     const around = new r.Blueprint(curves);
-    const inner = inwards(new r.Drawing(holes.length ? new r.CompoundBlueprint([around, ...holes]) : around), t);
+    return inwards(new r.Drawing(holes.length ? new r.CompoundBlueprint([around, ...holes]) : around), t);
+  }
+
+  // Extrudes the space inside, where the shell fails.
+  function carveOutline(body, step, at, t, num) {
+    const ax = axisOf(step.axis);
+    const depth = num(step.depth);
+    const o = step.both ? add(at, ax.dir, -depth / 2) : at;
+    const sides = [step.hollow.open ?? '+Z'].flat().map((side) => axisOf(side));
+    const box = body.boundingBox.bounds;
+    const opened = new Set(sides.filter(({ letter }) => letter === ax.letter));
+    const inside = (d, axis, from) => {
+      const k = 'XYZ'.indexOf(axis.letter);
+      return spaceOutline(d, { body, ax: axis, o: from, ends: box.map((p) => p[k] - from[k]), sides, t, opened });
+    };
+    const inner = inside(drawShape(step.shape, num), ax, o);
+    const { within } = trimmedWithin(step) ? step : {};
+    const second = within && inside(drawWithin(within, num), axisOf(within.axis), points(within.at, num)[0]);
+    if (opened.size < sides.length || (within && !second)) return null;
     // How far the space stays from the end that faces this way along the axis.
     const lid = (sign) => (sides.some(({ letter, sign: s }) => letter === ax.letter && s === sign * ax.sign) ? 0 : t);
     const up = Math.sign(depth);
     const length = Math.abs(depth) - lid(-up) - lid(up);
     if (!inner || !(length > TOL)) return null;
     const full = prism(inner, ax, add(o, ax.dir, up * lid(-up)), up * length);
-    const space = body.intersect(trimmedWithin(step) ? keepWithin(full, step.within, num, t) : full);
+    const space = body.intersect(second ? cutTo(full, second, within, num) : full);
+    if (!(volumeOf(space) > 1e-6)) return null;
     const out = body.cut(space);
     if (!sound(out)) return null;
     const isOpen = opening(body, step.hollow.open);
@@ -2312,9 +2341,9 @@ export function createKernel(r) {
     try {
       return hollowed(body, f, num).out;
     } catch (err) {
-      // The outline of a single extrude helps to open a curved side.
+      // The outlines of a single extrude help where the shell fails.
       const plain = earlier.length === 1 && first.f.type === 'extrude' && !first.f.hollow;
-      const again = plain && num(f.t) > 0 && opensCurved(body, f.open) && madeHollow(first, f, num, warn);
+      const again = plain && num(f.t) > 0 && needsOutline(body, first.f, f.open) && madeHollow(first, f, num, warn);
       if (again) return again;
       const rounded = earlier.some((e) => onlyRounded(e.f, num));
       if (!rounded || !(num(f.t) > 0) || !body.faces.some(opening(body, f.open))) throw err;

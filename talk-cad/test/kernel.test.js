@@ -1404,6 +1404,57 @@ test('an extrude takes its outline from two sides, and its walls follow both', (
   near(met('+X', [-50, 0, 5]), 4, 0.01);
 });
 
+// A body drawn from the side and from above, with both outlines ending at the same place.
+const sameEnds = (more = {}) => ({
+  id: 'body', type: 'extrude', axis: '+Y', both: true, depth: 40,
+  shape: { kind: 'path', start: [-80, 0], to: [[80, 0], [80, 18], { curve: [[40, 27], [0, 30], [-40, 26], [-80, 18]] }] },
+  within: { axis: '+Z', shape: { kind: 'path', start: [-80, -15], to: [{ curve: [[0, -20], [80, -12]] }, [80, 12], { curve: [[0, 20], [-80, 15]] }] } },
+  ...more,
+});
+const boxy = { kind: 'rect', w: 160, h: 30 };
+// How much of a rod right through the body is in its walls.
+const metBy = (f, axis, at) => kernel.build(part([f, { id: 'rod', type: 'cylinder', op: 'intersect', axis, at, d: 0.2, h: 200 }])).volume / (PI * 0.01);
+
+for (const [name, more, floor] of [['a curved side', {}, 0], ['a curved side with round', { round: 1 }, 0], ['a rounded rect', { shape: boxy, round: 3 }, -15]]) {
+  test.slow(`a body whose two outlines end at the same place gets hollow: ${name}`, () => {
+    const solid = kernel.build(part([sameEnds(more)]));
+    const f = sameEnds({ ...more, hollow: { t: 2, open: ['-Z'] } });
+    const out = kernel.build(part([f]));
+    clean(out);
+    assert.equal(out.pieces, 1);
+    boxIs(out, solid.box);
+    assert.ok(out.volume < solid.volume * 0.25, `${out.volume} of ${solid.volume}`);
+    near(metBy(f, '+X', [-100, 0, floor + 8]), 4, 0.01);
+    near(metBy(f, '+Z', [0, 0, floor - 20]), 2, 0.01);
+    near(metBy(f, '+Y', [5, -100, floor + 8]), 4, 0.01);
+  });
+}
+
+test.slow('a body whose two outlines end together or apart opens at that end, on any axis', () => {
+  const rect = (w, h) => ({ kind: 'rect', w, h });
+  // Along X the first outline is 60 long and the second `long`; the open end has no lid left.
+  for (const long of [60, 59, 63]) {
+    const f = { id: 'b', type: 'extrude', axis: '+Y', both: true, depth: 30, shape: rect(60, 20), within: { axis: '+Z', shape: rect(long, 24) } };
+    const length = Math.min(60, long);
+    for (const [open, space] of [['+X', (length - 2) * 20 * 16], ['+Y', (length - 4) * 22 * 16], ['-Z', (length - 4) * 20 * 18]]) {
+      const out = kernel.build(part([{ ...f, hollow: { t: 2, open: [open] } }]));
+      clean(out);
+      near(out.volume, length * 24 * 20 - space);
+    }
+  }
+  const above = { axis: '+Z', shape: { kind: 'path', start: [-20, -80], to: [[20, -80], { curve: [[17, 0], [20, 80]] }, [-20, 80], { curve: [[-17, 0], [-20, -80]] }] } };
+  const alongY = sameEnds({ axis: '+X', within: above, hollow: { t: 2, open: ['+Y'] } });
+  clean(kernel.build(part([alongY])));
+  near(metBy(alongY, '+Y', [0, -100, 8]), 2, 0.01);
+});
+
+test.slow('a wall too thick for a body from two outlines leaves it solid', () => {
+  const out = kernel.build(part([sameEnds({ hollow: { t: 21, open: ['-Z'] } })]));
+  assert.equal(out.problems.length, 1);
+  assert.match(out.problems[0].text, /^it was left solid/);
+  near(out.volume, kernel.build(part([sameEnds()])).volume);
+});
+
 test('changing a size used only in "within" rebuilds the step', () => {
   const steps = [archedArm({ within: fromAbove })];
   const narrow = kernel.build(part(steps, tip(8)));

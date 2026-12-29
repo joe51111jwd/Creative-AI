@@ -104,3 +104,19 @@ Append-only session log. This is the project's memory.
   - entry 005 says the arm came out solid in both replays. It did in one. In the other Claude cut the hollow as a separate step, and the staple tray came out as a loose strip floating above the arm
   - the replay sends only the recorded requests, not the repair request the app sends after a problem, so the app itself may do better
 - Next step: as in entry 005
+
+### Entry 007
+- Date: 2026-12-28 19:33 PST
+- Agent: Claude Code
+- Goal: turn James's second stapler recording into work for the board. T-008
+- What changed:
+  - BOARD.md, CHECKLIST.md: T-016 to T-024, each with what was seen in recording 20261228-191812 and how to tell it is fixed. C-008a and C-008b are done
+- Decisions (and why):
+  - James wants each piece made from its own pictures, several at the same time (T-019). It is his own idea for both quality and speed
+  - fixes must help any object. Nothing is written for staplers
+  - T-016, T-017, T-018 and T-021 come first: he will notice them at once, and T-019 and T-020 build on them
+- Problems:
+  - C-016a comes from reading the code. A page test for it was tried twice and timed out while this Mac was overloaded, so it still has to be shown
+- Evidence: SUMMARY.md, events.ndjson, the models and the request pictures of that recording
+- Brief conflicts or change requests: none. The brief is still a draft and does not mention Talk CAD.
+- Next step: the factory builds these. James tests again when T-016, T-017, T-018 and T-021 are in, with cards #378 and #379 for the hinge slider

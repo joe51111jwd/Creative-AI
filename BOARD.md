@@ -30,6 +30,15 @@ Kanban board. The work queue for every agent.
 - T-013 | P2 | unassigned | CHECKLIST.md#t-013 | Talk CAD: notice when a part inside pokes out through the body around it (no milestone yet, needs the brief)
 - T-014 | P3 | unassigned | CHECKLIST.md#t-014 | Talk CAD: a recording keeps the model after every answer, not only the last one per request number (no milestone yet, needs the brief)
 - T-015 | P3 | unassigned | CHECKLIST.md#t-015 | Talk CAD: `npm test` runs the page tests on a fresh copy (no milestone yet, needs the brief)
+- T-016 | P1 | unassigned | CHECKLIST.md#t-016 | Talk CAD: after Stop, save once, say so, and keep the model moving meanwhile (no milestone yet, needs the brief)
+- T-017 | P1 | unassigned | CHECKLIST.md#t-017 | Talk CAD: draw smooth curves in an outline, not straight lines with rounded corners (no milestone yet, needs the brief)
+- T-018 | P1 | unassigned | CHECKLIST.md#t-018 | Talk CAD: make a hollow body hollow from the start, and put what is inside it inside (no milestone yet, needs the brief)
+- T-019 | P1 | unassigned | CHECKLIST.md#t-019 | Talk CAD: make each piece from its own pictures, several at the same time (no milestone yet, needs the brief)
+- T-020 | P1 | unassigned | CHECKLIST.md#t-020 | Talk CAD: the model must not get worse as the session goes on (no milestone yet, needs the brief)
+- T-021 | P1 | unassigned | CHECKLIST.md#t-021 | Talk CAD: send Claude the picture that goes with the words, and the newest sides first (no milestone yet, needs the brief)
+- T-022 | P2 | unassigned | CHECKLIST.md#t-022 | Talk CAD: do not model what the person says about the app (no milestone yet, needs the brief)
+- T-023 | P2 | unassigned | CHECKLIST.md#t-023 | Talk CAD: light the part with the screen, like a ring light (no milestone yet, needs the brief)
+- T-024 | P2 | unassigned | CHECKLIST.md#t-024 | Talk CAD: pieces that come apart in the hand move apart in the model (no milestone yet, needs the brief)
 - T-005 | P3 | unassigned | CHECKLIST.md#t-005 | Example backlog card, delete when real cards exist (M2)
 
 ## Next

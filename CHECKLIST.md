@@ -131,8 +131,8 @@ Before you say "done", "finished", or "complete", all of these are true:
 - [ ] C-011f James has seen it build on his Mac with a real part. Not done: only he can do this
 
 ### T-008: Fix what the first real recordings show
-- [ ] C-008a James records two or three real parts on his Mac
-- [ ] C-008b Read each `SUMMARY.md`, then list problems with the event ids behind them (see `talk-cad/RECORDINGS.md`)
+- [x] C-008a James records two or three real parts on his Mac
+- [x] C-008b Read each `SUMMARY.md`, then list problems with the event ids behind them (see `talk-cad/RECORDINGS.md`)
 - [ ] C-008c A failing test for each problem, then the fix
 
 ### T-009: Thin walls, post heights and forked parts
@@ -157,3 +157,67 @@ Before you say "done", "finished", or "complete", all of these are true:
 ### T-015: Page tests on a fresh copy
 - [ ] C-015a `playwright` is in `devDependencies` of `talk-cad/package.json`, pinned like the others, and the README says how to get its browser
 - [ ] C-015b `start.command` does not download that browser for someone who only wants to run the app
+
+### T-016 to T-024: what James's second stapler recording showed
+The recording is `~/Creative-AI/talk-cad/recordings/20261228-191812` on his Mac, app version 92bb24a. His own notes are at the top of its `SUMMARY.md`. It shows his face and home: never commit or upload anything from it. Nothing may be written for staplers in particular; every fix has to help any object.
+
+His notes, and where each one goes:
+- "the top hinge sliders just do not work": cards #378, #379 and #383, wanted first, and T-016
+- "it just uses flat lines and curves": T-017
+- "this whole thing should be kind of hollow", the spring "not in the right way", the grooves' depth: T-018, with T-012 and T-013
+- "taking a lot of images, splitting them up into different parts, and then getting those parts made", and faster: T-019
+- "start to degrade in the actual quality of the model": T-020
+- the front and the metal piece are wrong "even though I showed it to it directly": T-021, with cards #360, #361 and #362
+
+### T-016: After Stop, save once, say so, and keep the model moving
+After Stop at 4:43 the model was ready at 4:54, but the recording ended at 5:47. In between `finishRecording` in `talk-cad/src/app.js` waited for model.step and model.stl (75 MB, 1.5 million triangles). The button still read "Finishing the model. Press to stop now" and James pressed it 30 times.
+- [ ] C-016a A failing test: pressing Stop again while the files are being made starts no second save. By the code, every press calls `finishRecording` again, because `recorder.on` stays true until the files are ready, so each one queues another STEP export
+- [ ] C-016b The films stop and project.json is written at once. The STEP and STL files follow
+- [ ] C-016c The button says the files are being saved and cannot be pressed
+- [ ] C-016d The hinge slider still moves the model while files are made. At 5:28 it stood at 24° and the model did not move before the end
+
+### T-017: Smooth curves in an outline
+The top of the arm is one long smooth curve. The model has three straight lines with 20 mm rounded corners, because a path only knows lines, rounded corners and single arcs.
+- [ ] C-017a A path can hold a smooth curve through several points, in the kernel and in the prompt. A shallow arch through five points gives one smooth face with no edges across it
+- [ ] C-017b A curve or arc can carry on from the line before it without a kink
+- [ ] C-017c The prompt says to use it for any edge that bends gradually
+- [ ] C-017d It works together with "round" and "hollow"
+
+### T-018: Hollow from the start, with the inside inside
+The inside was in view from 1:51, but `top_arm` and `magazine` (the metal staple channel, really a thin U of bent sheet) began as solid blocks and were never made hollow. Pockets and ribs were cut into and stuck onto the solid arm later, so the grooves have no depth. `pusher_spring` lies half in the channel's outer face, because there is no room inside it.
+- [ ] C-018a For every body, Claude decides from the pictures whether it is a shell, bent sheet or solid, and sends it that way in the first full pass
+- [ ] C-018b When a later picture shows the inside of a body that is still solid, that body is sent again as a hollow one, instead of pockets being cut into it
+- [ ] C-018c Springs, rods and sliders lie inside the hollow they belong to
+- [ ] C-018d Shown by sending requests 004, 028, 030, 033 and 034 of the recording to Claude again, at least 3 times each, with pictures of the models before and after, plus one other hollow object
+
+### T-019: Each piece from its own pictures, at the same time
+- [ ] C-019a After the first full pass the app knows the pieces (such as base, arm, channel and springs) and which of the kept pictures show each one best
+- [ ] C-019b Each piece gets its own request, with only its own pictures cut close to it, and comes back whole. Several run at the same time, and each piece appears as soon as it is ready
+- [ ] C-019c Redoing one piece leaves the others alone. Where they meet, they share the same named sizes
+- [ ] C-019d Measured on both stapler recordings and two other objects: the time until every piece is made, and pictures beside the real thing. Only goes in if it is better and not slower than today
+
+### T-020: The model must not get worse
+The model looked cleanest around 1:40, with 9 steps. It ended with 27, many of them patches on a wrong body. The comparison with the photos (`check`) did not run once in the whole session: it waits until no new side is left to study, and is turned off by Stop.
+- [ ] C-020a The comparison also runs while the person keeps talking, after every few changes, and once before the recording is saved. It may remove and replace steps
+- [ ] C-020b The model from before is kept. If the new one matches the photos less, or has more loose or poking pieces, the earlier one stays
+- [ ] C-020c A detail that does not fit its body leads to a better body, not to a patch
+
+### T-021: The right picture for the words, newest sides first
+The app kept 14 sides and never sent 5 of them: views/058, 077, 095, 102 and 132 (the last one shows no part). views/102 (3:38) is a sharp picture of the front with the metal channel. The words about it, "you can also see the front of the stapler" and "So the front looks like", were answered at 3:47 (requests/031) with only the picture of a later sentence, "Okay now I'm gonna open it up one more time", when the stapler had left the view. Nothing was modelled. The sides that were studied had waited 64 to 132 s, because `waiting()` in `talk-cad/src/app.js` takes the oldest first.
+- [ ] C-021a Card #360 sends the picture of each waiting sentence. On top of that: when the part cannot be seen in it, the last picture before it that does show the part goes instead
+- [ ] C-021b The newest side is studied first, and one look takes all the sides that wait, up to the limit
+- [ ] C-021c A side the person names, such as "the front", is remembered with its picture, and that picture is sent whenever they talk about that side again
+
+### T-022: Talk about the app is not about the part
+James said "we need some sort of like ring light feature", about the app. The answer (requests/029) was "Adding a ring around the round spring pocket", and `spring_ring` stayed in the model.
+- [ ] C-022a Wishes and remarks about the app, the camera or the light change nothing in the model. Tested with that sentence and a few others, and "add a ring around the hole" still adds one
+
+### T-023: Light the part with the screen
+James asked for something like a ring light. The part is black, and the ribs inside only showed once he held a phone light to it (from 3:17).
+- [ ] C-023a A button, and saying "light on" or "light off", turns a wide bright white frame around the camera picture on and off
+- [ ] C-023b When the part is too dark to make out, the app offers it once
+
+### T-024: Pieces that come apart move apart
+From 3:48 James swung the arm up away from the metal channel (requests/033-2.jpg) and said "It separates this part". In the model both are in the group "top", so they can only move together.
+- [ ] C-024a When a picture shows two pieces of one group apart, they become two groups, each with its own joint. Both may turn about the same pin
+- [ ] C-024b Each has its own slider, and "open" and "close" by voice still work

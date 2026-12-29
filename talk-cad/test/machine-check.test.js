@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, machineCheck } from '../scripts/machine-check.mjs';
 import { drive, mechanismOf, pointAt } from '../src/linkage.js';
 import { MECHANISMS } from '../src/mechanisms.js';
-import { applyLine, emptyPart } from '../src/model.js';
+import { applyLine, emptyPart, evaluate } from '../src/model.js';
 import { test } from './part.js';
 
 const said = (name) => JSON.parse(readFileSync(new URL(`./linkages/${name}.json`, import.meta.url), 'utf8'));
@@ -1047,4 +1047,85 @@ test.slow('machine_cycloidal_drive_built_as_told_turns_at_10_and_its_disc_hits_n
   assert.match(result.lines.find((l) => l.check === 'wanted: ratio 10').reason, /input_turn and output_turn/);
   part.ties.find((t) => t.id === 'roll').ratio = '-(N-1)/N';
   assert.ok(failed(await machineCheck(part)).includes('disc_turn hits nothing on its way'), 'a disc that turns at a wrong ratio runs into the pins');
+});
+
+// Drawn from the text of its entry, with the sizes of the example there. `slips` is how much deeper each cut is than its key pin was made for.
+function lockWithKey(slips = [0, 0, 0, 0]) {
+  const { about } = MECHANISMS.find((m) => m.name === 'Lock with a key');
+  const example = about.match(/^Example in mm: (.*)\.$/m)[1];
+  const sizes = Object.fromEntries([...example.matchAll(/([A-Z]) = ([\d.]+)/g)].map(([, name, value]) => [name, Number(value)]));
+  const cuts = example.match(/cuts (.*)$/)[1].split(', ').map(Number);
+  const { R, G, D, S, K, H, C } = sizes;
+  const lengthOf = about.match(/Length of a key pin = (.*?)\. /)[1];
+  const [, axis, min, max] = about.match(/hinge on its axis, "(.*?)", (\d+) to (\d+)/);
+  const [, bolted] = about.match(/slide along "\+X", from "(.*?)" to 0/);
+  const [stroke, side] = [-evaluate(bolted, sizes), C * Math.cos(Math.PI / 4)];
+  const [deep, thick, hole] = [36, 0.6 * D, D + 2 * G];
+  const roof = R + G + 1.5 * D + 2 * D;
+  const back = deep + G + 3; // of the disc
+  const [near, far] = [back + G, back + G + 5]; // the bolt
+  const inSlot = [side - D / 2 - G, C + D / 2 + G];
+  const bar = [inSlot[0] - 3, inSlot[1] + 3];
+  const rod = (id, group, op, d, [y1, y2], [x, z] = [0, 0]) => ({ id, type: 'cylinder', op, ...(group && { group }), axis: '+Y', at: [x, y1, z], d, h: y2 - y1 });
+  const pins = cuts.map((cut, i) => ({ i, y: 6 + i * S, floor: K - cut - slips[i], long: evaluate(lengthOf, { ...sizes, cut }), slip: slips[i] }));
+  const flat = D / 2 + G;
+  const [first, last] = [pins[0], pins.at(-1)];
+  const under = K - Math.max(...cuts) - 1; // the floor of the pin holes
+  const tip = last.y + flat + last.floor - under + 0.5;
+  const edge = [ // the cuts, seen from the side, with slopes of 45 degrees that meet between two of them
+    [first.y - flat - (K - first.floor), K],
+    ...pins.flatMap(({ y, floor }, i) => {
+      const rise = i + 1 < pins.length && (pins[i + 1].floor - floor + S - 2 * flat) / 2;
+      return [[y - flat, floor], [y + flat, floor], ...(rise > 0 ? [[y + flat + rise, floor + rise]] : [])];
+    }),
+    [tip, under - 0.5],
+  ];
+  const part = made({
+    features: [
+      box('block', '', 'add', [-0.2 * sizes.L, 0.2 * sizes.L], [0, deep], [-15, roof + 3]),
+      box('case', '', 'add', [-32, 22], [deep, far + G + 3], [-15, 15]),
+      rod('bore', '', 'cut', 2 * (R + G), [-1, deep + 1]),
+      box('room', '', 'cut', [-R - 4, R + 4], [deep, far + G], [-R - 4, R + 4]),
+      box('channel', '', 'cut', [-30, 23], [near - G, far + G], [bar[0] - G, bar[1] + G]),
+      ...pins.map(({ i, y }) => post(`driver_hole_${i}`, '', 'cut', [0, y], hole, [0, roof])),
+      ...pins.flatMap(({ i, y, slip }) => {
+        const low = R + G - slip;
+        return [
+          post(`driver_${i}`, '', 'add', [0, y], D, [low, low + 1.5 * D]),
+          { id: `spring_${i}`, type: 'spring', axis: '+Z', at: [0, y, low + 1.5 * D - 0.4], d: 0.9 * D, wire: 0.8, h: 2 * D + slip + 0.8, turns: 5 },
+        ];
+      }),
+      rod('plug_body', 'plug', 'add', 2 * R, [-G - 2, deep + G]),
+      rod('rim', 'plug', 'add', 2 * (R + 2), [-G - 2, -G]),
+      rod('disc', 'plug', 'add', 2 * (R + 2), [deep + G, back]),
+      rod('crank_pin', 'plug', 'add', D, [back - 1, far], [side, side]),
+      box('key_slot', 'plug', 'cut', [-thick / 2 - G, thick / 2 + G], [-3, tip + 1], [K - H - G, K + G]),
+      ...pins.map(({ i, y }) => post(`pin_hole_${i}`, 'plug', 'cut', [0, y], hole, [under, R + 1])),
+      { id: 'blade', type: 'extrude', group: 'plug', axis: '+X', at: [-thick / 2, 0, 0], depth: thick, shape: { kind: 'path', start: [-G - 2, K - H], to: [[-G - 2, K], ...edge, [tip, K - H]] } },
+      box('bow', 'plug', 'add', [-thick / 2, thick / 2], [-G - 20, -G - 2], [-10, 10]),
+      ...pins.map(({ i, y, floor, long }) => post(`key_pin_${i}`, 'plug', 'add', [0, y], D, [floor, floor + long])),
+      box('bar', 'bolt', 'add', [-20, 22 + stroke], [near, far], bar),
+      box('bolt_slot', 'bolt', 'cut', [side - D / 2 - G, side + D / 2 + G], [near - 1, far + 1], inSlot),
+    ],
+    joints: [
+      { id: 'plug_turn', group: 'plug', axis, at: [0, 0, 0], min: Number(min), max: Number(max) },
+      { id: 'bolt_slide', group: 'bolt', type: 'slide', axis: '+X', min: -stroke, max: 0 },
+    ],
+    ties: [{ id: 'crank', groups: ['bolt', 'plug'], at: [side, near, side], along: 'Z' }],
+  });
+  return { part, stroke };
+}
+
+test.slow('machine_lock_with_a_key_built_as_told_draws_its_bolt_and_a_wrong_cut_stops_it', async () => {
+  const { part, stroke } = lockWithKey();
+  const result = await machineCheck(part, [{ stroke }]);
+  assert.deepEqual(failed(result), [], describe(result));
+  assert.match(result.lines.find((l) => l.joint === 'plug_turn').reason, /^goes from 0 to 90 degrees/);
+  assert.match(result.lines.at(-1).reason, /bolt_slide goes 8\.49 mm with plug_turn/);
+  // One cut 1 mm too deep drops its driver pin into the plug, one 1 mm too shallow lifts its key pin into the housing.
+  for (const slips of [[0, 1, 0, 0], [0, 0, -1, 0]]) {
+    const wrong = await machineCheck(lockWithKey(slips).part);
+    assert.deepEqual(failed(wrong).filter((l) => l.startsWith('plug_turn')), ['plug_turn hits nothing on its way'], describe(wrong));
+    assert.ok(!failed(wrong).includes('no groups run through each other'), describe(wrong)); // it fits until it is turned
+  }
 });

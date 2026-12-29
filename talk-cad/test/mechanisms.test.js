@@ -33,6 +33,11 @@ test('things with linked pieces are found by the names people say', () => {
     'Winch, hoist or crane': [
       'a crane with a winch', 'a pulley hoist', 'a cable drum winch', 'a toy crane', 'two winches', 'a block and tackle', 'a tower crane', 'a gantry crane', 'gantry cranes', 'a chain hoist',
     ],
+    'Lock with a key': [
+      'lock with a key', 'a lock with a key', 'locks with keys', 'a box that locks with a key', 'a lock and key', 'a key lock', 'two keyed locks', 'a cylinder lock', 'a lock cylinder', 'a pin tumbler', 'a pin-tumbler lock', 'a tumbler lock',
+    ],
+    Padlock: ['a padlock', 'a pad lock', 'a padlock with a key', 'a pin tumbler padlock', 'a padlock with a lock cylinder'],
+    'Door latch': ['a door latch', 'a latch bolt'],
     'Desk lamp with parallel arms': ['desk lamp', "an architect's lamp", 'this is the lamp arm'],
     'Bench vise': ['vise', 'Green bench vise', 'a bench vice'],
     'Winged corkscrew': ['corkscrew', 'a wing corkscrew', 'two wine openers'],
@@ -150,7 +155,7 @@ test('an everyday word that is only part of a name sets nothing off', () => {
     'a rack for spices', 'a box of worms', 'the planet Mars', 'a train',
     'a table with four legs', 'this leg is too short', 'a walking stick', 'legs for the robot vacuum',
     'lift the table', 'the engine is loud', 'a web cam', 'link the two', 'four bars of soap',
-    'a key chain', 'a belt', 'a chain',
+    'a key chain', 'a belt', 'a chain', 'a key', 'a lock', 'lock it', 'keep it under lock and key', 'a combination lock',
     'a toy train on tracks', 'a race track', 'a curtain track', 'keep track of it', 'a water tank', 'a robot that tracks my face',
     'snap a picture', 'it snaps',
     'a steering wheel', 'a car steering wheel', 'a car with steering wheels', 'a car', 'a key fob for my Land Rover', 'a suspension bridge',
@@ -1641,6 +1646,13 @@ test('every mechanism has one entry, and every word leads to one', () => {
 test('a named thing that is not listed is not taken for a part of it', () => {
   assert.equal(findMechanism('Stapler', 'the hinge, right, the hinge'), null);
   assert.equal(find('Untitled part', 'the hinge, right, the hinge'), 'Hinge');
+});
+
+test('a lock with a key leaves a padlock and a door latch to their own notes', () => {
+  for (const [text, names] of [['a padlock', ['Padlock']], ['a door latch', ['Door latch']], ['a lock with a key', ['Lock with a key']], ['a door latch and a cylinder lock', ['Door latch', 'Lock with a key']]]) {
+    assert.deepEqual(findAll('', text), names, text);
+  }
+  assert.equal(findAll('', 'a padlock with a key')[0], 'Padlock');
 });
 
 test('every mechanism that is named comes along, the most often named first, three at most', () => {

@@ -81,6 +81,33 @@ Lock cylinder: a round plug 0.2 to 0.25 across, set in the underside with a thin
 Moves: the shackle slides up along its legs by 0.1 to 0.15, then turns about the axis of the long leg. The plug turns about its own axis.`,
   },
   {
+    name: 'Lock with a key',
+    yields: ['Padlock'],
+    words: [
+      'lock with a key', 'lock with key', 'lock with keys', 'locks with a key', 'locks with keys', 'lock that opens with a key', 'lock and key', 'lock and a key', 'key lock', 'keyed lock', 'key cylinder',
+      'cylinder lock', 'lock cylinder', 'pin tumbler', 'pin tumbler lock', 'pin tumbler cylinder', 'tumbler lock',
+    ],
+    // The sizes of the example are built and turned in test/machine-check.test.js.
+    about: `Bodies: a housing with a round bore and a row of 3 to 5 pin holes above it, a plug that turns in the bore, a key, a key pin and a driver pin with a spring in each hole, and a sliding bolt behind the plug. Three pieces move against each other: the housing with driver pins and springs is the fixed body, the plug with key, key pins, disc and crank pin is one group, the bolt is one group.
+Model it with the right key in and the bolt out. All joints are then at 0.
+Sizes: L is the longest outside length, from the end of the key's bow to the back of the housing. R is the plug's radius, 0.12 * L, D the diameter of a pin, 0.06 * L, S the distance from pin to pin, 0.1 * L, G the gap between moving pieces, 0.2 to 0.4 mm printed. The bore has radius R + G, each pin hole is D + 2 * G wide. Make them params.
+Example in mm: L = 68, R = 8, G = 0.3, D = 4, S = 7, K = 3.5, H = 8, C = 6, four pins, cuts 1, 3, 2, 2.5.
+Places: the plug's axis is Y, the front of the housing is at Y = 0 and the key goes in towards +Y. The pins stand along Z over the axis. Heights are measured from the axis.
+Key: a flat blade 0.6 * D thick and H high, its uncut upper edge at height K, about 0.45 * R. Each cut has a flat floor D + 2 * G long under its pin and sides at 45 degrees, so that the pins ride up as the key goes in. Cuts are 0.25 * D to 0.75 * D deep, and two neighbours differ by no more than S - D - 2 * G. Behind the last cut the tip slopes down at 45 degrees to 0.5 below the floor of the pin holes, so that it gets under the pins. A bow as thick as the blade rests with its shoulder on the plug's front.
+Plug: the key slot is G larger all round than the blade and closed above and below, so that it never opens the round side. It ends 1 mm behind the key's tip, and the plug is solid for at least 3 mm behind it. The pin holes come down from the top through the slot to K - deepest cut - 1: without the key the key pins drop onto that floor, and the driver pins drop across the edge of the plug and lock it.
+Key pins: each stands on the floor of its cut, with a flat top. Length of a key pin = sqrt(R*R - D*D/4) - K + cut. Its top is then a little below R, so that its corners just reach the round side of the plug and do not stick out as it turns. In the example 5.25, 7.25, 6.25 and 6.75. A cut of a wrong depth lifts or drops its pair, and one of the two pins then lies across the edge.
+Driver pins: all alike, 1.5 * D long, with the lower end at R + G, level with the top of the bore, so that they stay outside the plug's edge. The split between the pins is there for every pin, whatever its cut.
+Springs: one over each driver pin, 0.9 * D across, in a space 2 * D long, which is more than the deepest cut plus turns * wire. Sink its ends into the driver pin and the roof of the hole, so that they hang together with the housing. The holes are made from the top and closed by a strip, 3 mm thick.
+Housing: a block 0.4 * L wide and 0.53 * L deep, from 15 below the axis to the top of the strip, 25.3 above it in the example. The first pin is 6 behind the front.
+Held: the plug goes in from the front. A rim of radius R + 2, 2 thick, sits G in front of the housing, and a disc of the same radius, 3 thick, is screwed onto the plug's end G behind the block. Both are wider than the bore, so that the plug cannot slide out either way.
+Crank pin: D across, on the back of the disc, C from the axis, with C + D / 2 no more than R. It starts 45 degrees above the side where the bolt comes out, at X = C*cos(45), Z = C*sin(45) with the bolt towards +X.
+Bolt: a flat bar along X, 5 thick, G behind the disc. It has an upright slot at X = C*cos(45), D + 2 * G wide, from C*sin(45) - D / 2 - G to C + D / 2 + G in height, with 3 mm of bar above and below. The crank pin ends level with the bolt's far face.
+Case: behind the block a room for the disc, 2 wider all round, and beyond it on both sides a channel for the bolt, G larger all round, at least 8 of which hold the bolt at each end. The bolt's tip sticks out by its whole way and ends level with the case when it is drawn in; behind its tail the channel is longer by that way plus 1. A cover, G behind the bolt, is screwed on last. In the example the block is 36 deep, the room goes from X = -12 to 12, the case from -32 to 22, its channel from -30, the bolt from -20 to 30.5, and the case ends 48 behind the front.
+Joints: the plug has a hinge on its axis, "-Y", 0 to 90. The bolt has a slide along "+X", from "-2*C*cos(45)" to 0. Key and key pins have none, as they are in the plug's group; one that has to be a piece of its own gets a group with a "fixed" joint "on" the plug. Housing, driver pins and springs stay.
+Ties: one pin, groups bolt and plug in that order, as the slot is in the first, at the crank pin, "along":"Z", the way of the slot. No "ratio": the pin and slot give the way by themselves, 2 * C * cos(45), 8.49 in the example.
+Moves: the key turns the plug a quarter turn, the crank pin goes over the axis from one side to the other and draws the bolt in. The key pins go round inside the plug while the driver pins stay above it. The key comes out only at 0, where the pins stand under their holes.`,
+  },
+  {
     name: 'Tape dispenser',
     words: ['tape dispenser', 'tape holder', 'tape gun'],
     about: `Bodies: a weighted base, a removable hub, the roll of tape and a toothed cutter.
@@ -1203,6 +1230,7 @@ const ONLY = {
   'click stop': '(?<! (?:i|you|we|they|to|and|then|just|please) )click stop(?! (?:button|recording|sharing) )',
   'ball catch': 'ball catch(?! (?:game|toy)s? )',
   ...Object.fromEntries(['umbrella', 'parasol', 'sunshade', 'sun shade'].map((word) => [word, shade(word)])),
+  'lock and key': '(?<! under )lock and key',
   robot: '(?<=^ )robot(?=s? $)',
   ...Object.fromEntries(LEGGED.map((word) => [word, legged(word)])),
   gimbal: 'gimbal(?! joint)',

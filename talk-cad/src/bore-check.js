@@ -4,7 +4,7 @@
 import { BOUGHT, boughtPart } from './bought.js';
 import { minus, mm } from './meshing.js';
 import { cutsAway, evaluate, isBody, isBought, scopeOf, standsAt } from './model.js';
-import { HAIR, LOOSE, around, isLong, partOf, shaftsOf, shared } from './shaft-check.js';
+import { HAIR, LOOSE, around, isLong, isRod, partOf, shaftsOf, shared } from './shaft-check.js';
 
 const OFF = 0.1; // mm that a hole and its shaft may differ
 const KINDS = [['linear bearing', /^bearing LM/], ['tapered bearing', /^bearing 302/], ['bearing', /^bearing /], ['pulley', /^pulley /], ['coupling', /^coupling /]];
@@ -111,7 +111,7 @@ function partFor(name, needs) {
   return found.sort((a, b) => a.far.map((v, i) => v - b.far[i]).find(Boolean) ?? 0)[0];
 }
 
-const rodFor = (hole) => BOUGHT.find((name) => name.startsWith('rod ') && fits(hole, boughtPart(name, 1).solids[0].d));
+const rodFor = (hole) => BOUGHT.find((name) => isRod(name) && fits(hole, boughtPart(name, 1).solids[0].d));
 
 // What to do about a shaft that does not fit the hole at `end`.
 function advice(name, holes, needs, { end, shaft }) {
@@ -133,7 +133,7 @@ export function boreProblems(part) {
   if (!holed.length) return [];
   const scope = scopeOf(part);
   const shafts = bought.filter((f) => BOUGHT.includes(f.part))
-    .flatMap((f) => shaftsOf(f, scope, thickOf(f)).map((shaft) => ({ ...shaft, isRod: f.part.startsWith('rod ') })))
+    .flatMap((f) => shaftsOf(f, scope, thickOf(f)).map((shaft) => ({ ...shaft, isRod: isRod(f.part) })))
     .concat(steps.flatMap((f) => drawnShaftsOf(f, scope)));
   return holed.flatMap((f) => {
     const count = holesIn(boughtPart(f.part)).length;

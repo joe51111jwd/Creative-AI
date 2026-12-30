@@ -15,7 +15,7 @@ function cutWidths(f, scope) {
   const num = (v) => evaluate(v, scope);
   if (f.type === 'bought') {
     const gap = num(f.gap ?? 0);
-    return partOf(f, scope).solids.filter(({ d, at }) => d && !at.some(Boolean)).map(({ d, from, to }) => ({ across: d + 2 * gap, from: from - gap, to: to + gap }));
+    return partOf(f, scope).solids.filter(({ d, along, at }) => d && !along && !at.some(Boolean)).map(({ d, from, to }) => ({ across: d + 2 * gap, from: from - gap, to: to + gap }));
   }
   const depth = f.type === 'cylinder' ? f.h : f.depth ?? (f.type === 'hole' ? 'through' : undefined);
   const half = depth === undefined || depth === 'through' ? Infinity : num(depth) / 2;

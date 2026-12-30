@@ -123,3 +123,8 @@ test('a gear on a bearing or a sleeve around the rod is fine', () => {
   quiet(joined(joints, axle(), bearing, gear(22.2, { teeth: 40 })));
   quiet(joined(joints, axle(), rod(12, { group: 'sleeve' }), gear(12.2)));
 });
+
+test('a rod end is not a rod that a gear sits on', () => {
+  quiet(partOf(axle({ part: 'rod end M6', len: undefined }), gear(12)));
+  quiet(partOf(axle({ part: 'rod end M6', len: undefined, group: 'pinion' }), gear(24)));
+});

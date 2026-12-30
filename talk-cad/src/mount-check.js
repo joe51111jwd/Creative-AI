@@ -23,7 +23,7 @@ function roundsOf(f, scope) {
   if (f.type === 'bought') {
     if (f.op !== 'cut') return [];
     const sold = boughtPart(f.part, f.len === undefined ? undefined : num(f.len));
-    const round = sold.solids.filter(({ d }) => d).map(({ at, from, to }) => ({ c: at, from, to, slack: OFF }));
+    const round = sold.solids.filter(({ d, along }) => d && !along).map(({ at, from, to }) => ({ c: at, from, to, slack: OFF }));
     return [...round, ...screwHoles(sold).map(({ at, from, to }) => ({ c: at, from, to, slack: OFF }))];
   }
   const cuts = f.op === 'cut';

@@ -1818,8 +1818,9 @@ export function createKernel(r) {
     const { u } = SKETCH[ax.letter];
     const v = cross(ax.dir, u);
     const spot = ([x, y, z]) => add(add(add(at, u, x), v, y), ax.dir, z);
-    const rod = ({ d, inner, at: [x, y], from, to }) => {
-      const [whole, core] = [d, inner].map((across) => across && r.makeCylinder(across / 2, to - from, spot([x, y, from]), ax.dir));
+    const rod = ({ d, inner, along, at: [a, b], from, to }) => {
+      const [start, way] = along ? [[from, a, b], u] : [[a, b, from], ax.dir];
+      const [whole, core] = [d, inner].map((across) => across && r.makeCylinder(across / 2, to - from, spot(start), way));
       return core ? whole.cut(core) : whole;
     };
     const hexagon = ({ af, at: [x, y], from, to }) => {
@@ -1827,7 +1828,12 @@ export function createKernel(r) {
       const edges = corners.map((p, i) => r.makeLine(p, corners[(i + 1) % 6]));
       return r.basicFaceExtrusion(r.makeFace(r.assembleWire(edges)), new r.Vector(ax.dir.map((c) => c * (to - from))));
     };
-    const sphere = ({ ball, at: [x, y], mid }) => r.makeSphere(ball / 2).translate(spot([x, y, mid]));
+    const sphere = ({ ball, at: [x, y], mid, wide }) => {
+      const upright = r.makeSphere(ball / 2);
+      // Its poles go on the axis: with the seam across the bore OpenCascade joins and cuts it wrongly.
+      const whole = (ax.letter === 'Z' ? upright : upright.rotate(90, [0, 0, 0], cross([0, 0, 1], ax.dir))).translate(spot([x, y, mid]));
+      return wide ? whole.intersect(r.makeCylinder(ball, wide, spot([x, y, mid - wide / 2]), ax.dir)) : whole;
+    };
     const block = (corners) => {
       const [a, b] = corners.map(spot);
       return r.makeBox(a.map((p, k) => Math.min(p, b[k])), a.map((p, k) => Math.max(p, b[k])));

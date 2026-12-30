@@ -54,6 +54,8 @@ test('Claude is told every bought part by name, and how to put one into a machin
     for (const name of BOUGHT) assert.ok(entry.includes(`"${name}"`), name);
     assert.match(entry, /"stepper nema17" \(-21\.15 to 21\.15, -21\.15 to 21\.15, -38 to 24, shaft 5\)/);
     assert.match(entry, /"stepper 28BYJ-48" \(-25 to 6, -21 to 21, -19 to 10, shaft 5\)/);
+    assert.match(entry, /14 to 33 and 13 \("rod end M5"\), 15 to 36 and 13 \("rod end M6"\), 17 to 42 and 14 \("rod end M8"\)/);
+    assert.match(entry, /its shank screws into the rod and a bolt, a "screw" of the same size, goes through the ball/);
     assert.match(entry, /on "stepper 28BYJ-48" the middle of the shaft in the face it is mounted by/);
     assert.match(entry, /ears 6\.5 \("servo micro"\) or 10 \("servo standard"\) or 12\.7 \("servo strong"\) below/);
     assert.match(entry, /8 \("horn standard", which fits "servo standard" and "servo strong"\) or 8\.5 \("horn micro", which fits "servo micro"\) further along "axis"/);

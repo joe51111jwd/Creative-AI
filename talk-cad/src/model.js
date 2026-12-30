@@ -7493,7 +7493,7 @@ const TO_BUY = {
   pulleys: ['pulley'], 'belt pulleys': ['pulley'], 'timing pulleys': ['pulley'],
   servos: ['servo', 'flange motor'], 'servo motors': ['servo', 'flange motor'], 'flange motors': ['flange motor'], steppers: ['stepper'], 'stepper motors': ['stepper'], belts: ['belt'],
   'gear motors': ['gearmotor'], gearmotors: ['gearmotor'], reducers: ['reducer'], 'gear reducers': ['reducer'], 'speed reducers': ['reducer'], horns: ['horn'], 'servo horns': ['horn'],
-  rods: ['rod'], 'lead screws': ['lead screw'], leadscrews: ['lead screw'],
+  rods: ['rod'], 'rod ends': ['rod end'], 'rod end bearings': ['rod end'], 'heim joints': ['rod end'], 'lead screws': ['lead screw'], leadscrews: ['lead screw'],
   couplings: ['coupling'], couplers: ['coupling'], 'shaft couplings': ['coupling'], 'shaft couplers': ['coupling'],
   rails: ['rail'], 'linear rails': ['rail'], carriages: ['carriage'],
   springs: ['spring'], 'coil springs': ['spring'],
@@ -7525,7 +7525,7 @@ const ASKS_TO_BUY = [
 export function buyAsked(plain, part) {
   const said = ASKS_TO_BUY.map((pattern) => pattern.exec(plain)).find(Boolean);
   if (!said) return null;
-  if (!said.groups?.named) return { kinds: null, named: 'motors, reducers, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs' };
+  if (!said.groups?.named) return { kinds: null, named: 'motors, reducers, bearings, rods, rod ends, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs' };
   const names = said.groups.named.split(/ (?:and|or) /).map((name) => (name.endsWith('s') ? name : `${name}s`));
   if (said.groups.inside && names.some((name) => onlyCalledSo(TO_BUY[name], part))) return null;
   return { kinds: names.flatMap((name) => TO_BUY[name]), named: names.join(' or ') };

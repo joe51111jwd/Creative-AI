@@ -80,6 +80,9 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'rod 8mm': [8, 8, 12],
   'rod 10mm': [10, 10, 12],
   'rod 12mm': [12, 12, 12],
+  'rod end M5': [42, 18, 8],
+  'rod end M6': [46, 20, 9],
+  'rod end M8': [54, 24, 12],
   'coupling 5x5': [20, 20, 25],
   'coupling 5x8': [20, 20, 25],
   'coupling 6.35x8': [25, 25, 32],
@@ -277,10 +280,10 @@ test('the opening of every other part still grows by the gap', () => {
   for (const part of BOUGHT.filter((name) => !(name in meltHoles))) {
     const { solids } = boughtPart(part, 12);
     openingFor({ solids }, gap).forEach((open, i) => {
-      const { box, ball, d, af, clear = 0, seat, open: end, from, to } = solids[i];
+      const { box, ball, wide, d, af, clear = 0, seat, open: end, from, to } = solids[i];
       const deeper = seat ? 0 : gap;
       if (ball) {
-        assert.deepEqual(open, { ...solids[i], ball: ball + 2 * gap }, part);
+        assert.deepEqual(open, { ...solids[i], ball: ball + 2 * gap, ...(wide && { wide: wide + 2 * gap }) }, part);
         return;
       }
       if (box) {
@@ -613,6 +616,74 @@ for (const [part, bore, over, seat, hub] of [
     }
   });
 }
+
+const rodEnds = { // bore and thread, ring, its thickness, ball along the bore, its flat ends, to the end of the shank, thread, tilt: the table of the maker
+  'rod end M5': [5, 18, 6, 8, 7.7, 33, 19, 13], 'rod end M6': [6, 20, 6.75, 9, 8.9, 36, 21, 13], 'rod end M8': [8, 24, 9, 12, 10.4, 42, 25, 14],
+};
+
+test('a rod end has its ball around "at" with the bore open along "axis", and its shank along the first sketch direction', () => {
+  for (const [part, [bore, ring, , ball, flat, end, long, tilts]] of Object.entries(rodEnds)) {
+    assert.equal(boughtPart(part).tilts, tilts);
+    const solid = made(servo(part, { at: [1, 2, 3] }));
+    solid.boundingBox.bounds.forEach((corner, i) => corner.forEach((v, k) => near(v, [[1 - ring / 2, 2 - ring / 2, 3 - ball / 2], [1 + end, 2 + ring / 2, 3 + ball / 2]][i][k], 0.01, part)));
+    const filled = (d, h, from, more) => measureVolume(solid.intersect(made({ id: 'pin', type: 'cylinder', at: [1, 2, 3 + from], d, h, ...more })));
+    assert.ok(filled(bore, ball, -ball / 2) < 1e-6, `${part} is open for its bolt`);
+    assert.ok(filled(bore + 0.1, ball, -ball / 2) > 0.1, `${part} is no wider than its bolt`);
+    near(filled(ring, 0.001, ball / 2 - 0.001) / 0.001, disc(flat) - disc(bore), 0.05, `${part} has flat ends`);
+    near(filled(ring, long, 0, { axis: '+X', at: [1 + end - long, 2, 3] }), disc(bore) * long, 0.01, `${part} has its thread`);
+  }
+});
+
+test('the opening for a rod end leaves the gap around ring, ball and shank, whichever way it points', () => {
+  const gap = 0.3;
+  for (const [part, [bore, ring, t, ball, , end, long]] of Object.entries(rodEnds)) {
+    const holed = made(block, servo(part, { op: 'cut', gap }));
+    const filled = (pin) => measureVolume(holed.intersect(made({ id: 'pin', type: 'cylinder', at: [0, 0, 0], ...pin })));
+    const around = { d: ring + 2 * gap, h: t + 2 * gap, at: [0, 0, -t / 2 - gap] };
+    assert.ok(filled(around) < 1e-6, `${part} has room around its ring`);
+    assert.ok(filled({ ...around, d: around.d + 0.1 }) > 0.1, `${part} has no more than that`);
+    const clear = { 5: 5.5, 6: 6.6, 8: 9 }[bore];
+    const shank = { axis: '+X', at: [end - long, 0, 0], h: long + gap, d: Math.max(clear, bore + 2 * gap) };
+    assert.ok(filled(shank) < 1e-6, `${part} has room around its shank`);
+    assert.ok(filled({ ...shank, d: shank.d + 0.1 }) > 0.1, `${part} has no more than that`);
+    assert.ok(filled({ d: bore, h: ball + 2 * gap, at: [0, 0, -ball / 2 - gap] }) < 1e-6, `${part} has room for its ball`);
+    for (const place of [{ axis: '-Y' }, { axis: '+X' }, { rot: { axis: '+Z', deg: 180 } }]) {
+      const own = made(servo(part, place));
+      near(measureVolume(own), measureVolume(made(servo(part))), 0.01, `${part} ${JSON.stringify(place)}`);
+      assert.ok(measureVolume(made(block, servo(part, { ...place, op: 'cut', gap })).intersect(own)) < 1e-6, `${part} ${JSON.stringify(place)}`);
+    }
+  }
+});
+
+test('two rod ends screwed into one rod have their balls as far apart as asked', () => {
+  const apart = 120;
+  for (const [part, [bore, ring, , , , end, long]] of Object.entries(rodEnds)) {
+    const start = end - long;
+    const depth = long + 1;
+    const hole = (id, axis, x) => ({ id, type: 'hole', group: 'rod', axis, at: [x, 0, 0], d: 0.85 * bore, depth });
+    const steps = [
+      { id: 'rod', type: 'cylinder', group: 'rod', axis: '+X', at: [start, 0, 0], d: 2 * bore, h: apart - 2 * start },
+      hole('left_hole', '+X', start),
+      hole('right_hole', '-X', apart - start),
+      servo(part, { id: 'left', group: 'left' }),
+      servo(part, { id: 'right', group: 'right', at: [apart, 0, 0], rot: { axis: '+Z', deg: 180 } }),
+    ];
+    assert.deepEqual(build(...steps).problems, [], part);
+    const boxes = kernel.bodies().filter(({ group }) => group !== 'rod').map(({ body }) => body.boundingBox.bounds);
+    const [left, right] = boxes.sort((a, b) => a[0][0] - b[0][0]);
+    near(right[1][0] - left[0][0], apart + ring, 0.01, part);
+    near(right[0][0], apart - end, 0.01, part);
+  }
+});
+
+test('a cylinder along X and a ball count for the box and the middle of a part', () => {
+  const solids = [{ ball: 4, at: [1, 2], mid: 3 }, { d: 2, along: 'X', at: [2, 3], from: 5, to: 9 }];
+  assert.deepEqual(boxAround({ solids }), [[-1, 0, 1], [9, 4, 5]]);
+  middleOf({ solids: solids.slice(1) }).forEach((v, k) => near(v, [7, 2, 3][k]));
+  const flat = { ...solids[0], wide: 2 };
+  assert.deepEqual(boxAround({ solids: [flat] }), [[-1, 0, 2], [3, 4, 4]]);
+  near(middleOf({ solids: [flat, { d: 4, at: [0, 0], from: 0, to: 1 }] })[0], (22 * Math.PI) / 3 / ((22 * Math.PI) / 3 + 4 * Math.PI));
+});
 
 test('a length that is missing or does nothing is reported', () => {
   const texts = (step) => build(step).problems.map((p) => p.text);
@@ -979,6 +1050,10 @@ test('what to buy names every kind of part, and screws by their length', () => {
   for (const words of ['what servo motors do i need', 'what flange motors do i need']) assert.equal(buySaid(motors, buyAsked(words)), 'To buy: 1 400 W servo motor with a 60 mm flange.');
   assert.equal(buySaid(motors, buyAsked('which motors do i need')), 'To buy: 1 400 W servo motor with a 60 mm flange, 1 NEMA 34 stepper.');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
+  const linkage = [{ part: 'rod end M6', count: 2 }, { part: 'rod 8mm', len: 100, count: 1 }];
+  assert.equal(buySaid(linkage, buyAsked('what do i need to buy')), 'To buy: 2 M6 rod ends, 1 8 mm rod 100 long.');
+  assert.equal(buySaid(linkage, buyAsked('what rod ends do i need')), 'To buy: 2 M6 rod ends.');
+  assert.equal(buySaid(linkage, buyAsked('what rods do i need')), 'To buy: 1 8 mm rod 100 long.');
   const reducers = [{ part: 'harmonic reducer CSG-17', count: 1 }, { part: 'cycloidal reducer Neco-25', count: 2 }];
   assert.equal(toBuy(reducers), '1 CSG-17 harmonic reducer with a ratio of 100, 2 Neco-25 cycloidal reducers with a ratio of 81');
   assert.equal(buySaid([...reducers, { part: 'stepper nema17', count: 1 }], buyAsked('what reducers do i need')), `To buy: ${toBuy(reducers)}.`);
@@ -1049,7 +1124,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
   assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
   assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, reducers, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, reducers, bearings, rods, rod ends, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');
@@ -1115,7 +1190,7 @@ test('a question about what is in the model is answered as what to buy, unless o
 test('every bought part is found by the word the shopping list has for it', () => {
   for (const part of BOUGHT) {
     const list = [{ part, count: 2 }];
-    const word = toBuy(list).split(/ (?:for|with|\S+ mm wide)\b/)[0].match(/(?:lead )?\S+$/)[0]; // "horns" in "2 round horns for a standard servo", "pulleys" in "2 GT2 pulleys with 16 teeth", "magnets" in "2 magnets 6 mm wide, 3 mm thick", and "lead screws", which are not among the screws
+    const word = toBuy(list).split(/ (?:for|with|\S+ mm wide)\b/)[0].match(/(?:lead |rod )?\S+$/)[0]; // "horns" in "2 round horns for a standard servo", "pulleys" in "2 GT2 pulleys with 16 teeth", "magnets" in "2 magnets 6 mm wide, 3 mm thick", and "lead screws", which are not among the screws
     assert.equal(buySaid(list, buyAsked(`what ${word} do i need`)), `To buy: ${toBuy(list)}.`);
   }
 });

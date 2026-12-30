@@ -13,10 +13,11 @@ const sameGroup = (a, b) => (a.group ?? '') === (b.group ?? '');
 export const shared = (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
 export const isLong = ([from, to]) => to - from >= THIN;
 
+export const isRod = (name) => /^rod \S+$/.test(name); // not a rod end
 export const partOf = (f, scope) => boughtPart(f.part, f.len === undefined ? undefined : evaluate(f.len, scope));
 
 // The round solids of a bought part about its own axis, each as { across, from, to } along it.
-const roundsOf = ({ solids }) => solids.filter(({ d, af, at }) => (d ?? af) && !at.some(Boolean)).map(({ d, af, from, to }) => ({ across: d ?? af, from, to }));
+const roundsOf = ({ solids }) => solids.filter(({ d, af, along, at }) => (d ?? af) && !along && !at.some(Boolean)).map(({ d, af, from, to }) => ({ across: d ?? af, from, to }));
 
 // The same for any step, from the middle of each of its solids. `across` is undefined when it is not worked out here.
 function widthsOf(f, scope) {
@@ -52,7 +53,7 @@ export function around(f, shaft, scope, widths = widthsOf) {
 export function shaftsOf(f, scope, thick) {
   try {
     const part = partOf(f, scope);
-    const rod = f.part.startsWith('rod ');
+    const rod = isRod(f.part);
     const own = rod ? part.solids[0].d : part.shaft;
     const d = thick ? thick(part) : own;
     if (!d || f.part.startsWith('servo')) return [];

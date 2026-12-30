@@ -71,6 +71,12 @@ test('each pair is told of once, and only when they share a stretch of one line'
   quiet(partOf(rod('rod 6mm', 0, { len: 'nothing' }), bought('b', 'bearing 608', 20), bought('x', 'no such part')), 'not known');
 });
 
+test('a rod end is no rod: nothing runs on its ring, and it is never the rod to use', () => {
+  quiet(partOf(bought('end', 'rod end M6', 20), bought('b', 'bearing 608', 20)));
+  quiet(partOf(bought('end', 'rod end M6', 0, { axis: '+X' }), bought('b', 'bearing 608', 0, { axis: '+X' })));
+  told(partOf(rod('rod 4mm'), bought('b', 'bearing 6004', 20)), /^(?!.*rod end)/);
+});
+
 const drawn = (d, more) => ({ id: 'shaft', type: 'cylinder', group: 'shaft', at: [0, 0, 0], d, h: 100, ...more });
 
 test('a drawn shaft fits the large and the tapered bearings of its size only', () => {

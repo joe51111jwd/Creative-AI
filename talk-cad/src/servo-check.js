@@ -7,7 +7,7 @@ import { evaluate, groupsAtPin, isBody, isBought, jointAxis, scopeOf, spanOf, sp
 
 const BESIDE = 15; // mm from the pivot line: a servo further off is there for something else
 const HAIR = 0.005; // mm, less than is said
-const PASSES_ON = /^(?:rod|coupling|lead screw|pulley) (?!nut)/; // bought parts that a shaft turns
+const PASSES_ON = /^(?:rod|coupling|lead screw|pulley) (?!nut|end )/; // bought parts that a shaft turns
 const CALLED = /(?:^|[ _])(?:crank|rod|gear|pinion|rack|pulley|belt)s?(?:$|[ _\d])/i;
 
 const isServo = ({ name }) => name.startsWith('servo');

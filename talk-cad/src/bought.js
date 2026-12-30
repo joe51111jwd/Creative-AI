@@ -2,14 +2,15 @@
 // A new kind is a new entry in PARTS, made of boxes, cylinders and balls in mm. In all of them Z is the way "axis" points and
 // [0, 0, 0] is "at"; X is the first sketch direction of that axis (X, or Y for an axis along X).
 //   solids: { box: [low corner, high corner] }, { d, at: [x, y], from, to } or a hexagon { af: across flats, at, from, to },
-//     or a ball { ball: diameter, at, mid: the z of its centre }, each touching the one before it.
-//     One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
+//     or a ball { ball: diameter, at, mid: the z of its centre }, with `wide` when it is cut off flat at both ends to that much along Z,
+//     each touching the one before it. A cylinder with `along: 'X'` lies along X, with `at` as [y, z]. One with `seat` lies flat against the bracket, so its opening is only wider and not deeper.
 //     One with `open` goes on to there in an opening, so that a screwdriver gets to it.
 //   screws: { d, at: [[x, y], ...], from, to }, holes through the part, or a list of such rows. An opening has them from `from` to `to`.
 //   hollows: more solids that are taken out of the part, but not out of its opening. One with `inner` is a ring around that diameter.
 //   shaft: the diameter of the shaft of a motor.
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
 //   travel: how many degrees a servo turns from end to end, where the maker gives it. A motor without it that is no servo turns on and on.
+//   tilts: how many degrees the ball of a rod end leans to each side at most.
 //   holds: the holding torque of a stepper motor, the most it can hold up at its full current, in kgf cm.
 //   ratio: how many times the input of a reducer turns for one turn of its output.
 //   bears: the torque that the output of a reducer can carry all the time, in kgf cm: the rated torque of its maker.
@@ -362,6 +363,24 @@ const insert = (thread, d, long, hole) => ({
 // A round magnet. "at" is the middle of the face that shows, and "axis" points out of the material there: the body lies the other way.
 const magnet = (d, t) => ({ solids: [{ d, at: [0, 0], from: -t, to: 0 }] });
 
+// A rod end: a ring around a ball with a bore, on a threaded shank. "at" is the centre of the ball and "axis" the line of the bore, so
+// that it sits on the bolt it turns on. The shank lies along X, the first sketch direction, and "rot" about the axis turns it.
+//   bore: also the thread    ring: { d, t }    ball: how wide it is along the bore    flat: across the flat ends of the ball
+//   end: from the centre of the ball to the end of the shank    long: the thread
+// The size of the ball follows from its width and its flat ends. Between the ring and the thread the drawing has a wedge without
+// numbers: here it is a block half as wide as the ring. The ball and the ring are one solid, so the ball does not turn in it.
+const rodEnd = ({ bore, ring, ball, flat, end, long, tilts, weight }) => ({
+  solids: [
+    { d: ring.d, at: [0, 0], from: -ring.t / 2, to: ring.t / 2 },
+    { ball: Math.hypot(ball, flat), at: [0, 0], mid: 0, wide: ball },
+    { box: [[ring.d / 4, -ring.d / 4, -ring.t / 2], [end - long, ring.d / 4, ring.t / 2]] },
+    { d: bore, core: coreOf(bore), clear: CLEAR[bore], along: 'X', at: [0, 0], from: end - long, to: end },
+  ],
+  hollows: [{ d: bore, at: [0, 0], from: -ball / 2, to: ball / 2 }],
+  tilts,
+  weight,
+});
+
 // A ball on a threaded shank. "at" is the centre of the ball, which is also the point the joint turns about, and "axis" points from the
 // shank to the ball. The collar lies flat on the piece that the shank goes into.
 //   thread: { d, long: below the collar }    up: from the underside of the collar to the centre of the ball    af: of the collar
@@ -609,6 +628,12 @@ const PARTS = {
   'rod 8mm': rod(8),
   'rod 10mm': rod(10),
   'rod 12mm': rod(12),
+  // Rod ends with a male thread, DIN ISO 12240-4 series K, maintenance-free. mbo Osswald gives d, d2, A, B, d1, h, l1, the angle and the mass:
+  // https://www.mbo-osswald.de/en/shop/rod-ends-din-iso-12240-4-din-648-k-series-maintenance-free-version-male-thread
+  // Some makers have a thread a millimetre longer. The thread is not modelled.
+  'rod end M5': rodEnd({ bore: 5, ring: { d: 18, t: 6 }, ball: 8, flat: 7.7, end: 33, long: 19, tilts: 13, weight: 13 }),
+  'rod end M6': rodEnd({ bore: 6, ring: { d: 20, t: 6.75 }, ball: 9, flat: 8.9, end: 36, long: 21, tilts: 13, weight: 20 }),
+  'rod end M8': rodEnd({ bore: 8, ring: { d: 24, t: 9 }, ball: 12, flat: 10.4, end: 42, long: 25, tilts: 14, weight: 33 }),
   // Flexible aluminium couplings with clamp hubs. ServoCity 4002-0005-0005 and 4002-0005-0008: the outside and the length are measured in
   // https://www.servocity.com/content/step_files/4002-0005-0005.zip and https://www.servocity.com/content/step_files/4002-0005-0008.zip.
   'coupling 5x5': coupling(5, 5, 20, 25),
@@ -739,7 +764,7 @@ const STUD = /^ball stud ([\d.]+)mm$/;
 const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
- * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long, 1 10 mm ball stud with an M6 thread".
+ * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long, 2 M6 rod ends, 1 10 mm ball stud with an M6 thread".
  * A reducer is sold in several ratios, so its own is said: "1 CSG-17 harmonic reducer with a ratio of 100".
  * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
  * So is a spring, { part: 'spring', wide, wire, len, turns, legs, count }: "2 springs 10 mm wide, 1 mm wire, 30 mm long, 8 turns".
@@ -764,9 +789,9 @@ export const toBuy = (list) => list.map(({ part, len, wide, wire, turns, legs, c
 
 /**
  * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut,
- * a flange motor and a ball stud are kinds of their own. A harmonic and a cycloidal reducer are both a reducer. A belt or a spring has no size in its name.
+ * a flange motor, a rod end and a ball stud are kinds of their own. A harmonic and a cycloidal reducer are both a reducer. A belt or a spring has no size in its name.
  */
-export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|flange motor|ball stud|\S+) \S+$/)?.[1] ?? part);
+export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|flange motor|rod end|ball stud|\S+) \S+$/)?.[1] ?? part);
 
 /** The answer to buyAsked() in model.js, from such a list: "To buy: 2 standard servos, 4 M3 screws 12 long." */
 export function buySaid(list, { kinds, named }) {
@@ -779,7 +804,7 @@ export const screwHoles = ({ screws = [] }) => [screws].flat().flatMap(({ at, ..
 
 /** The solids of the opening for a part, with `gap` mm of room around it. */
 export const openingFor = ({ solids }, gap) => solids.map(({ box, seat, open, clear = 0, hole, ...rod }) => {
-  if (rod.ball) return { ...rod, ball: rod.ball + 2 * gap };
+  if (rod.ball) return { ...rod, ball: rod.ball + 2 * gap, ...(rod.wide && { wide: rod.wide + 2 * gap }) };
   const deeper = seat ? 0 : gap;
   if (box) return { box: box.map((corner, i) => corner.map((v, k) => v + (i ? 1 : -1) * (k === 2 ? deeper : gap))) };
   const across = rod.af ? { af: rod.af + 2 * gap } : { d: hole ?? Math.max(rod.d + 2 * gap, clear) };
@@ -797,8 +822,9 @@ export const withoutGrip = (part, threads = false) => ({ ...part, solids: part.s
 
 /** The box around a part, as [low corner, high corner]. */
 export function boxAround({ solids }) {
-  const corners = solids.flatMap(({ box, ball, mid, d, af, at, from, to }) => {
-    if (ball) return [-1, 1].map((way) => [...at, mid].map((v) => v + (way * ball) / 2));
+  const corners = solids.flatMap(({ box, ball, mid, wide = ball, d, af, along, at, from, to }) => {
+    if (ball) return [-1, 1].map((way) => [...at.map((v) => v + (way * ball) / 2), mid + (way * wide) / 2]);
+    if (along) return [[from, ...at.map((v) => v - d / 2)], [to, ...at.map((v) => v + d / 2)]];
     const half = af ? [af / Math.sqrt(3), af / 2] : [d / 2, d / 2]; // a hexagon has two corners on X
     return box ?? [[...at.map((v, k) => v - half[k]), from], [...at.map((v, k) => v + half[k]), to]];
   });
@@ -807,10 +833,10 @@ export function boxAround({ solids }) {
 
 /** About where the centre of the weight of a part is, as if its boxes, cylinders and balls were all of one material. */
 export function middleOf({ solids }) {
-  const parts = solids.map(({ box, ball, mid, d, af, at, from, to }) => {
-    if (ball) return { size: (Math.PI * ball ** 3) / 6, mid: [...at, mid] };
+  const parts = solids.map(({ box, ball, mid, wide = ball, d, af, along, at, from, to }) => {
+    if (ball) return { size: Math.PI * wide * (ball ** 2 / 4 - wide ** 2 / 12), mid: [...at, mid] };
     if (box) return { size: [0, 1, 2].reduce((all, k) => all * (box[1][k] - box[0][k]), 1), mid: box[0].map((v, k) => (v + box[1][k]) / 2) };
-    return { size: (to - from) * (af ? (af * af * Math.sqrt(3)) / 2 : (Math.PI * d * d) / 4), mid: [...at, (from + to) / 2] };
+    return { size: (to - from) * (af ? (af * af * Math.sqrt(3)) / 2 : (Math.PI * d * d) / 4), mid: along ? [(from + to) / 2, ...at] : [...at, (from + to) / 2] };
   });
   const whole = parts.reduce((sum, { size }) => sum + size, 0);
   return [0, 1, 2].map((k) => parts.reduce((sum, { size, mid }) => sum + size * mid[k], 0) / whole);

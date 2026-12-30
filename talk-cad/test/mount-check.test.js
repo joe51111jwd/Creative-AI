@@ -95,3 +95,10 @@ test('the example in the prompt gives nothing, and is told without its cut', () 
   quiet(part);
   told({ ...part, features: part.features.filter((f) => f.id !== 'motor_seat') });
 });
+
+test('the opening for a reducer has several bolt circles, and none of them holds a motor that is not on it', () => {
+  const opening = { id: 'opening', type: 'bought', op: 'cut', part: 'harmonic reducer CSG-17', axis: '+Z', at: [0, 0, 0], gap: 0.2 };
+  const wide = plate({ shape: { kind: 'rect', w: 120, h: 120 } });
+  told(partOf(wide, opening, motor()));
+  quiet(partOf(wide, opening, motor(), seat()));
+});

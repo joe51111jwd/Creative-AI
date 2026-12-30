@@ -11,6 +11,9 @@
 //   weight: in g, where the maker gives it.    stall: the torque at which a servo stands still, in kgf cm, at the lowest voltage given.
 //   travel: how many degrees a servo turns from end to end, where the maker gives it. A motor without it that is no servo turns on and on.
 //   holds: the holding torque of a stepper motor, the most it can hold up at its full current, in kgf cm.
+//   ratio: how many times the input of a reducer turns for one turn of its output.
+//   bears: the torque that the output of a reducer can carry all the time, in kgf cm: the rated torque of its maker.
+//   efficiency: the share of the torque times the ratio that comes out of a reducer, from 0 to 1. The rest is lost to friction.
 //   rated: the torque that an industrial servo motor can give all the time without getting too hot, in kgf cm. All of it counts, where
 //     only half of `stall` or `holds` does.    watts: the power it is sold by.
 // A rod or a screw with `clear` is at least that wide in an opening. One with `hole` is pressed or melted into the plastic: its opening
@@ -42,9 +45,9 @@ function servo({ body: [len, wide, high], end, ears, screws, boss, shaft, weight
 }
 
 // The hole a screw goes through freely: ISO 273, medium.
-const CLEAR = { 1.6: 1.8, 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9 };
+const CLEAR = { 1.6: 1.8, 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9, 10: 11 };
 
-// How far the holes of a horn go into the piece that lies against it.
+// How far the holes of a horn or a reducer go into the piece that lies against it.
 const INTO_PIECE = 10;
 
 // The horn on the shaft of a servo, with its "axis" the way the shaft points. "at" is on the line of the shaft, in the face that
@@ -85,6 +88,47 @@ function stepper({ wide, long, flange = long, notch, boss, shaft, screws, weight
     weight,
     holds,
   };
+}
+
+// A reducer, which makes a motor slower and stronger, as plain rounds without its teeth. "at" is the middle of the face that is bolted to
+// the fixed piece, and "axis" points to the output, which the driven piece is bolted to. The motor goes into the bore at the other end.
+//   rounds: { d, from, to, seat }, from the motor to the output    bore: { d, from, to }, for the shaft of the motor
+//   circles: the bolt circles, first that of the fixed piece and then that of the output, each { d, clear, circle, from, to } with its
+//     holes at `turns`, in degrees from X
+const evenly = (count) => Array.from({ length: count }, (_, i) => (360 * i) / count);
+const reducer = ({ rounds, bore, circles, ...strength }) => ({
+  solids: rounds.map((round) => ({ ...round, at: [0, 0] })),
+  screws: circles.map(({ circle, turns, ...hole }) => ({
+    ...hole, at: turns.map((deg) => (deg * Math.PI) / 180).map((a) => [(circle / 2) * Math.cos(a), (circle / 2) * Math.sin(a)]),
+  })),
+  hollows: [{ ...bore, at: [0, 0] }],
+  ...strength,
+});
+
+// The torque in kgf cm of one in Nm, as makers of reducers give it.
+const fromNm = (torque) => Math.round(torque * 10.19716);
+
+// A Harmonic Drive CSG-2UH unit with a ratio of 100. The letters are those of table 2.1.5 in its catalogue, linked below: along the axis
+// `C` is from the output to the face that is bolted on, and `D` and `G` are how far the hub and the ring around it stick out behind that.
+//   mount: { screw, d, count, circle: a }    output: { screw, deep, count, circle: X }
+function harmonic({ A, C, D, F, G, I, J, L, N, O, P, Q, T, U, k, y, mount, output, torque, weight }) {
+  return reducer({
+    rounds: [
+      { d: y, from: -D, to: -G },
+      { d: T, from: -G, to: 0 },
+      { d: A, from: 0, to: F, seat: true },
+      { d: O, from: F, to: C - I },
+      { d: P, from: C - I, to: C - J },
+      { d: Q, from: C - J, to: C - L },
+      { d: k, from: C - L, to: C, seat: true },
+    ],
+    bore: { d: U, from: -D, to: N - G },
+    circles: [
+      { d: mount.d, clear: CLEAR[mount.screw], circle: mount.circle, turns: evenly(mount.count), from: -INTO_PIECE, to: F },
+      { d: output.screw, clear: CLEAR[output.screw], circle: output.circle, turns: evenly(output.count), from: C - output.deep, to: C + INTO_PIECE },
+    ],
+    ratio: 100, bears: fromNm(torque), efficiency: 0.72, weight,
+  });
 }
 
 // An industrial servo motor, which has the front of a stepper. The block its cables come out of stands on the -X side of the body.
@@ -469,6 +513,45 @@ const PARTS = {
     screws: { d: 3, clear: CLEAR[3], at: [[-20.6, -8.75], [-20.6, 8.75]], from: -27.8, to: 9.8 },
     shaft: 5.4,
   },
+  // Harmonic Drive CSG-17-100-2UH and CSG-25-100-2UH, closed units with an output bearing. Pages 109 to 117 of
+  // https://harmonicdrive.de/fileadmin/Downloads/Produkte/Kataloge/Harmonic_Drive_Gears_EN_1053522.pdf give all sizes, the weight and
+  // the rated torque, which is for 2000 turns a minute at the input. It may be 51 and 140 Nm on average where the motor turns slower.
+  // Read off drawings: the efficiency, from the curve for 2000 turns a minute at 20 degrees, and that a hole of each circle is on one line
+  // through the middle, which is X here. Left out: the threaded holes between those for the screws, the keyway and the hole in the output.
+  'harmonic reducer CSG-17': harmonic({
+    A: 79, C: 37, D: 8, F: 8, G: 2, I: 16.5, J: 4.5, L: 0.5, N: 20.7, O: 63, P: 62, Q: 49.5, T: 48, U: 8, k: 38, y: 18,
+    mount: { screw: 4, d: 4.5, count: 8, circle: 71 }, output: { screw: 5, deep: 10, count: 6, circle: 27 }, torque: 31, weight: 680,
+  }),
+  'harmonic reducer CSG-25': harmonic({
+    A: 107, C: 46, D: 6, F: 10, G: 3, I: 18.5, J: 4.5, L: 0.5, N: 21.6, O: 86, P: 85, Q: 73, T: 67, U: 14, k: 58, y: 26,
+    mount: { screw: 5, d: 5.5, count: 10, circle: 96 }, output: { screw: 8, deep: 12, count: 8, circle: 42 }, torque: 87, weight: 1500,
+  }),
+  // Nabtesco Neco-25 with housing B, a ratio of 81 and no motor adapter: the closed unit with the cycloidal gear of the RV-25N in it. The
+  // catalogues of the bare RV gears have no bolt circles. Pages 8 to 11 of
+  // https://www.nabtesco.de/fileadmin/04_Service/05_Downloads/01_Produktkataloge/Neco_catalogue_EN_web.pdf give the sizes, the weight, the
+  // rated torque, at 15 turns a minute of the output, and the efficiency, which is that at the start.
+  // Its face lies against the back of the fixed piece, and the output goes through that. The bore takes a shaft of 19, or of 14 or 16 with
+  // a bushing, and is as deep here as the longest shaft it takes. Read off the drawing: the angles of the holes, but for the 22.5 that is
+  // given. Towards the motor the housing narrows from 113 to 78 as a cone: here it is 113 all the way. The two threads that push it off
+  // and the shallow hole of 24 in the output are left out.
+  'cycloidal reducer Neco-25': reducer({
+    rounds: [
+      { d: 48, from: -105.1, to: -92 }, // the clamp for the shaft, with the room its screw needs as it turns
+      { d: 60, from: -92, to: -86.5 },
+      { d: 113, from: -86.5, to: -30.5 },
+      { d: 133, from: -30.5, to: 0, seat: true },
+      { d: 113, from: 0, to: 24.8 },
+      { d: 94, from: 24.8, to: 30.5, seat: true },
+    ],
+    bore: { d: 19, from: -105.1, to: -69.5 },
+    circles: [
+      { d: 5.8, clear: CLEAR[5], circle: 123.5, turns: evenly(16), from: -30.5, to: INTO_PIECE },
+      { d: 10, clear: CLEAR[10], circle: 65, turns: evenly(3).flatMap((turn) => [turn - 22.5, turn + 22.5]), from: 16, to: 30.5 + INTO_PIECE },
+      { d: 6, clear: CLEAR[6], circle: 73, turns: evenly(3), from: 20.5, to: 30.5 + INTO_PIECE }, // three more in the output
+      { d: 5, clear: CLEAR[5], circle: 68, turns: evenly(4), from: -86.5 - INTO_PIECE, to: -74.5 }, // for the plate of the motor
+    ],
+    ratio: 81, bears: fromNm(245), efficiency: 0.8, weight: 6700,
+  }),
   // Bore, outside and width from ISO 15, as in https://github.com/boltsparts/BOLTS/blob/master/data/bearings.blt
   'bearing 623': bearing(3, 10, 4),
   'bearing 625': bearing(5, 16, 5),
@@ -657,6 +740,7 @@ const HORNS = { 'horn standard': 'round', 'horn micro': 'two-armed' };
 
 /**
  * What to buy, from a list of { part, len, count }: "4 standard servos, 4 round horns for a standard or strong servo, 1 5 to 8 mm coupling, 8 M3 screws 12 long, 2 8 mm rods 300 long, 1 10 mm ball stud with an M6 thread".
+ * A reducer is sold in several ratios, so its own is said: "1 CSG-17 harmonic reducer with a ratio of 100".
  * A belt is drawn and not in PARTS, so it is { part: 'belt', len, wide, count }: "1 belt 214.2 mm long and 6 mm wide".
  * So is a spring, { part: 'spring', wide, wire, len, turns, legs, count }: "2 springs 10 mm wide, 1 mm wire, 30 mm long, 8 turns".
  */
@@ -673,13 +757,14 @@ export const toBuy = (list) => list.map(({ part, len, wide, wire, turns, legs, c
   const [, kind, size] = part.match(/^(.+) (.+)$/);
   if (kind === 'flange motor') return `${count} ${boughtPart(part).watts} W servo motor${plural} with ${size.startsWith('8') ? 'an' : 'a'} ${size.replace('mm', ' mm')} flange`;
   if (HORNS[part]) return `${count} ${HORNS[part]} horn${plural} for a ${boughtPart(part).sits.on.map((name) => name.replace('servo ', '')).join(' or ')} servo`;
+  if (kindOf(part) === 'reducer') return `${count} ${size} ${kind}${plural} with a ratio of ${boughtPart(part).ratio}`;
   const said = size.replace('nema', 'NEMA ').replace(/mm$/, ' mm').replace(/^([\d.]+)x([\d.]+)$/, '$1 to $2 mm');
   return `${count} ${said} ${kind}${plural}${len ? ` ${len} long` : ''}`;
 }).join(', ');
 
 /**
  * The kind of a part as TO_BUY in model.js has it: a lead screw is no screw to fasten with, and its nut is a nut, but a lock nut,
- * a flange motor and a ball stud are kinds of their own. A belt or a spring has no size in its name.
+ * a flange motor and a ball stud are kinds of their own. A harmonic and a cycloidal reducer are both a reducer. A belt or a spring has no size in its name.
  */
 export const kindOf = (part) => (PULLEY.test(part) ? 'pulley' : part.match(/(lead screw|lock nut|flange motor|ball stud|\S+) \S+$/)?.[1] ?? part);
 

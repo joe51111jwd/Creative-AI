@@ -59,6 +59,8 @@ test('Claude is told every bought part by name, and how to put one into a machin
     assert.match(entry, /8 \("horn standard", which fits "servo standard" and "servo strong"\) or 8\.5 \("horn micro", which fits "servo micro"\) further along "axis"/);
     assert.match(entry, /"gearmotor TT" \(-53 to 16\.2, -11\.25 to 11\.25, -27\.8 to 9\.8, shaft 5\.4\)/);
     assert.match(entry, /on "gearmotor TT".* the motor lies to the minus side of the first sketch direction.* two flats, 3\.6 apart/);
+    assert.match(entry, /"harmonic reducer CSG-17" \(-39\.5 to 39\.5, -39\.5 to 39\.5, -8 to 37, ratio 100, carries 316 kgf cm, bore 8\)/);
+    assert.match(entry, /A reducer sits between the motor and a joint that carries much/);
     assert.match(entry, /"len" is only for screws, rods, lead screws, profiles and linear rails, which always need it/);
     assert.match(entry, /A piece driven by a servo is instead fastened to its horn/);
     assert.match(entry, /turning base of a robot arm, a crane or a large turntable gets one "crossed-roller bearing" or "slewing bearing".* one of its rings is screwed to the base and the other to the piece that turns/);

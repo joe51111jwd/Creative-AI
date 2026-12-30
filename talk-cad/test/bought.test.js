@@ -42,6 +42,9 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'flange motor 80mm': [93.5, 80, 155.8],
   'gearmotor N20': [12, 10, 35.2],
   'gearmotor TT': [69.2, 22.5, 37.6],
+  'harmonic reducer CSG-17': [79, 79, 45],
+  'harmonic reducer CSG-25': [107, 107, 52],
+  'cycloidal reducer Neco-25': [133, 133, 135.6],
   'bearing 623': [10, 10, 4],
   'bearing 625': [16, 16, 5],
   'bearing 626': [19, 19, 6],
@@ -762,6 +765,59 @@ for (const [part, { d, clear, at, shaft, thick, along }] of Object.entries(gearm
   });
 }
 
+const reducers = { // from the data sheets: the bolt circles as [holes, circle, d, clear, from, to], with from and to as far as the part goes
+  'harmonic reducer CSG-17': {
+    ends: [-8, 37], bore: [8, -8, 18.7], fixed: [8, 71, 4.5, 4.5, 0, 8], output: [6, 27, 5, 5.5, 27, 37],
+    fields: { ratio: 100, bears: 316, efficiency: 0.72, weight: 680 },
+  },
+  'harmonic reducer CSG-25': {
+    ends: [-6, 46], bore: [14, -6, 18.6], fixed: [10, 96, 5.5, 5.5, 0, 10], output: [8, 42, 8, 9, 34, 46],
+    fields: { ratio: 100, bears: 887, efficiency: 0.72, weight: 1500 },
+  },
+  'cycloidal reducer Neco-25': {
+    ends: [-105.1, 30.5], bore: [19, -105.1, -69.5], fixed: [16, 123.5, 5.8, 5.5, -30.5, 0], output: [6, 65, 10, 11, 16, 30.5],
+    fields: { ratio: 81, bears: 2498, efficiency: 0.8, weight: 6700 },
+  },
+};
+for (const [part, { ends, bore, fixed, output, fields }] of Object.entries(reducers)) {
+  const rod = (at, d, from, to) => made({ id: 'rod', type: 'cylinder', at: [...at, from], d, h: to - from });
+
+  test(`a ${part} has the ends, the bore, both bolt circles and the strength of its data sheet`, () => {
+    const { ratio, bears, efficiency, weight, screws } = boughtPart(part);
+    assert.deepEqual({ ratio, bears, efficiency, weight }, fields);
+    const solid = made(servo(part));
+    solid.boundingBox.bounds.forEach((corner, i) => near(corner[2], ends[i]));
+    const [across, start, end] = bore;
+    near(measureVolume(solid.intersect(rod([0, 0], across + 0.2, start, end))), (disc(across + 0.2) - disc(across)) * (end - start));
+    for (const [nth, [count, circle, d, , from, to]] of [fixed, output].entries()) {
+      const { at } = screws[nth];
+      assert.equal(new Set(at.map((spot) => spot.map((v) => v.toFixed(3)).join())).size, count);
+      for (const spot of at) {
+        near(Math.hypot(...spot), circle / 2);
+        near(measureVolume(solid.intersect(rod(spot, d + 0.2, from, to))), (disc(d + 0.2) - disc(d)) * (to - from));
+      }
+    }
+  });
+
+  test(`the piece behind and the piece in front of a ${part} get its seat and its screw holes`, () => {
+    const { screws } = boughtPart(part);
+    const cut = servo(part, { op: 'cut', gap: 0.2 });
+    const isBehind = part.startsWith('cycloidal'); // its output goes through the fixed piece, and the others lie in front of that
+    const pieces = [[isBehind ? 0 : -5, fixed, 0], [ends[1], output, 1]];
+    for (const [from, [, , , clear], nth] of pieces) {
+      const plate = made({ ...block, at: [0, 0, from], depth: 5, shape: { kind: 'rect', w: 160, h: 160 } }, cut);
+      assert.ok(measureVolume(plate.intersect(made(servo(part)))) < 1e-6);
+      for (const spot of screws[nth].at) {
+        near(measureVolume(plate.intersect(rod(spot, clear + 0.2, from, from + 5))), (disc(clear + 0.2) - disc(clear)) * 5);
+      }
+    }
+    const seat = made({ ...block, at: [0, 0, -5], depth: 10, shape: { kind: 'rect', w: 160, h: 160 } }, cut);
+    const solid = made(servo(part));
+    assert.ok(measureVolume(seat.intersect(solid.clone().translate([0.19, 0, 0]))) < 1e-6, 'room at the side');
+    assert.ok(measureVolume(seat.intersect(solid.clone().translate([0.3, 0, 0]))) > 0.1, 'and no more than the gap');
+  });
+}
+
 test('a 28BYJ-48 has its shaft 8 beside the middle of its body, and sits in an opening from either side of its ears', () => {
   const part = 'stepper 28BYJ-48';
   const { screws: { at: [one, other] } } = boughtPart(part);
@@ -923,6 +979,9 @@ test('what to buy names every kind of part, and screws by their length', () => {
   for (const words of ['what servo motors do i need', 'what flange motors do i need']) assert.equal(buySaid(motors, buyAsked(words)), 'To buy: 1 400 W servo motor with a 60 mm flange.');
   assert.equal(buySaid(motors, buyAsked('which motors do i need')), 'To buy: 1 400 W servo motor with a 60 mm flange, 1 NEMA 34 stepper.');
   assert.equal(toBuy([{ part: 'lead screw nut T8', count: 1 }]), '1 T8 lead screw nut');
+  const reducers = [{ part: 'harmonic reducer CSG-17', count: 1 }, { part: 'cycloidal reducer Neco-25', count: 2 }];
+  assert.equal(toBuy(reducers), '1 CSG-17 harmonic reducer with a ratio of 100, 2 Neco-25 cycloidal reducers with a ratio of 81');
+  assert.equal(buySaid([...reducers, { part: 'stepper nema17', count: 1 }], buyAsked('what reducers do i need')), `To buy: ${toBuy(reducers)}.`);
   const ballStuds = [{ part: 'ball stud 8mm', count: 1 }, { part: 'ball stud 10mm', count: 2 }, { part: 'ball stud 13mm', count: 1 }];
   assert.equal(toBuy(ballStuds), '1 8 mm ball stud with an M5 thread, 2 10 mm ball studs with an M6 thread, 1 13 mm ball stud with an M8 thread');
   for (const words of ['what do i need to buy', 'what ball studs do i need']) assert.equal(buySaid(ballStuds, buyAsked(words)), `To buy: ${toBuy(ballStuds)}.`, words);
@@ -990,7 +1049,7 @@ test('"what do I need to buy" is answered with the counts and lengths in the mod
   assert.equal(answer('which linear rails do i need', slide), 'To buy: 1 MGN9 linear rail 195 long.');
   assert.equal(answer('how many rails and carriages do i need', slide), 'To buy: 1 MGN9 linear rail 195 long, 1 MGN9H carriage.');
   assert.equal(answer('what carriages do i need'), 'The model has no carriages to buy.');
-  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs to buy.');
+  assert.equal(answer('what do i need to buy', partOf(bracket, window)), 'The model has no motors, reducers, bearings, rods, pulleys, couplings, profiles, rails, screws, nuts, lock nuts, washers, inserts, magnets or ball studs to buy.');
   const coupled = partOf(servo('coupling 5x8'), servo('screw M3', { id: 'screw', len: 12, at: [40, 0, 0] }));
   for (const words of ['what couplings do i need', 'which shaft couplers do i need to buy']) assert.equal(answer(words, coupled), 'To buy: 1 5 to 8 mm coupling.');
   assert.equal(answer('what couplings do i need'), 'The model has no couplings to buy.');

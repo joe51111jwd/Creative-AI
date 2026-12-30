@@ -40,8 +40,24 @@ test('a wrong rise tells the right one', () => {
   one(clamp(9, {}, { axis: [0, 0, 5] }), 'screw_turn', /send "rise":2$/);
 });
 
-test('a negative rise is wrong, as a thread is right-handed', () => {
-  one(clamp(-2), 'screw_turn', /rise of -2 mm .* always right-handed: send "rise":2$/);
+test('a negative rise is wrong for a right-handed thread, and right for a left-handed one', () => {
+  one(clamp(-2), 'screw_turn', /rise of -2 mm .* without "hand":"left" is right-handed: send "rise":2$/);
+  const left = { hand: 'left' };
+  quiet(clamp(-2, left));
+  quiet(lid('-pitch', { ...left, pitch: 'pitch' }));
+  quiet(clamp(2, { hand: 'right' }));
+  one(clamp(2, left), 'screw_turn', /rise of 2 mm .* with "hand":"left" is left-handed: send "rise":-2$/);
+  one(clamp(-9, { ...left, pitch: 'pitch*1' }), 'screw_turn', /pitch of 2 mm: send "rise":"-\(pitch\*1\)"$/);
+});
+
+test('a left-handed screw that turns in place moves its nut the other way', () => {
+  const left = { ridge: { hand: 'left' }, cut: { hand: 'left' } };
+  quiet(press('2/360', left));
+  one(press('-2/360', left), 'screw_turn', /the wrong way for its thread, as .* is left-handed: send "ratio":"2\/360"$/);
+  quiet(press('2/360', { ridge: left.ridge }), 'a nut that does not go on the screw');
+  const both = clamp(9);
+  both.features.push(thread('screw', { ...left.ridge, id: 'other', at: [0, 0, 40] }));
+  quiet(both, 'a screw with a left and a right end');
 });
 
 test('a nut on a screw that turns in place moves one pitch for each turn', () => {

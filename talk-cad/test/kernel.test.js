@@ -9927,3 +9927,83 @@ test('a piece that stands open is measured as it is closed', () => {
   kernel.build(part([]));
   assert.equal(kernel.sizeOf('lid'), null, 'nothing is left of it');
 });
+
+// A rod with a long ridge along `axis`, and a nut that has the groove for it.
+function screwAlong(axis, more) {
+  const winds = { type: 'thread', axis, d: 20, pitch: 4, h: 30, depth: 1.5, ...more };
+  const nut = (id, op, d) => ({ id, group: 'nut', type: 'cylinder', op, axis, d, h: 12 });
+  return {
+    ridge: { id: 'ridge', ...winds },
+    rod: { id: 'rod', type: 'cylinder', axis, d: 17, h: 30 },
+    nut: [nut('nut', 'add', 28), nut('bore', 'cut', 17.6), { id: 'groove', group: 'nut', op: 'cut', gap: 0.3, ...winds }],
+  };
+}
+const solidsOf = (steps) => {
+  clean(kernel.build(part(steps)));
+  return kernel.body().solids.map((solid) => solid.clone());
+};
+const LEFT_HAND = { hand: 'left' };
+
+test('a left-handed thread is the mirror image of a right-handed one', () => {
+  // Each mirror is a plane through the axis and the place where the helix starts.
+  const cases = [
+    ['+Z', 'XZ', ({ rod, ridge }) => [{ ...rod, h: 9 }, ridge]],
+    ['-X', 'XZ', ({ nut }) => nut],
+    ['+Y', 'YZ', ({ ridge }) => [ridge]],
+  ];
+  for (const [axis, plane, steps] of cases) {
+    const [[right], [wound]] = [{}, LEFT_HAND].map((more) => solidsOf(steps(screwAlong(axis, { h: 9, ...more }))));
+    const volume = measureVolume(wound);
+    near(volume, measureVolume(right), 1e-4);
+    const rest = measureVolume(wound.cut(right.mirror(plane)));
+    assert.ok(Math.abs(rest) < volume * 1e-4, `${axis}: ${rest} of ${volume} is left`);
+  }
+});
+
+// Whether the solid is there a quarter turn after the start of a ridge along +Z, for one hand: 1 for right, -1 for left.
+const isAtQuarter = (solid, hand) => measureDistanceBetween(makeVertex([0, hand * 9.5, 2.5]), solid) < 1e-6;
+
+function goesThrough(axis, ...angles) {
+  const dir = ['X', 'Y', 'Z'].map((l) => (l === axis[1] ? Number(`${axis[0]}1`) : 0));
+  const { rod, ridge, nut } = screwAlong(axis, { h: 14, ...LEFT_HAND });
+  const [bolt, own] = solidsOf([{ ...rod, h: 14 }, ridge, ...nut]);
+  for (const angle of angles) {
+    const turned = own.clone().rotate(angle, [0, 0, 0], dir).translate(dir.map((x) => (x * -4 * angle) / 360));
+    assert.ok(measureVolume(bolt.clone().intersect(turned)) < 1e-6, `${axis}: turned by ${angle} it moves back`);
+  }
+}
+
+test('a left-handed rod does not touch its left-handed nut', () => goesThrough('+X', 0));
+
+test.slow('a left-handed rod goes through its left-handed nut, on every axis', () => {
+  for (const axis of ['+Z', '-Z', '+X', '-X', '+Y', '-Y']) goesThrough(axis, 0, 200);
+});
+
+test('a left-handed rod runs into a right-handed nut', () => {
+  const [other, own] = [{}, LEFT_HAND].map((more) => screwAlong('+Z', { h: 14, ...more }));
+  const [bolt] = solidsOf([own.rod, own.ridge]);
+  assert.deepEqual([bolt, ...[own, other].map(({ nut }) => solidsOf(nut)[0])].map((solid) => isAtQuarter(solid, -1)), [true, false, true]);
+});
+
+test('the hand of a thread is told apart from an earlier build, and any other hand is refused', () => {
+  const { rod, ridge } = screwAlong('+Z', { h: 14 });
+  for (const [hand, way] of [[undefined, 1], ['left', -1], ['right', 1], ['left', -1]]) {
+    const [solid] = solidsOf([rod, { ...ridge, hand }]);
+    assert.deepEqual([isAtQuarter(solid, way), isAtQuarter(solid, -way)], [true, false], hand);
+  }
+  const { problems } = kernel.build(part([rod, { ...ridge, hand: 'both' }]));
+  assert.deepEqual(problems.map(({ level, text }) => [level, text]), [['error', '"hand" must be "left" or "right", not "both"']]);
+});
+
+test('a long left-handed thread is joined with its rod as quickly as a right-handed one', () => {
+  const build = (hand, h) => {
+    const { rod, ridge } = screwAlong('+Z', { pitch: 2.5, h, hand });
+    const start = process.cpuUsage();
+    const { volume } = kernel.build(part([{ ...rod, h: 52 }, ridge]));
+    const { user, system } = process.cpuUsage(start);
+    return { volume, took: (user + system) / 1e6 };
+  };
+  const [, own, right] = [build('left', 49.8), build('left', 50), build('right', 50)];
+  near(own.volume, right.volume, 1e-4);
+  assert.ok(own.took < 2.5 * right.took, `took ${own.took} s, the right-handed one ${right.took} s`);
+});

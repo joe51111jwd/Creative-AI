@@ -988,7 +988,7 @@ function applyRemove(part, id) {
 }
 
 // Words in a step, joint or tie that are never sizes: what is under these keys, and these values.
-const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'side', 'text', 'case', 'part'];
+const PLAIN_KEYS = ['id', 'label', 'group', 'groups', 'joints', 'along', 'on', 'of', 'for', 'outside', 'type', 'op', 'kind', 'axis', 'open', 'face', 'dir', 'mirror', 'thread', 'side', 'text', 'case', 'part', 'hand'];
 const PLAIN_VALUES = ['all', 'through'];
 // The axis of a joint and the slot of a tie may also be a direction, with sizes in it.
 const isPlain = (key, value) => PLAIN_KEYS.includes(key) && !(['axis', 'along'].includes(key) && Array.isArray(value));

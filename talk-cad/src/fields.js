@@ -16,7 +16,7 @@ const STEPS = table({
   revolve: 'profile! angle',
   tube: 'd! wall bend path! smooth',
   spring: 'd! wire! h! turns! legs angle to',
-  thread: 'd! pitch! h! depth! gap',
+  thread: 'd! pitch! h! depth! gap hand',
   gear: 'teeth! module! h! bore! play turn helix herringbone inside cone partner shafts',
   cam: 'tie! d! h! roller!',
   rack: 'face! teeth! module! w! back! play',
@@ -80,7 +80,7 @@ const INSIDE = table({
 });
 
 // Fields that never hold a size: they are true or false, or words.
-const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'herringbone', 'part', 'inner', 'tie'];
+const NO_SIZES = ['off', 'both', 'tip', 'smooth', 'ruled', 'centered', 'side', 'text', 'case', 'outside', 'inside', 'herringbone', 'part', 'inner', 'tie', 'hand'];
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isGiven = (v) => (v ?? null) !== null;

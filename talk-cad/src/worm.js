@@ -20,7 +20,7 @@ function threadOn(joint, part, scope) {
   const [d, pitch, depth, h] = [step.d, step.pitch, step.depth, step.h].map((v) => evaluate(v, scope));
   if (!(d > 0 && pitch > 0 && depth > 0 && h > 0)) return null; // the build report tells
   if (Math.abs(dot(dir, joint.dir)) < PARALLEL || fromAxis(mid, joint) > OFF * pitch) return null; // only carried along
-  return { name: joint.group, d, pitch, depth, h, mid };
+  return { name: joint.group, d, pitch, depth, h, mid, way: step.hand === 'left' ? -1 : 1 };
 }
 
 function faultsOf(tie, part, scope) {
@@ -50,7 +50,7 @@ function faultsOf(tie, part, scope) {
   if (Math.abs(apart - right) > APART_OFF * module) texts.push(`${both} have their axes ${mm(apart)} apart but mesh at ${mm(right)}`);
 
   // A right-handed thread that turns in place moves its ridges against its own axis, and takes the near side of the wheel along.
-  const each = -Math.sign(above) / teeth;
+  const each = (-Math.sign(above) * worm.way) / teeth;
   const turns = turn === joints[0] ? each : 1 / each;
   if (carriedAlike(part, pair) && Math.abs(ratio - turns) > RATIO_OFF * Math.abs(turns)) {
     const size = turn === joints[0] ? `1/${teeth}` : `${teeth}`;

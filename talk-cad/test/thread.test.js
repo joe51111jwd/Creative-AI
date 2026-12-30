@@ -332,6 +332,7 @@ test('a pocket for a nut follows its outside and not the groove in it', () => {
 test('the guide tells a thread that shows from one that is only named', () => {
   assert.match(GUIDE, /\nthread {4}\{"id","type":"thread".*when the thread has to be seen or printed/);
   assert.match(GUIDE, /For a tapped hole keep the "thread" field on the hole\./);
+  assert.match(GUIDE, /"hand":"left" makes a left-handed one.*turnbuckle.*left pedal.*negative "rise"/);
   assert.match(GUIDE, /For a screw lid, cap or nut, give both pieces a "thread" with the same d, pitch, .*"gap":0\.3 to 0\.4/);
 });
 

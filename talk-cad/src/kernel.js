@@ -1636,11 +1636,12 @@ export function createKernel(r) {
 
   // One edge per turn: swept along a single long edge, OpenCascade quietly gives
   // a wrong solid from about 35 turns, and is far slower before that.
-  function helixEdges(pitch, turns, rad, start, dir) {
+  // With -1 for `way` it winds left-handed, from the same start.
+  function helixEdges(pitch, turns, rad, start, dir, way = 1) {
     const count = Math.ceil(turns);
     const part = turns / count;
     return Array.from({ length: count }, (_, i) => (
-      r.makeHelix(pitch, pitch * part, rad, add(start, dir, pitch * part * i), dir).rotate(360 * part * i, start, dir).edges
+      r.makeHelix(pitch, pitch * part, rad, add(start, dir, pitch * part * i), dir, way < 0).rotate(360 * part * i * way, start, dir).edges
     )).flat();
   }
 
@@ -1677,8 +1678,9 @@ export function createKernel(r) {
   }
 
   // The sizes of the ridge of a screw thread: "d" is measured over it, and all of it lies within "h". Its foot goes a
-  // little deeper than "depth", into the body it winds around.
+  // little deeper than "depth", into the body it winds around. "way" is 1 for a right-handed one and -1 for a left-handed one.
   function ridgeOf(f, num) {
+    if (isGiven(f.hand) && !['left', 'right'].includes(f.hand)) throw new Error(`"hand" must be "left" or "right", not ${JSON.stringify(f.hand)}`);
     const [d, pitch, h, depth] = [f.d, f.pitch, f.h, f.depth].map(num);
     if (![d, pitch, h, depth].every((v) => v > 0)) throw new Error('thread diameter, pitch, length and depth must be more than 0');
     const high = depth * (1 + RIDGE.sunk);
@@ -1694,15 +1696,15 @@ export function createKernel(r) {
     const turns = (h - wide) / pitch;
     if (!(turns > 0.01)) throw new Error(`a thread of ${mm(h)} long has no room for its ridge, which is ${mm(wide)} wide: make it longer or use a smaller pitch`);
     if (turns > 60) throw new Error('a thread can have at most 60 turns');
-    return { d, pitch, h, depth, high, foot, top, wide, turns };
+    return { d, pitch, h, depth, high, foot, top, wide, turns, way: f.hand === 'left' ? -1 : 1 };
   }
 
   // Winds an outline of [away from the foot, along the axis] points around the axis, from `start` on.
   // With `whole`, so many full turns come first, each made like the others.
-  function wind(corners, { pitch, foot }, turns, start, dir, whole = 0) {
+  function wind(corners, { pitch, foot, way }, turns, start, dir, whole = 0) {
     const line = r.assembleWire([
-      ...(whole ? helixEdges(pitch, whole, foot, start, dir) : []),
-      ...helixEdges(pitch, turns - whole, foot, add(start, dir, pitch * whole), dir),
+      ...(whole ? helixEdges(pitch, whole, foot, start, dir, way) : []),
+      ...helixEdges(pitch, turns - whole, foot, add(start, dir, pitch * whole), dir, way),
     ]);
     const out = unit(add(line.startPoint.toTuple(), start, -1));
     const spots = corners.map(([away, along]) => add(add(start, out, foot + away), dir, along));
@@ -1864,8 +1866,8 @@ export function createKernel(r) {
   // Joins ridges with the plain round walls they wind around, or gives null when that is not what they do.
   function joinRidges(body, list) {
     const wound = list.map((s) => ridges.get(s));
-    const isMirrored = ({ ways: [dir, u, v] }) => dot(cross(dir, u), v) < 0;
-    if (!wound.every((one) => one && one.ridge.turns >= RIDGE_TURNS + 1 && !isMirrored(one.frame))) return null;
+    const isMirrored = ({ ridge: { way }, frame: { ways: [dir, u, v] } }) => dot(cross(dir, u), v) * way < 0;
+    if (!wound.every((one) => one && one.ridge.turns >= RIDGE_TURNS + 1 && !isMirrored(one))) return null;
     try {
       let { solids } = body;
       for (const { ridge, frame } of wound) {
@@ -1931,14 +1933,14 @@ export function createKernel(r) {
   // Winding a long ridge into its wall is slow, as each turn is cut anew. But all turns are alike: a rod with few of them is
   // joined, one turn of its skin repeated, and that skin put in the place of the wall. Null when it gives no good solid.
   function joinRidge(solid, wall, ridge, { at, ways: [dir, u, v] }) {
-    const { pitch, turns, top, d } = ridge;
+    const { pitch, turns, top, d, way } = ridge;
     const along = (p) => dot(add(p, at, -1), dir);
     const angleOf = (p) => Math.atan2(dot(add(p, at, -1), v), dot(add(p, at, -1), u)) * (180 / Math.PI);
     // The wall falls apart where the ridge crosses its seam, and only between the inner crossings are its pieces alike.
     const more = Math.floor(turns - RIDGE_TURNS - (((angleOf(wall.seam) + 360 + 1e-6) % 360) / 360));
     if (more < 1) return null;
     const few = turns - more;
-    const turnedTo = (shape, from, angle) => shape.rotate(angle - angleOf(from), at, dir);
+    const turnedTo = (shape, from, angle) => shape.rotate((angle - angleOf(from)) * way, at, dir);
     const plain = r.makeCylinder(wall.rad, wall.high - wall.low - more * pitch, add(at, dir, wall.low), dir);
     const rod = turnedTo(plain, plain.edges.find((e) => e.geomType === 'LINE').startPoint.toTuple(), angleOf(wall.seam));
     const start = r.assembleWire(helixEdges(1, 1, 1, at, dir)).startPoint.toTuple();
@@ -1982,7 +1984,7 @@ export function createKernel(r) {
   // Each follows the ridge, larger by the gap, and runs on out of every end of the body that is open to it.
   function grooves(f, num, body, warn) {
     const ridge = ridgeOf(f, num);
-    const { d, pitch, h, depth, high, top, wide, turns } = ridge;
+    const { d, pitch, h, depth, high, top, wide, turns, way } = ridge;
     const gap = num(f.gap ?? 0);
     if (!(gap >= 0)) throw new Error('"gap" must not be less than 0');
     // Moved out by the gap, each slanted side is wider by this at the same height.
@@ -2030,19 +2032,20 @@ export function createKernel(r) {
         return false;
       });
       const back = (from - low) / pitch;
-      return wind(corners, ridge, count, add(at, dir, from), dir).rotate(360 * back, at, dir);
+      return wind(corners, ridge, count, add(at, dir, from), dir).rotate(360 * back * way, at, dir);
     });
     if (thin) warn(`its groove goes right through the wall, which is too thin for it: make the outside there wider than ${mm(d + 2 * gap)}, or use a lower ridge or a smaller gap`);
     return list;
   }
 
   // For each "at" of a thread, where its copies go: the start, the way along it and two ways across, the first
-  // to where its helix starts.
+  // to where its helix starts and the second to where it goes from there.
   function framesOf(f, num) {
+    const { way: hand } = ridgeOf(f, num);
     const { dir } = axisOf(f.axis);
     const u = unit(r.assembleWire(helixEdges(1, 1, 1, [0, 0, 0], dir)).startPoint.toTuple());
     const spots = points(f.at, num);
-    const [from, ...ways] = [[0, 0, 0], dir, u, cross(dir, u)]
+    const [from, ...ways] = [[0, 0, 0], dir, u, cross(dir, u).map((x) => x * hand)]
       .map((way) => copies(spots.map((at) => r.makeVertex(add(at, way))), f, num).map((v) => v.asTuple()));
     const frames = from.map((at, i) => ({ at, ways: ways.map((list) => add(list[i], at, -1)) }));
     const each = frames.length / spots.length;

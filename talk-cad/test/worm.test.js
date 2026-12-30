@@ -49,6 +49,8 @@ test('a wrong sign tells the right one, by which side the wheel is on and which 
   quiet(drive({ z: -38, ratio: '1/30' }), 'the wheel above the worm');
   one(drive({ z: -38 }), /turn at 1\/30$/);
   quiet(drive({ ratio: '1/30', axle: { axis: '-Y' } }));
+  quiet(drive({ ratio: '1/30', thread: { hand: 'left' } }), 'a left-handed worm');
+  one(drive({ thread: { hand: 'left' } }), /turn at 1\/30$/);
   one(drive({ worm: { axis: '-X' } }), /turn at 1\/30$/);
   quiet(drive({ thread: { axis: '-X', at: [15, 0, 38] } }), 'the way a thread is drawn does not change its hand');
 });

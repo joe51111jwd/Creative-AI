@@ -233,6 +233,7 @@ test('no step in the guide has a field that is reported', () => {
   for (const repeat of copies) known({ id: 'a', type: 'hole', repeat });
   // Told in words beside the example.
   known({ id: 'a', type: 'hole', tip: true, thread: 'M6' });
+  known({ id: 'a', type: 'thread', d: 10, pitch: 2, h: 5, depth: 1, hand: 'left' });
   known({ id: 'a', type: 'cylinder', d2: 4 });
   known({ id: 'a', type: 'tube', smooth: true });
   known({ id: 'a', type: 'loft', ruled: false });

@@ -7,7 +7,7 @@ import { drive, linkageProblems, mechanismOf, pointAt } from '../src/linkage.js'
 import { MECHANISMS, findMechanism, findMechanisms } from '../src/mechanisms.js';
 import { gearAcross } from '../src/gear.js';
 import { applyLine, emptyPart, evaluate, tableOf } from '../src/model.js';
-import { driversOf } from '../src/motion.js';
+import { driversOf, orderOf, poseBefore } from '../src/motion.js';
 import { buildPrompt } from '../src/prompt.js';
 import { test as engineTest } from './part.js';
 
@@ -468,6 +468,21 @@ test('the stated lever of a dog clutch slides the jaws in without a hit, and the
     assert.ok(0.2 * long - way > 0.1 * long, 'more than half the hub stays on the shaft');
   }
   for (const N of [3, 4]) assert.ok(2 * (180 / N - 3) < 360 / N, 'a jaw of each hub fits in one pitch');
+});
+
+test('in the stated motion of a dog clutch each shaft is first turned with the jaws apart', () => {
+  says(CLUTCH, 'the first shaft turns alone to 360, the second alone to 360, the lever slides the hub in, then both shafts turn "together" to 720', 'Both shafts get -720 to 720', 'each "to" is a plain number', 'each peg is a pin pushed in from outside');
+  const joints = [
+    ...['first', 'second'].map((id) => turns(id, AHEAD, [0, 0, 0], { min: -720, max: 720 })),
+    { id: 'hub', group: 'hub', on: 'second', type: 'slide', dir: [-1, 0, 0], min: -500, max: 500 },
+    turns('lever', [0, 1, 0], [0, 0, 40], { min: 0, max: 12 }),
+  ];
+  const mechanism = { joints, ties: [{ id: 'fork', joints: ['lever', 'hub'], ratio: 0.7 }] };
+  const [first, second, lever] = [['first', 360], ['second', 360], ['lever', 12]].map(([joint, to]) => ({ joint, to, s: 1 }));
+  const both = { together: [{ ...first, to: 720 }, { ...second, to: 720 }] };
+  const hubBefore = (moves, id) => poseBefore(mechanism, orderOf({ moves }), id)?.hub ?? 0;
+  for (const id of ['first', 'second']) near(hubBefore([first, second, lever, both], id), 0);
+  near(hubBefore([first, lever, both], 'second'), 8.4); // the jaws are in, so turned alone it hits
 });
 
 test('the stated lever of a disc brake brings both pads to the disc, inside the rim and out of the caliper', () => {

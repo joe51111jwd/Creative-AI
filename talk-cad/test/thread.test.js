@@ -1,6 +1,8 @@
 import { test } from './part.js';
 import assert from 'node:assert/strict';
 import { getOC, importSTEP, makeLine, makeVertex, measureDistanceBetween, measureVolume } from 'replicad';
+import { MECHANISMS } from '../src/mechanisms.js';
+import { applyLine, emptyPart } from '../src/model.js';
 import { GUIDE } from '../src/prompt.js';
 import { loadKernel } from './load-kernel.js';
 
@@ -331,4 +333,21 @@ test('the guide tells a thread that shows from one that is only named', () => {
   assert.match(GUIDE, /\nthread {4}\{"id","type":"thread".*when the thread has to be seen or printed/);
   assert.match(GUIDE, /For a tapped hole keep the "thread" field on the hole\./);
   assert.match(GUIDE, /For a screw lid, cap or nut, give both pieces a "thread" with the same d, pitch, .*"gap":0\.3 to 0\.4/);
+});
+
+test.slow('the stated threads of a screw valve and a needle valve can be built', () => {
+  const { about } = MECHANISMS.find((m) => m.name === 'Valve or tap');
+  for (const text of ['the ridge of the spindle is 0.3 * P deep, and the groove in the bonnet has "gap" 0.3', 'P 0.5 to 1 mm with "gap" 0.2 * P', 'the pitch P, 1.5 to 3 mm']) assert.ok(about.includes(text), text);
+  const faults = (pitch, depth, gap) => {
+    const part = emptyPart();
+    const thread = { type: 'thread', at: [0, 0, 0], d: 10, pitch, h: 3 * pitch, depth };
+    for (const feature of [
+      { id: 'cap', type: 'cylinder', at: [0, 0, 0], d: 16, h: 3 * pitch },
+      { id: 'bore', type: 'hole', axis: '+Z', at: [0, 0, 0], d: 10 - 2 * depth + 2 * gap, depth: 'through' },
+      { ...thread, id: 'groove', op: 'cut', gap },
+    ]) applyLine(part, { feature });
+    return kernel.build(part).problems.filter((p) => p.level === 'error');
+  };
+  for (const [P, gap] of [[1.5, 0.3], [3, 0.3], [0.5, 0.1], [1, 0.2]]) assert.deepEqual(faults(P, 0.3 * P, gap), [], `pitch ${P}`);
+  assert.match(faults(2, 1.2, 0.3)[0].text, /next turn/);
 });

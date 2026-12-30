@@ -51,8 +51,19 @@ const outside = { // from the data sheets and the standards; the screws, rods, p
   'bearing 6002': [32, 32, 9],
   'bearing 6004': [42, 42, 12],
   'bearing 6005': [47, 47, 12],
+  'bearing 6006': [55, 55, 13],
+  'bearing 6007': [62, 62, 14],
+  'bearing 6008': [68, 68, 15],
+  'bearing 6010': [80, 80, 16],
   'bearing 6800': [19, 19, 5],
   'bearing 6805': [37, 37, 7],
+  'bearing 6806': [42, 42, 7],
+  'bearing 6808': [52, 52, 7],
+  'bearing 6810': [65, 65, 7],
+  'bearing 30204': [47, 47, 15.25],
+  'bearing 30205': [52, 52, 16.25],
+  'bearing 30206': [62, 62, 17.25],
+  'bearing 30208': [80, 80, 19.75],
   'bearing LM6UU': [12, 12, 19],
   'bearing LM8UU': [15, 15, 24],
   'bearing LM10UU': [19, 19, 29],
@@ -344,8 +355,13 @@ test('a bearing is open in the middle and has a groove between its rings on both
   near(measureVolume(made(servo('bearing 608'))), wide * (disc(22) - disc(8)) - 0.2 * wide * (disc(17.8) - disc(12.2)));
 });
 
+test('a tapered bearing is a plain ring', () => {
+  near(measureVolume(made(servo('bearing 30206'))), 17.25 * (disc(62) - disc(30)));
+});
+
 const bores = {
-  623: 3, 625: 5, 626: 6, 608: 8, 6000: 10, 6001: 12, 6002: 15, 6004: 20, 6005: 25, 6800: 10, 6805: 25, LM6UU: 6, LM8UU: 8, LM10UU: 10,
+  623: 3, 625: 5, 626: 6, 608: 8, 6000: 10, 6001: 12, 6002: 15, 6004: 20, 6005: 25, 6006: 30, 6007: 35, 6008: 40, 6010: 50,
+  6800: 10, 6805: 25, 6806: 30, 6808: 40, 6810: 50, 30204: 20, 30205: 25, 30206: 30, 30208: 40, LM6UU: 6, LM8UU: 8, LM10UU: 10,
 };
 
 test('every bearing goes on its shaft and sits in a seat as wide and deep as it is', () => {
@@ -358,7 +374,8 @@ test('every bearing goes on its shaft and sits in a seat as wide and deep as it 
     const rod = (across) => made({ id: 'rod', type: 'cylinder', at: [0, 0, 0], d: across, h: wide });
     assert.ok(measureVolume(solid.intersect(rod(bore))) < 1e-6, `${part} is open for its shaft`);
     assert.ok(measureVolume(solid.intersect(rod(bore + 0.1))) > 0.1, `${part} is no wider than its shaft`);
-    near(cutOut(part, { gap: 0.1 }), disc(d + 0.2) * wide);
+    const room = { ...block, shape: { kind: 'rect', w: 120, h: 120 } };
+    near(120 * 120 * 100 - measureVolume(made(room, servo(part, { op: 'cut', gap: 0.1 }))), disc(d + 0.2) * wide);
   }
 });
 

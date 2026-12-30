@@ -111,6 +111,13 @@ function bearing(bore, d, wide) {
   };
 }
 
+// A tapered roller bearing. "at" is the centre of one face, and it lies from there the way "axis" points. It is a plain ring as wide
+// as the whole bearing: the cone and the cup, which is a little narrower, are not drawn, so neither is the way it faces.
+const taperedBearing = (bore, d, wide) => ({
+  solids: [{ d, at: [0, 0], from: 0, to: wide, seat: true }],
+  hollows: [{ d: bore, at: [0, 0], from: 0, to: wide }],
+});
+
 // Holes evenly round a circle, the first of them on X.
 const circleOf = ({ count, circle }) => Array.from({ length: count }, (_, i) => (2 * Math.PI * i) / count).map((a) => [Math.cos(a), Math.sin(a)].map((v) => (v * circle) / 2));
 
@@ -472,9 +479,22 @@ const PARTS = {
   'bearing 6002': bearing(15, 32, 9),
   'bearing 6004': bearing(20, 42, 12),
   'bearing 6005': bearing(25, 47, 12),
-  // The thin ones are not in that table: https://www.ntnglobal.com/en/products/catalog/pdf/2203E.pdf. Some makers call them 61800 and 61805.
+  'bearing 6006': bearing(30, 55, 13),
+  'bearing 6007': bearing(35, 62, 14),
+  // 6008, 6010 and the thin ones are not in that table: https://www.ntnglobal.com/en/products/catalog/pdf/2203E.pdf.
+  // Some makers call the thin ones 61800 to 61810.
+  'bearing 6008': bearing(40, 68, 15),
+  'bearing 6010': bearing(50, 80, 16),
   'bearing 6800': bearing(10, 19, 5),
   'bearing 6805': bearing(25, 37, 7),
+  'bearing 6806': bearing(30, 42, 7),
+  'bearing 6808': bearing(40, 52, 7),
+  'bearing 6810': bearing(50, 65, 7),
+  // Tapered roller bearings: bore, outside and the whole width T from ISO 355, as in that same catalogue.
+  'bearing 30204': taperedBearing(20, 47, 15.25),
+  'bearing 30205': taperedBearing(25, 52, 16.25),
+  'bearing 30206': taperedBearing(30, 62, 17.25),
+  'bearing 30208': taperedBearing(40, 80, 19.75),
   // https://github.com/nophead/NopSCADlib/blob/master/vitamins/linear_bearings.scad
   'bearing LM6UU': linearBearing(6, 12, 19, { d: 11.5, wide: 1.1, apart: 13.5 }),
   'bearing LM8UU': linearBearing(8, 15, 24, { d: 14.3, wide: 1.1, apart: 17.5 }),

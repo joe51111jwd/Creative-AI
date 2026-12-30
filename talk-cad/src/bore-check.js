@@ -1,16 +1,17 @@
-// Tells when a bought bearing, pulley or coupling does not fit the bought rod, lead screw or motor shaft that runs through it,
-// worked out from their sizes and places alone: no DOM and no kernel.
+// Tells when a bought bearing, pulley or coupling does not fit the shaft that runs through it: a bought rod, lead screw or motor
+// shaft, or one that is drawn as a cylinder or a straight tube. Worked out from their sizes and places alone: no DOM and no kernel.
 
 import { BOUGHT, boughtPart } from './bought.js';
 import { minus, mm } from './meshing.js';
-import { evaluate, isBody, isBought, scopeOf } from './model.js';
+import { cutsAway, evaluate, isBody, isBought, scopeOf, standsAt } from './model.js';
 import { HAIR, LOOSE, around, isLong, partOf, shaftsOf, shared } from './shaft-check.js';
 
 const OFF = 0.1; // mm that a hole and its shaft may differ
-const KINDS = [['linear bearing', /^bearing LM/], ['bearing', /^bearing /], ['pulley', /^pulley /], ['coupling', /^coupling /]];
+const KINDS = [['linear bearing', /^bearing LM/], ['tapered bearing', /^bearing 302/], ['bearing', /^bearing /], ['pulley', /^pulley /], ['coupling', /^coupling /]];
 const ROD = /^(rod|lead screw) \S+$/; // not the nut of a lead screw
 
 const fits = (hole, d) => Math.abs(hole - d) <= OFF + 1e-6;
+const goesIn = (hole, { d, drawn }) => fits(hole, d) || (drawn && d < hole && hole - d <= LOOSE + HAIR); // a printed one has some room
 export const kindOf = (name) => KINDS.find(([, named]) => named.test(name))?.[0];
 const teethOf = (name) => name.match(/-(\d+) /)?.[1];
 const thickOf = (f) => (ROD.test(f.part) ? ({ solids }) => solids[0].d : undefined);
@@ -29,6 +30,33 @@ export function straightened(f, scope) {
   const at = f.at ?? [0, 0, 0];
   const spots = (Array.isArray(at[0]) ? at : [at]).map((spot) => spot.map((v, i) => evaluate(v, scope) + from[i]));
   return { ...f, type: 'cylinder', axis: `${ways[k] < 0 ? '-' : '+'}${'XYZ'[k]}`, at: spots, h: Math.abs(ways[k]) };
+}
+
+// The shafts that a step draws itself, like those of shaftsOf(). None for a cone.
+function drawnShaftsOf(step, scope) {
+  if (step.type === 'bought' || !isBody(step)) return [];
+  try {
+    const f = straightened(step, scope);
+    if (f.type !== 'cylinder' || f.d2 !== undefined) return [];
+    const [d, h] = [evaluate(f.d, scope), evaluate(f.h ?? f.depth, scope)];
+    return standsAt({ ...f, h }, scope).map(({ mid, dir }) => ({ id: f.id, d, at: mid, dir, spans: [[-h / 2, h / 2]], drawn: step }));
+  } catch {
+    return []; // a size cannot be worked out: the build report tells
+  }
+}
+
+// Whether a later cut takes a drawn shaft away in this stretch, such as the seat of a bearing in a round post.
+const isCutAway = (shaft, stretch, steps, scope) => steps.slice(steps.indexOf(shaft.drawn) + 1)
+  .some((c) => cutsAway(c) && (c.group ?? '') === (shaft.drawn.group ?? '') && solidsAround(c, shaft, scope)
+    .some(({ across, span }) => across >= shaft.d - HAIR && span[0] <= stretch[0] + HAIR && span[1] >= stretch[1] - HAIR));
+
+// Which of the shafts in one copy of a part count. A drawn one is a sleeve or a housing where a bought shaft is in there too or where
+// it is as wide as the part, and of several around each other the widest is the one that touches.
+function shaftsThatCount(inside, outside) {
+  const bought = inside.filter(({ shaft }) => !shaft.drawn);
+  if (bought.length) return bought;
+  const slim = inside.filter(({ shaft }) => shaft.d < outside - HAIR);
+  return slim.filter(({ end, shaft }) => slim.every((other) => other.end !== end || other.shaft.d <= shaft.d));
 }
 
 // Where a step lies around a shaft. What is turned, such as a sleeve with a collar, has every width of its outline.
@@ -93,6 +121,7 @@ function advice(name, holes, needs, { end, shaft }) {
   if (part) return `use "${part.name}"${part.turned ? ', the other way round' : ''}`;
   const rod = shaft.isRod && rodFor(holes[end].across);
   if (rod) return `use "${rod}"`;
+  if (shaft.drawn) return `make "${shaft.id}" ${mm(holes[end].across)} across`;
   return `no ${kindOf(name)} on the list fits it, so ${holes[end].across > shaft.d ? 'put a printed sleeve between them' : 'change one of the two'}`;
 }
 
@@ -104,9 +133,11 @@ export function boreProblems(part) {
   if (!holed.length) return [];
   const scope = scopeOf(part);
   const shafts = bought.filter((f) => BOUGHT.includes(f.part))
-    .flatMap((f) => shaftsOf(f, scope, thickOf(f)).map((shaft) => ({ ...shaft, isRod: f.part.startsWith('rod ') })));
+    .flatMap((f) => shaftsOf(f, scope, thickOf(f)).map((shaft) => ({ ...shaft, isRod: f.part.startsWith('rod ') })))
+    .concat(steps.flatMap((f) => drawnShaftsOf(f, scope)));
   return holed.flatMap((f) => {
     const count = holesIn(boughtPart(f.part)).length;
+    const outside = boughtPart(f.part).solids[0].d;
     const told = new Map();
     const copies = []; // each has shafts of its own, and is known by where its middle is
     for (const shaft of shafts) {
@@ -115,13 +146,15 @@ export function boreProblems(part) {
         const holes = found.slice(i, i + count);
         const middle = (Math.min(...holes.map((h) => h.span[0])) + Math.max(...holes.map((h) => h.span[1]))) / 2;
         const at = shaft.at.map((v, k) => v + middle * shaft.dir[k]);
-        const met = shaft.spans.flatMap((run) => endsMet(holes, run, shaft.d));
+        const met = shaft.spans.flatMap((run) => endsMet(holes, run, shaft.d))
+          .filter(({ stretch }) => !shaft.drawn || !isCutAway(shaft, stretch, steps, scope));
         let copy = copies.find((one) => Math.hypot(...minus(one.at, at)) < OFF);
         if (!copy) copies.push((copy = { at, holes, inside: [] }));
         copy.inside.push(...met.map(({ end, stretch }) => ({ shaft, end, sleeved: isSleeved(f, holes[end].across, shaft, stretch, steps, scope) })));
       }
     }
-    for (const { holes, inside } of copies) {
+    for (const { holes, inside: all } of copies) {
+      const inside = shaftsThatCount(all, outside);
       const needs = holes.map(({ across }, end) => {
         const here = inside.filter((one) => one.end === end);
         return here.find((one) => !one.sleeved)?.shaft.d ?? (here.length ? across : undefined);
@@ -129,7 +162,7 @@ export function boreProblems(part) {
       for (const one of inside) {
         const { shaft, end, sleeved } = one;
         const hole = holes[end].across;
-        if (sleeved || fits(hole, shaft.d) || told.has(shaft.id)) continue;
+        if (sleeved || goesIn(hole, shaft) || told.has(shaft.id)) continue;
         const why = hole < shaft.d ? 'so it does not go on' : 'so it sits loose';
         const where = count > 1 ? ' at that end' : '';
         told.set(shaft.id, { id: f.id, level: 'warning', text: `${kindOf(f.part)} "${f.id}" has a hole of ${mm(hole)}${where} but sits on "${shaft.id}", which is ${mm(shaft.d)} across, ${why}: ${advice(f.part, holes, needs, one)}` });

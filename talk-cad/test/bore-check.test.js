@@ -71,6 +71,30 @@ test('each pair is told of once, and only when they share a stretch of one line'
   quiet(partOf(rod('rod 6mm', 0, { len: 'nothing' }), bought('b', 'bearing 608', 20), bought('x', 'no such part')), 'not known');
 });
 
+const drawn = (d, more) => ({ id: 'shaft', type: 'cylinder', group: 'shaft', at: [0, 0, 0], d, h: 100, ...more });
+
+test('a drawn shaft fits the large and the tapered bearings of its size only', () => {
+  for (const part of ['bearing 6006', 'bearing 6806', 'bearing 30206']) {
+    for (const d of [30, 29.8, 29.5]) quiet(partOf(drawn(d), bought('b', part, 20)), `${d} in ${part}`);
+    told(partOf(drawn(28), bought('b', part, 20)), /bearing "b" has a hole of 30 mm but sits on "shaft", which is 28 mm across, so it sits loose: make "shaft" 30 mm across$/);
+    told(partOf(drawn(30.5), bought('b', part, 20)), /does not go on: make "shaft" 30 mm across$/);
+  }
+  told(partOf(drawn(25), bought('b', 'bearing 6006', 20)), /^bearing .*use "bearing 6005"$/);
+  told(partOf(drawn(25), bought('b', 'bearing 30206', 20)), /^tapered bearing .*use "bearing 30205"$/);
+  told(partOf(drawn(40), bought('b', 'bearing 30206', 20)), /use "bearing 30208"$/);
+  told(partOf({ id: 'shaft', type: 'tube', d: 28, wall: 3, path: [[0, 0, 0], [0, 0, 100]] }, bought('b', 'bearing 6006', 20)), /28 mm across/);
+});
+
+test('a drawn cylinder that is no shaft of the bearing is not judged', () => {
+  const b = bought('b', 'bearing 6006', 20);
+  quiet(partOf(drawn(60), b), 'a housing');
+  quiet(partOf(drawn(28, { h: 20 }), b), 'it ends at the bearing');
+  quiet(partOf(drawn(28, { op: 'cut' }), b), 'a cut');
+  quiet(partOf(drawn(28), drawn(30, { id: 'journal', at: [0, 0, 20], h: 13 }), b), 'a journal around it');
+  quiet(partOf(drawn(50), { ...b, id: 'seat', op: 'cut', group: 'shaft', gap: 0.1 }, b), 'a post with a seat cut in it');
+  quiet(partOf(drawn(28, { d: 'nothing' }), b), 'not known');
+});
+
 test('the check of the whole model tells it', () => {
   assert.match(movementProblems(partOf(rod('rod 6mm'), bought('b', 'bearing 608', 20))).map(({ text }) => text).join(), /bearing 626/);
 });

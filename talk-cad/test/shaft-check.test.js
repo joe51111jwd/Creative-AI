@@ -108,6 +108,15 @@ test('a hole that is wider than the rod is wrong only when the gear turns with i
   one(joined([hinge('hub'), fixed('pinion', 'hub'), fixed('axle', 'hub')], axle(), gear(12)), loose);
 });
 
+test('the large and the tapered bearings fill the hole of a gear up to their outside', () => {
+  const joints = [hinge('axle'), fixed('pinion', 'axle')];
+  for (const [part, across] of [['bearing 6006', 55], ['bearing 6810', 65], ['bearing 30206', 62]]) {
+    const on = (bore) => joined(joints, axle(), axle({ id: 'bearing', group: 'bearing', part, len: undefined, at: [0, 0, 8] }), gear(bore, { teeth: 90 }));
+    quiet(on(across + 0.2), part);
+    one(on(across - 2), /spins loose/);
+  }
+});
+
 test('a gear on a bearing or a sleeve around the rod is fine', () => {
   const bearing = axle({ id: 'bearing', group: 'bearing', part: 'bearing 608', len: undefined, at: [0, 0, 8] });
   const joints = [hinge('axle'), fixed('pinion', 'axle')];
